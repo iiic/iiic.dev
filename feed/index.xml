@@ -1,36 +1,49 @@
 <?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
-	xmlns:content="http://purl.org/rss/1.0/modules/content/"
-	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
-	xmlns:dc="http://purl.org/dc/elements/1.1/"
-	xmlns:atom="http://www.w3.org/2005/Atom"
-	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
-	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
-	>
-
+xmlns:content="http://purl.org/rss/1.0/modules/content/"
+xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+xmlns:dc="http://purl.org/dc/elements/1.1/"
+xmlns:atom="http://www.w3.org/2005/Atom"
+xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <channel>
-	<title>iiic.dev</title>
-	<atom:link href="https://iiic.dev/feed/index.xml" rel="self" type="application/rss+xml" />
-	<link>https://iiic.dev/</link>
-	<description></description>
-	<lastBuildDate>Fri, 27 Nov 2026 19:57:23 +0000</lastBuildDate>
-	<language>cs</language>
-	<sy:updatePeriod>
+<title>iiic.dev</title>
+<atom:link href="https://iiic.dev/feed/index.xml" rel="self" type="application/rss+xml"/>
+<link>https://iiic.dev/</link>
+<description></description>
+<lastBuildDate>Sat, 28 Nov 2026 16:07:52 +0000</lastBuildDate>
+<language>cs</language>
+<sy:updatePeriod>
 	hourly	</sy:updatePeriod>
-	<sy:updateFrequency>
+<sy:updateFrequency>
 	1	</sy:updateFrequency>
-	<generator>https://wordpress.org/?v=7.1.5</generator>
-	<item>
-		<title>StyleSwitch – a light / dark mode switch for WP or pure JS</title>
-		<link>https://iiic.dev/style-switch/</link>
-					<comments>https://iiic.dev/style-switch/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Thu, 26 Nov 2026 16:25:20 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=302</guid>
-
-					<description><![CDATA[StyleSwitch is a WordPress plugin that adds a widget with a switch for the color scheme of your site. Visitors switch the site between a light and a dark style, and until they choose, the site follows the light or dark mode of their computer or phone. The choice is remembered, so the site keeps [&#8230;]]]></description>
-										<content:encoded><![CDATA[
+<generator>https://wordpress.org/?v=7.1.5</generator>
+<item>
+<title>Doomscrolling může být hrozbou veřejnému zdraví</title>
+<link>https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</link>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Fri, 27 Nov 2026 08:06:23 +0000</pubDate>
+<category><![CDATA[Nezařazené]]></category>
+<category><![CDATA[doomscrolling]]></category>
+<category><![CDATA[Medicína]]></category>
+<category><![CDATA[psychologie]]></category>
+<category><![CDATA[science]]></category>
+<category><![CDATA[sociální sítě]]></category>
+<category><![CDATA[věda]]></category>
+<category><![CDATA[Zdraví]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=431</guid>
+<description><![CDATA[TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…]]></description>
+<content:encoded><![CDATA[<div class="wp-block-friendly-sites-source"><p class="wp-block-friendly-sites-source__text">Tento článek vyšel na webu <a href="https://vedator.org/" rel="external">Vědátor</a>. Autor: loukota. Celý text najdete na jiném serveru: <strong>vedator.org</strong>.</p><p class="wp-block-friendly-sites-source__action"><a class="wp-block-friendly-sites-source__link wp-element-button" href="https://vedator.org/2026/11/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/" rel="external">Přejít na článek na vedator.org</a></p></div>]]></content:encoded>
+</item>
+<item>
+<title>StyleSwitch – a light / dark mode switch for WP or pure JS</title>
+<link>https://iiic.dev/style-switch/</link>
+<comments>https://iiic.dev/style-switch/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Thu, 26 Nov 2026 16:25:20 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=302</guid>
+<description><![CDATA[StyleSwitch is a WordPress plugin that adds a widget with a switch for the color scheme of your site. Visitors switch the site between a light and a dark style, and until they choose, the site follows the light or dark mode of their computer or phone. The choice is remembered, so the site keeps [&#8230;]]]></description>
+<content:encoded><![CDATA[
 <p class="wp-block-paragraph"><strong>StyleSwitch</strong> is a WordPress plugin that adds a widget with a switch for the color scheme of your site. Visitors switch the site between a light and a dark style, and until they choose, the site follows the light or dark mode of their computer or phone. The choice is remembered, so the site keeps the chosen look on every page and on the next visit.</p>
 
 
@@ -453,43 +466,33 @@ body {
 
 <p class="wp-block-paragraph">The <strong>StyleSwitch</strong> library by ic is published under the <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> license. The WordPress plugin is dual-licensed, GPL-2.0-or-later OR CC-BY-SA-4.0: you may use, modify and distribute it under the terms of either of the two licenses, and it bundles the library without changes. The example styles of the library are based on <a href="https://andybrewer.github.io/mvp/">MVP.css</a>.</p>
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/style-switch/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-		<item>
-		<title>demo: http auth v obrázku</title>
-		<link>https://iiic.dev/demo-http-auth-v-obrazku/</link>
-					<comments>https://iiic.dev/demo-http-auth-v-obrazku/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Thu, 31 Dec 2020 19:30:41 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=290</guid>
-
-					<description><![CDATA[Ukázka stránky s vloženým zdrojem (obrázkem), který vyvolává autentizační dialog no jejda. První uvidíte autentizační dialog, až potom obrázek. Je to logické, protože dialog se ukáže už v době, kdy se přenesly zatím jen hlavičky HTTP protokolu a zastaví další vykreslování obrázku, který bude teprve následovat. Podívejte se na hlavičky, je to zajímavé. V době [&#8230;]]]></description>
-										<content:encoded><![CDATA[<p>Ukázka stránky s vloženým zdrojem (obrázkem), který vyvolává autentizační dialog no jejda. První uvidíte autentizační dialog, až potom obrázek. Je to logické, protože dialog se ukáže už v době, kdy se přenesly zatím jen hlavičky HTTP protokolu a zastaví další vykreslování obrázku, který bude teprve následovat. Podívejte se na hlavičky, je to zajímavé. V době kdy už vidíte přihlašovací dialog nemá obrázek ještě status, je ve stavu <code>pending</code> teprve až po ukončení interakce uvidíte <code>401 Unauthorized</code>. To dokáže vyprudit a s trochou nerozvážnosti i připravit o přihlašovací údaje. Prostě dávejte si pozor na cokoliv z externích domén.</p>
+<wfw:commentRss>https://iiic.dev/style-switch/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>demo: http auth v obrázku</title>
+<link>https://iiic.dev/demo-http-auth-v-obrazku/</link>
+<comments>https://iiic.dev/demo-http-auth-v-obrazku/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Thu, 31 Dec 2020 19:30:41 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=290</guid>
+<description><![CDATA[Ukázka stránky s vloženým zdrojem (obrázkem), který vyvolává autentizační dialog no jejda. První uvidíte autentizační dialog, až potom obrázek. Je to logické, protože dialog se ukáže už v době, kdy se přenesly zatím jen hlavičky HTTP protokolu a zastaví další vykreslování obrázku, který bude teprve následovat. Podívejte se na hlavičky, je to zajímavé. V době [&#8230;]]]></description>
+<content:encoded><![CDATA[<p>Ukázka stránky s vloženým zdrojem (obrázkem), který vyvolává autentizační dialog no jejda. První uvidíte autentizační dialog, až potom obrázek. Je to logické, protože dialog se ukáže už v době, kdy se přenesly zatím jen hlavičky HTTP protokolu a zastaví další vykreslování obrázku, který bude teprve následovat. Podívejte se na hlavičky, je to zajímavé. V době kdy už vidíte přihlašovací dialog nemá obrázek ještě status, je ve stavu <code>pending</code> teprve až po ukončení interakce uvidíte <code>401 Unauthorized</code>. To dokáže vyprudit a s trochou nerozvážnosti i připravit o přihlašovací údaje. Prostě dávejte si pozor na cokoliv z externích domén.</p>
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/demo-http-auth-v-obrazku/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-		<item>
-		<title>O CSP v 2020</title>
-		<link>https://iiic.dev/o-csp-v-2020/</link>
-					<comments>https://iiic.dev/o-csp-v-2020/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Sun, 03 May 2020 10:57:24 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=276</guid>
-
-					<description><![CDATA[To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z &#8222;nepodporováno nikde&#8220; do seznamu… (naneštěstí) toho co není v [&#8230;]]]></description>
-										<content:encoded><![CDATA[<p>To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy…</p>
+<wfw:commentRss>https://iiic.dev/demo-http-auth-v-obrazku/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>O CSP v 2020</title>
+<link>https://iiic.dev/o-csp-v-2020/</link>
+<comments>https://iiic.dev/o-csp-v-2020/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Sun, 03 May 2020 10:57:24 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=276</guid>
+<description><![CDATA[To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z &#8222;nepodporováno nikde&#8220; do seznamu… (naneštěstí) toho co není v [&#8230;]]]></description>
+<content:encoded><![CDATA[<p>To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy…</p>
 <p><sup>TL;DR verze</sup> U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit.</p>
 <h2>Aktualizace článku</h2>
 <ol>
@@ -583,24 +586,19 @@ body {
 <p>Poslední aktualizace z: &#8222;Jun 2, 2020, 4:27:04 PM&#8220;</p>
 <p>podle MDN : <a href="https://wiki.developer.mozilla.org/en-US/docs/Web/HTTP/CSP$history">https://wiki.developer.mozilla.org/en-US/docs/Web/HTTP/CSP$history</a></p>
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/o-csp-v-2020/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-		<item>
-		<title>Startovač vlastní widget do webové stránky</title>
-		<link>https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/</link>
-					<comments>https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Wed, 15 Apr 2020 09:08:41 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=285</guid>
-
-					<description><![CDATA[https://creativecommons.org/licenses/by-sa/4.0/legalcodeCC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe, document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs. Ten vložit do stránky a spustit takto nějak: &#60;div id="startovac-canvas" hidden&#62;&#60;/div&#62; &#60;script type="module" src="/startovacWidgetic.mjs" crossorigin="anonymous" integrity="sha256-q73cHpbcf4e0R62wubmMCMLnjEpumk/09G1aTxFuRxs="&#62;&#60;/script&#62; [&#8230;]]]></description>
-										<content:encoded><![CDATA[<figure id="image" itemscope="" itemtype="https://schema.org/ImageObject" class="u-photo in-text"><picture><img loading="lazy" decoding="async" itemprop="image thumbnailUrl" src="https://iiic.dev/wp-content/uploads/2026/11/startovac-widgetic-snapshot.png" alt="Startovač Widgetic, i takto to může vypadat" width="387" height="570" crossorigin="anonymous"></picture><figcaption><small><span itemprop="license">https://creativecommons.org/licenses/by-sa/4.0/legalcode</span><br /><a href="https://creativecommons.org/licenses/by-sa/4.0/" itemprop="acquireLicensePage">CC BY-SA 4.0</a></small></figcaption></figure>
+<wfw:commentRss>https://iiic.dev/o-csp-v-2020/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>Startovač vlastní widget do webové stránky</title>
+<link>https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/</link>
+<comments>https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Wed, 15 Apr 2020 09:08:41 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=285</guid>
+<description><![CDATA[https://creativecommons.org/licenses/by-sa/4.0/legalcodeCC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe, document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs. Ten vložit do stránky a spustit takto nějak: &#60;div id="startovac-canvas" hidden&#62;&#60;/div&#62; &#60;script type="module" src="/startovacWidgetic.mjs" crossorigin="anonymous" integrity="sha256-q73cHpbcf4e0R62wubmMCMLnjEpumk/09G1aTxFuRxs="&#62;&#60;/script&#62; [&#8230;]]]></description>
+<content:encoded><![CDATA[<figure id="image" itemscope="" itemtype="https://schema.org/ImageObject" class="u-photo in-text"><picture><img loading="lazy" decoding="async" itemprop="image thumbnailUrl" src="https://iiic.dev/wp-content/uploads/2026/11/startovac-widgetic-snapshot.png" alt="Startovač Widgetic, i takto to může vypadat" width="387" height="570" crossorigin="anonymous"></picture><figcaption><small><span itemprop="license">https://creativecommons.org/licenses/by-sa/4.0/legalcode</span><br /><a href="https://creativecommons.org/licenses/by-sa/4.0/" itemprop="acquireLicensePage">CC BY-SA 4.0</a></small></figcaption></figure>
 <p>Widget pro zobrazení Startovač projektu na vlastním webu</p>
 <p>V podstatě obdoba takového okénka od Startovače <a href="https://www.startovac.cz/novinky/detail/1222/">https://www.startovac.cz/novinky/detail/1222/</a> jen bez toho <code>iframe</code>, <code>document.write()</code> a dalších nepěkných věcí.</p>
 <h2 id="jak-na-to">Jak na to?</h2>
@@ -655,24 +653,19 @@ body {
 <h3>No a co to dělá?</h3>
 <p>Vlastní sestavení HTML elementů, ve kterém není popisek projektu, a na místo něj je dvojnásobné odřádkování. Dále pak specialitka a to kolem tlačítka přispět je kočičku, není problém vše se dá udělat, jak ukazuje vlastní text na tlačítku přispět, kde <code>\u{1f431}</code> je do javascriptu escapovaný unicode znak kočky. Máte další nápady co s tím? Dejte mi vědět, nebo rovnou na Githubu založte issue.</p>
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-		<item>
-		<title>Subresource integrity check u javascriptových modulů</title>
-		<link>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/</link>
-					<comments>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Wed, 08 Jan 2020 16:18:08 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=280</guid>
-
-					<description><![CDATA[Includováná v javascriptu: &#60;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&#62;&#60;/script&#62; &#60;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" crossorigin="anonymous"&#62;&#60;/script&#62; První řádek selže (kvůli špatnému subresource integrity integrity="sha256-bad-integrity"), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &#60;script type="module" src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&#62;&#60;/script&#62; (povšimněte si type="module") všechny myslitelné pokusy o vložení stejného souboru poté selžou: &#60;script [&#8230;]]]></description>
-										<content:encoded><![CDATA[<p>Includováná v javascriptu:</p>
+<wfw:commentRss>https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>Subresource integrity check u javascriptových modulů</title>
+<link>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/</link>
+<comments>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Wed, 08 Jan 2020 16:18:08 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=280</guid>
+<description><![CDATA[Includováná v javascriptu: &#60;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&#62;&#60;/script&#62; &#60;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" crossorigin="anonymous"&#62;&#60;/script&#62; První řádek selže (kvůli špatnému subresource integrity integrity="sha256-bad-integrity"), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &#60;script type="module" src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&#62;&#60;/script&#62; (povšimněte si type="module") všechny myslitelné pokusy o vložení stejného souboru poté selžou: &#60;script [&#8230;]]]></description>
+<content:encoded><![CDATA[<p>Includováná v javascriptu:</p>
 <pre><code>&lt;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&gt;&lt;/script&gt;
 &lt;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" crossorigin="anonymous"&gt;&lt;/script&gt;
 </code></pre>
@@ -834,24 +827,19 @@ body {
 <p>Samotná nová funkce <code>importWithIntegrity()</code> umožní načíst libovolný modul a přitom zkontroluje jeho subresource integrity, ale neumí takto načíst sama sebe, takže nezapomeňte na kontrolní součet při vkládání scriptu v hlavičce stránky (nebo kdekoliv jinde, tak jak tak se modul chová jako <code>defer</code>).</p>
 <link rel="stylesheet" href="/css/special-article-persistent-light-async.min.css?qm5fmp" crossorigin="anonymous" integrity="sha256-5GxflavITHGYMw7t6lbfVbLPvoOxzQGsUgSkY28nCik=" nonce="">
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-		<item>
-		<title>Uzamkněte webové formuláře po odeslání :)</title>
-		<link>https://iiic.dev/uzamknete-webove-formulare-po-odeslani/</link>
-					<comments>https://iiic.dev/uzamknete-webove-formulare-po-odeslani/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Thu, 10 Oct 2019 17:27:00 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=275</guid>
-
-					<description><![CDATA[TL;DR verze V prohlížečích je zapnuté automatické vyplňování formulářů. Může uživateli uložit špatné hodnoty. Zvlášť v případě přihlášení když uloží špatné jméno/heslo je to velká nepříjemnost. Může se to stát snáze než si myslíte. A i zabránit tomu můžete snadno; Není moc scriptů u kterých by se dalo říct že jsou univerzální a jsou potřeba [&#8230;]]]></description>
-										<content:encoded><![CDATA[<p><sup>TL;DR verze</sup> V prohlížečích je zapnuté automatické vyplňování formulářů. Může uživateli uložit špatné hodnoty. Zvlášť v případě přihlášení když uloží špatné jméno/heslo je to velká nepříjemnost. Může se to stát snáze než si myslíte. A i zabránit tomu můžete snadno;</p>
+<wfw:commentRss>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>Uzamkněte webové formuláře po odeslání :)</title>
+<link>https://iiic.dev/uzamknete-webove-formulare-po-odeslani/</link>
+<comments>https://iiic.dev/uzamknete-webove-formulare-po-odeslani/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Thu, 10 Oct 2019 17:27:00 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=275</guid>
+<description><![CDATA[TL;DR verze V prohlížečích je zapnuté automatické vyplňování formulářů. Může uživateli uložit špatné hodnoty. Zvlášť v případě přihlášení když uloží špatné jméno/heslo je to velká nepříjemnost. Může se to stát snáze než si myslíte. A i zabránit tomu můžete snadno; Není moc scriptů u kterých by se dalo říct že jsou univerzální a jsou potřeba [&#8230;]]]></description>
+<content:encoded><![CDATA[<p><sup>TL;DR verze</sup> V prohlížečích je zapnuté automatické vyplňování formulářů. Může uživateli uložit špatné hodnoty. Zvlášť v případě přihlášení když uloží špatné jméno/heslo je to velká nepříjemnost. Může se to stát snáze než si myslíte. A i zabránit tomu můžete snadno;</p>
 <p>Není moc scriptů u kterých by se dalo říct že jsou univerzální a jsou potřeba na každém webu. Spousta lidí vám řekne že na webu nejsou potřeba žádné javascripty. No a já vás zkusím přesvědčit že jsou. Roky byl hezkým příkladem byl script který otevíral obrázky vložené do stránky metodou přetažení (drag&#038;drop) na místo kde k tomu není dropzone a obslužný javascript. Co to udělalo? No přepsalo aktuální stránku obrázkem. Takže jste přišli o uživatele. Vrátí se? Možná ano, možná ne.</p>
 <p>Naštěstí rok 2020 přinesl kromě <span lang="en">lockdown</span>u i změnu ve fungování prohlížečů. Stejnou situaci, tedy přetažení obrázků do okna prohlížeče na stránku nyní řeší prohlížeče otevřením v novém okně. Tedy už netřeba scriptu který přesně tohle udělá.</p>
 <h2>To ale není konec, že?</h2>
@@ -887,24 +875,19 @@ form.elements['wpName'].value='cizíUživatelskéJméno';
 </ol>
 <link rel="stylesheet" href="/css/special-article-persistent-light-async.min.css?qm5fmp" crossorigin="anonymous" integrity="sha256-5GxflavITHGYMw7t6lbfVbLPvoOxzQGsUgSkY28nCik=" nonce="ixd390aeddf2dff2dc07c818192b78fc57zO">
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/uzamknete-webove-formulare-po-odeslani/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-		<item>
-		<title>Javascript dialog stylování a polyfill</title>
-		<link>https://iiic.dev/javascript-dialog-stylovani-a-polyfill/</link>
-					<comments>https://iiic.dev/javascript-dialog-stylovani-a-polyfill/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Wed, 11 Sep 2019 01:31:16 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=274</guid>
-
-					<description><![CDATA[Celý polyfill je v jediné souboru dialogicPolyfill.mjs. Do stránky ho vložíte například takto: &#60;script type="module" src="/dialogicPolyfill.mjs" crossorigin="anonymous" integrity="sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0="&#62;&#60;/script&#62; Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN: The Dialog element bude to fungovat i v prohlížečích které jinak podporu nemají. Další [&#8230;]]]></description>
-										<content:encoded><![CDATA[<p>Celý polyfill je v jediné souboru <code>dialogicPolyfill.mjs</code>. Do stránky ho vložíte například takto:</p>
+<wfw:commentRss>https://iiic.dev/uzamknete-webove-formulare-po-odeslani/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>Javascript dialog stylování a polyfill</title>
+<link>https://iiic.dev/javascript-dialog-stylovani-a-polyfill/</link>
+<comments>https://iiic.dev/javascript-dialog-stylovani-a-polyfill/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Wed, 11 Sep 2019 01:31:16 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=274</guid>
+<description><![CDATA[Celý polyfill je v jediné souboru dialogicPolyfill.mjs. Do stránky ho vložíte například takto: &#60;script type="module" src="/dialogicPolyfill.mjs" crossorigin="anonymous" integrity="sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0="&#62;&#60;/script&#62; Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN: The Dialog element bude to fungovat i v prohlížečích které jinak podporu nemají. Další [&#8230;]]]></description>
+<content:encoded><![CDATA[<p>Celý polyfill je v jediné souboru <code>dialogicPolyfill.mjs</code>. Do stránky ho vložíte například takto:</p>
 <pre><code class="language-html"><span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">type</span>=<span class="hljs-string">"module"</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"/dialogicPolyfill.mjs"</span> <span class="hljs-attr">crossorigin</span>=<span class="hljs-string">"anonymous"</span> <span class="hljs-attr">integrity</span>=<span class="hljs-string">"sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0="</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
 </code></pre>
 <p>Zdroják? Jasně vypadá takto: <a href="https://iiic.dev/js/dialogicPolyfill.mjs">https://iiic.dev/js/dialogicPolyfill.mjs</a></p>
@@ -988,24 +971,19 @@ closingButton.addEventListener( <span class="hljs-string">'click'</span>, ( <spa
 <hr>
 <p>Repositář na Githubu <a href="https://github.com/iiic/dialogic-polyfill">https://github.com/iiic/dialogic-polyfill</a></p>
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/javascript-dialog-stylovani-a-polyfill/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-		<item>
-		<title>Svoboda pro port 80 (na Windows 10)</title>
-		<link>https://iiic.dev/svoboda-pro-port-80-na-windows-10/</link>
-					<comments>https://iiic.dev/svoboda-pro-port-80-na-windows-10/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Sun, 12 May 2019 18:27:00 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=273</guid>
-
-					<description><![CDATA[Anabáze o portu 80 ve Windows 10. Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně … Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají [&#8230;]]]></description>
-										<content:encoded><![CDATA[<p><strong>Anabáze o portu 80 ve Windows 10.</strong></p>
+<wfw:commentRss>https://iiic.dev/javascript-dialog-stylovani-a-polyfill/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>Svoboda pro port 80 (na Windows 10)</title>
+<link>https://iiic.dev/svoboda-pro-port-80-na-windows-10/</link>
+<comments>https://iiic.dev/svoboda-pro-port-80-na-windows-10/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Sun, 12 May 2019 18:27:00 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=273</guid>
+<description><![CDATA[Anabáze o portu 80 ve Windows 10. Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně … Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají [&#8230;]]]></description>
+<content:encoded><![CDATA[<p><strong>Anabáze o portu 80 ve Windows 10.</strong></p>
 <p>Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně …</p>
 <p>Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají často zbytečně obsáhlé a šílené grafické prostředí tvořené pomocí webview nejsou nic nezvyklého.</p>
 <p><strong>Nejlepší vodítko?</strong> V Hlavičce té 404-ky je <code>server: Microsoft-HTTPAPI/2.0</code> . <strong>To by měl být IIS!</strong></p>
@@ -1021,24 +999,19 @@ closingButton.addEventListener( <span class="hljs-string">'click'</span>, ( <spa
 <p>A konečně to hlavní, v <code>regedit</code> na cestě <code>HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\HTTP</code> je retrězec type <code>REG_DWORD</code> pojmenovaný <code>Start</code> a má binární hodnotu <code>3</code> … změnou na <code>4</code> se konečně(!) ten pozůstatek či runtime (či jak to nazvat) IIS nenastartuje a port 80 je můj.</p>
 <p>Není to sice tak elegantní, jako možnost přijít na ten zlobivý kus software a úplně ho odebrat, ale i jeho vypnutí mi bude muset stačit. Snad mě nebude budit ze sna, že tam někde ta mrcha je a číhá na svůj čas <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f600.png" alt="😀" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/svoboda-pro-port-80-na-windows-10/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-		<item>
-		<title>Neznámá must-have aplikace pro Android?</title>
-		<link>https://iiic.dev/neznama-must-have-aplikace-pro-android/</link>
-					<comments>https://iiic.dev/neznama-must-have-aplikace-pro-android/#respond</comments>
-		
-		<dc:creator><![CDATA[ic]]></dc:creator>
-		<pubDate>Wed, 07 May 2014 18:27:00 +0000</pubDate>
-				<category><![CDATA[Články]]></category>
-		<guid isPermaLink="false">https://iiic.dev/?p=272</guid>
-
-					<description><![CDATA[Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! 🙂 A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k [&#8230;]]]></description>
-										<content:encoded><![CDATA[<p><strong>Jak se nazývá opak zkracovače odkazů?</strong></p>
+<wfw:commentRss>https://iiic.dev/svoboda-pro-port-80-na-windows-10/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>Neznámá must-have aplikace pro Android?</title>
+<link>https://iiic.dev/neznama-must-have-aplikace-pro-android/</link>
+<comments>https://iiic.dev/neznama-must-have-aplikace-pro-android/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Wed, 07 May 2014 18:27:00 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=272</guid>
+<description><![CDATA[Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! 🙂 A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k [&#8230;]]]></description>
+<content:encoded><![CDATA[<p><strong>Jak se nazývá opak zkracovače odkazů?</strong></p>
 <p>Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f642.png" alt="🙂" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
 <p>A nebo vám ji představím já.</p>
 <h2>Prodlužovač zkrácených adres</h2>
@@ -1065,11 +1038,8 @@ closingButton.addEventListener( <span class="hljs-string">'click'</span>, ( <spa
 <li><a href="https://web.archive.org/web/20150218084719/https://play.google.com/store/apps/details?id=net.studiofly.android.yuzu">URL Expandroid &#8211; aplikace pro android</a></li>
 </ol>
 ]]></content:encoded>
-					
-					<wfw:commentRss>https://iiic.dev/neznama-must-have-aplikace-pro-android/feed/index.xml</wfw:commentRss>
-			<slash:comments>0</slash:comments>
-		
-		
-			</item>
-	</channel>
+<wfw:commentRss>https://iiic.dev/neznama-must-have-aplikace-pro-android/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+</channel>
 </rss>

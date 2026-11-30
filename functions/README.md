@@ -179,7 +179,10 @@ nástěnky je berou od ní) jsou ještě dvě trasy se stejným tokenem WordPres
    Zone Resources = zóna vlastní domény. Už vytvořený token jde upravit (Edit), jeho hodnota zůstane stejná.
 3. Tajná proměnná v projektu Pages: `npx wrangler@4.168.0 pages secret put DASHBOARD_API_TOKEN --project-name <projekt>`
    (nebo Settings → Variables and Secrets → Add → Secret).
-4. Export z WordPressu (zapíše `WORDPRESS_PUBLIC_KEY`) a nasazení. Proměnné se projeví až v novém nasazení.
+4. Export z WordPressu (zapíše `WORDPRESS_PUBLIC_KEY`) a nasazení. Proměnné se projeví až v novém nasazení – i tajná
+   proměnná přidaná nebo změněná po posledním nasazení (běžící nasazení ji nevidí, API pak vrací chybu `token-missing`).
+   [2026-11-27] Bez nového commitu: GitHub → Actions → „Kontroly a zveřejnění statického webu“ → poslední běh →
+   **Re-run all jobs**.
 5. [2026-11-27] Nepovinně pro Web Analytics na stránce Analytická data: zapnout Web Analytics pro doménu (Analytics &
    Logs → Web Analytics) a tokenu z bodu 2 přidat **Account → Account Settings → Read** (seznam webů Web Analytics).
 6. [2026-11-27] Pro GitHub na stránce Analytická data: na GitHubu Settings → Developer settings → Fine-grained tokens →
