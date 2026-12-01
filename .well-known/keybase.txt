@@ -1,0 +1,56 @@
+==================================================================
+https://keybase.io/iiic
+--------------------------------------------------------------------
+
+I hereby claim:
+
+  * I am an admin of https://iiic.dev
+  * I am iiic (https://keybase.io/iiic) on keybase.
+  * I have a public key ASCPNZCto58BZRXbNQUvYF1ivGssDqQjUUji_r9dDpBmoQo
+
+To do so, I am signing this object:
+
+{
+  "body": {
+    "key": {
+      "eldest_kid": "01014cc75de1525e45585c5ba30231f017a15497541f99f31f9afe7b749ef81065ed0a",
+      "host": "keybase.io",
+      "kid": "01208f3590ada39f016515db35052f605d62bc6b2c0ea4235148e2febf5d0e9066a10a",
+      "uid": "177128788a86f830a9b35683acd86419",
+      "username": "iiic"
+    },
+    "merkle_root": {
+      "ctime": 1796129080,
+      "hash": "f4676d99f9d5b85a4be9341d3417c8c7119f445183d02dec76308108f08ea0d9f5647860a6952a72de9a547df93bec9d0c724979ffa45c4501876d38fffbaf34",
+      "hash_meta": "8a083b64bb52298be1980c0401a0417edea970fba82bfeff1f6b1aad5cd1b22e",
+      "seqno": 27912462
+    },
+    "service": {
+      "entropy": "J1dFYVuxtH8TnE2Z47gCRpXC",
+      "hostname": "iiic.dev",
+      "protocol": "https:"
+    },
+    "type": "web_service_binding",
+    "version": 2
+  },
+  "client": {
+    "name": "keybase.io go client",
+    "version": "6.6.3"
+  },
+  "ctime": 1796129337,
+  "expire_in": 504576000,
+  "prev": "341f797ecd3739752954acb88a98150fc72b3274ba8cd5aa5d6f2f7d55f5c575",
+  "seqno": 129,
+  "tag": "signature"
+}
+
+which yields the signature:
+
+hKRib2R5hqhkZXRhY2hlZMOpaGFzaF90eXBlCqNrZXnEIwEgjzWQraOfAWUV2zUFL2BdYrxrLA6kI1FI4v6/XQ6QZqEKp3BheWxvYWTES5cCzIHEIDQfeX7NNzl1KVSsuIqYFQ/HKzJ0uozVql1vL31V9cV1xCCKKF8XbhaAGHzBb7zirI+uKSP14+bhYc3GM34EMr/UXwIBwqNzaWfEQERRoUW5rFSnDawmntGylkOrsMAyySE2z5H+effBiOyvTERITcjJWny5hkwIg9iu05Czx3GGf4Ld3WujoYLTLQmoc2lnX3R5cGUgpGhhc2iCpHR5cGUIpXZhbHVlxCDZOUr9sr+eHxJkg69bw/76wLPJre9KJDTHbHJl4Kb+UKN0YWfNAgKndmVyc2lvbgE=
+
+And finally, I am proving ownership of this host by posting or
+appending to this document.
+
+View my publicly-auditable identity here: https://keybase.io/iiic
+
+==================================================================
