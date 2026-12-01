@@ -8,7 +8,7 @@ xmlns:sy="http://purl.org/rss/1.0/modules/syndication/">
 	Komentáře: Startovač vlastní widget do webové stránky	</title>
 <atom:link href="https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/</link>
-<description></description>
+<description>Web tech, pluginy, scripty, khihovny, pure JS, opensource</description>
 <lastBuildDate>Fri, 27 Nov 2026 18:37:48 +0000</lastBuildDate>
 <sy:updatePeriod>
 	hourly	</sy:updatePeriod>
