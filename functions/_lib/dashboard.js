@@ -10,7 +10,14 @@
 * export z WordPressu – soukromý klíč WordPress odvozuje ze solí ve wp-config.php a nikam ho neposílá).
 *
 * Odpověď (JSON, CORS pro všechny – bez cookies, bez platného tokenu nic nevydá):
-*   settings    nastavení na Cloudflare bez tajných hodnot: vazba DB, SSO_PRIVATE_KEY, ALLOWED_ORIGINS, RP_ID, RP_NAME, token
+*   settings    nastavení na Cloudflare bez tajných hodnot: vazba DB, SSO_PRIVATE_KEY (i [2026-12-02] jeho veřejná část
+*               ssoPublicKey), ALLOWED_ORIGINS, RP_ID, RP_NAME, token
+*   variables   [2026-12-02] přehled proměnných a tajných klíčů (readVariables()): u každé jestli ji má běžící nasazení
+*               (env), jestli je v nastavení projektu (Settings → Variables and Secrets, API projektu – u tajných jen název
+*               a typ) a z toho stav (nasazená / čeká na nové nasazení / změněná / odebraná / chybí), u tajných hodnot jen
+*               začátek a konec, délka a otisk SHA-256 (secretFacts()), u běžných celá hodnota. Platnost tokenů ověří
+*               Cloudflare (tokens/verify – stav a vypršení) a GitHub (jeden dotaz na provoz repozitáře), klíč SSO jeho
+*               veřejnou částí, kterou modul nástěnky porovná s klíčem v nastavení WordPressu.
 *   database    přes vazbu DB (bez API tokenu): velikost, počet účtů, přístupových klíčů a platných relací, poslední migrace
 *   cloudflare  přes API Cloudflare s DASHBOARD_API_TOKEN:
 *     project      projekt Pages (produkční větev, aktuální produkční a poslední nasazení), domains (vlastní domény a stav),
@@ -127,6 +134,99 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 /** @type {RegExp} [2026-11-27] repozitář na GitHubu „uživatel/název“ (\FUNCTIONS\ANALYTICS\getGithubRepository() ve WordPressu) */
 const REPOSITORY_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+
+/** @type {String} [2026-12-02] REST API GitHubu – ověření DASHBOARD_GITHUB_TOKEN (checkGithubToken()); functions/_lib/dashboard-github.js bere adresu, verzi i User-Agent odtud */
+export const GITHUB_API_BASE = 'https://api.github.com';
+
+/** @type {String} verze REST API GitHubu (hlavička X-GitHub-Api-Version) */
+export const GITHUB_API_VERSION = '2022-11-28';
+
+/** @type {String} GitHub požadavek bez hlavičky User-Agent odmítne */
+export const GITHUB_USER_AGENT = 'ddt-dashboard (domdocument-template)';
+
+/** @type {Object<String, String>} [2026-12-02] druh proměnné v přehledu variables */
+export const VARIABLE_KINDS = Object.freeze( {
+	SECRET: 'secret', // tajná (Settings → Variables and Secrets → Secret): v odpovědi jen začátek a konec, délka a otisk
+	PLAIN: 'plain', // běžná, není tajná (wrangler.toml, Text): v odpovědi celá
+	BINDING: 'binding', // vazba na službu Cloudflare (D1, KV, R2…)
+} );
+
+/** @type {Object<String, String>} [2026-12-02] proměnná v běžícím nasazení proti nastavení projektu (produkce) */
+export const VARIABLE_SYNC = Object.freeze( {
+	DEPLOYED: 'deployed', // běžící nasazení ji má (nastavení projektu taky, nebo je z wrangler.toml, nebo ho nejde přečíst)
+	PENDING: 'pending', // v nastavení projektu je, běžící nasazení ji nemá – projeví se po novém nasazení
+	CHANGED: 'changed', // běžná proměnná má v nastavení jinou hodnotu než v běžícím nasazení – projeví se po novém nasazení
+	REMOVED: 'removed', // běžící nasazení ji má, v nastavení projektu už není – s příštím nasazením zmizí
+	MISSING: 'missing', // není ani v běžícím nasazení, ani v nastavení projektu (nebo nastavení nejde přečíst)
+} );
+
+/** @type {Object<String, String>} [2026-12-02] k čemu proměnná je (texty má modul nástěnky) */
+export const VARIABLE_USES = Object.freeze( {
+	DATABASE: 'database', // API přihlašování přístupovými klíči (D1)
+	DASHBOARD: 'dashboard', // nástěnka a stránka Analytická data ve WordPressu
+	GITHUB: 'github', // provoz repozitáře na GitHubu (stránka Analytická data)
+	ZONE: 'zone', // nástroj Nastavení Cloudflare ve WordPressu (functions/_lib/zone-settings.js)
+	LOGIN: 'login', // přihlášení do WordPressu přístupovým klíčem (SSO)
+	PASSKEYS: 'passkeys', // přístupové klíče (WebAuthn)
+	OTHER: 'other', // proměnná, kterou šablona nezná
+} );
+
+/**
+* @type {Object[]} [2026-12-02] známé proměnné v pořadí přehledu: name, kind, use, toml = zapisuje ji export z WordPressu do
+* wrangler.toml (v nastavení projektu být nemusí), preview = u tajné hodnoty ukázat začátek a konec (SSO_PRIVATE_KEY je JSON
+* a začátek by mohl být ze soukromé části – ukáže se jen jeho veřejná část)
+*/
+export const VARIABLES = Object.freeze( [
+	{ name: 'DB', kind: VARIABLE_KINDS.BINDING, use: VARIABLE_USES.DATABASE, toml: true },
+	{ name: 'WORDPRESS_PUBLIC_KEY', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.DASHBOARD, toml: true },
+	{ name: 'DASHBOARD_API_TOKEN', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.DASHBOARD, toml: false, preview: true },
+	{ name: 'DASHBOARD_GITHUB_TOKEN', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.GITHUB, toml: false, preview: true },
+	{ name: 'ZONE_SETTINGS_API_TOKEN', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.ZONE, toml: false, preview: true }, // API_TOKEN_SECRET ve functions/_lib/zone-settings.js (import by byl kruhový)
+	{ name: 'SSO_PRIVATE_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.LOGIN, toml: false, preview: false },
+	{ name: 'ALLOWED_ORIGINS', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.LOGIN, toml: false },
+	{ name: 'RP_ID', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.PASSKEYS, toml: false },
+	{ name: 'RP_NAME', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.PASSKEYS, toml: true },
+] );
+
+/** @type {RegExp} [2026-12-02] vazby a proměnné, které přidává Cloudflare samo (ASSETS = statické soubory webu) – v přehledu nejsou */
+const PLATFORM_VARIABLE_PATTERN = /^(?:ASSETS|CF_PAGES(?:_[A-Z_]+)?)$/;
+
+/** @type {Object<String, String>} [2026-12-02] klíč v deployment_configs projektu Pages → druh vazby */
+const CONFIG_BINDINGS = Object.freeze( {
+	d1_databases: 'd1',
+	kv_namespaces: 'kv',
+	r2_buckets: 'r2',
+	services: 'service',
+	durable_object_namespaces: 'durable-object',
+	queue_producers: 'queue',
+	analytics_engine_datasets: 'analytics-engine',
+	ai_bindings: 'ai',
+	vectorize_bindings: 'vectorize',
+	hyperdrive_bindings: 'hyperdrive',
+	browsers: 'browser',
+	mtls_certificates: 'mtls',
+} );
+
+/** @type {Number} [2026-12-02] znaků – kratší tajné hodnoty nemají v odpovědi začátek, konec ani otisk (šly by uhodnout) */
+const SECRET_PREVIEW_MIN_LENGTH = 20;
+
+/** @type {Number} znaků tajné hodnoty na začátku a na konci (nejvýš šestina délky z každé strany) */
+const SECRET_PREVIEW_CHARS = 4;
+
+/** @type {Number} šestnáctkových znaků otisku SHA-256 */
+const FINGERPRINT_LENGTH = 12;
+
+/** @type {RegExp} veřejná předpona tokenu (github_pat_, ghp_…) – ukáže se celá, nepočítá se do tajné části */
+const TOKEN_PREFIX_PATTERN = /^[a-z]{2,10}_(?:[a-z]{2,4}_)?/;
+
+/** @type {Number} znaků hodnoty běžné proměnné v odpovědi */
+const PLAIN_VALUE_LENGTH = 1000;
+
+/** @type {Number} s – GitHub u fine-grained tokenů občas pošle místo data vypršení aktuální čas (go-github #3708): datum tak blízko „teď“ se nebere */
+const GITHUB_EXPIRATION_LEEWAY = 300;
+
+/** @type {RegExp} RP_ID: doména bez schématu, portu a cesty */
+const RP_ID_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** @type {Object<String, String>} */
 const CORS_HEADERS = Object.freeze( {
@@ -375,8 +475,11 @@ export const readSettings = async function ( /** @type {Object} */ env )
 	/** @type {String|null} */
 	let ssoMessage = null;
 
+	/** @type {String|null} [2026-12-02] veřejná část klíče (x z JWK) – modul nástěnky ji porovná s veřejným klíčem v nastavení WordPressu */
+	let ssoPublicKey = null;
+
 	try {
-		await importSsoPrivateKey( env.SSO_PRIVATE_KEY );
+		ssoPublicKey = stringOf( ( await importSsoPrivateKey( env.SSO_PRIVATE_KEY ) ).publicJwk.x ) || null;
 	} catch ( error ) {
 		if ( !( error instanceof SsoKeyError ) ) {
 			throw error;
@@ -388,6 +491,7 @@ export const readSettings = async function ( /** @type {Object} */ env )
 		database: Boolean( env.DB ),
 		ssoPrivateKey,
 		ssoMessage,
+		ssoPublicKey,
 		allowedOrigins: String( env.ALLOWED_ORIGINS ?? '' ).split( /[\s,]+/ ).filter( Boolean ),
 		rpId: env.RP_ID ? String( env.RP_ID ) : null,
 		rpName: env.RP_NAME ? String( env.RP_NAME ) : null,
@@ -861,9 +965,508 @@ export const shapeAnalytics = function ( /** @type {Object} */ result, /** @type
 };
 
 // -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-02] Proměnné a tajné klíče (variables)
+
+/** @returns {Object} objekt z JSONu, jinak prázdný (null, pole, text) */
+const mapOf = function ( /** @type {*} */ value )
+{
+	return value && typeof value === 'object' && !Array.isArray( value ) ? value : {};
+};
+
+/** @returns {Promise<String>} prvních FINGERPRINT_LENGTH šestnáctkových znaků SHA-256 hodnoty (UTF-8) */
+export const fingerprintOf = async function ( /** @type {String} */ value )
+{
+
+	/** @type {Uint8Array} */
+	const digest = new Uint8Array( await crypto.subtle.digest( 'SHA-256', textEncoder.encode( value ) ) );
+
+	return [ ...digest ].map( ( byte ) => byte.toString( 16 ).padStart( 2, '0' ) ).join( '' ).slice( 0, FINGERPRINT_LENGTH );
+};
+
+/**
+* Co jde o tajné hodnotě ukázat, aniž by unikla: délka, otisk SHA-256 (jen u hodnot od SECRET_PREVIEW_MIN_LENGTH znaků –
+* krátké by šly z otisku uhodnout) a s preview začátek a konec (veřejná předpona tokenu celá, z tajné části nejvýš
+* SECRET_PREVIEW_CHARS znaků z každé strany a nejvýš šestina její délky). Odpověď ukládá WordPress do databáze – a ta jde
+* do gitu, proto ne víc.
+*
+* @returns {Promise<Object>} { length, preview, fingerprint }
+*/
+export const secretFacts = async function ( /** @type {String} */ value, /** @type {Boolean} */ preview = true )
+{
+
+	/** @type {String} */
+	const text = String( value ?? '' );
+
+	if ( text.length < SECRET_PREVIEW_MIN_LENGTH ) {
+		return { length: text.length, preview: null, fingerprint: null };
+	}
+
+	/** @type {String} */
+	let prefix = TOKEN_PREFIX_PATTERN.exec( text )?.[ 0 ] ?? '';
+
+	if ( prefix.length * 4 > text.length ) { // dlouhá „předpona“ u krátké hodnoty už může být tajná
+		prefix = '';
+	}
+
+	/** @type {Number} */
+	const shown = Math.min( SECRET_PREVIEW_CHARS, Math.floor( ( text.length - prefix.length ) / 6 ) );
+
+	return {
+		length: text.length,
+		preview: preview && shown > 0 ? prefix + text.slice( prefix.length, prefix.length + shown ) + '…' + text.slice( text.length - shown ) : null,
+		fingerprint: await fingerprintOf( text ),
+	};
+};
+
+/** @returns {String} druh vazby v env podle jejích metod (D1, KV, R2, služba) */
+const bindingTypeOf = function ( /** @type {*} */ value )
+{
+	if ( typeof value?.prepare === 'function' && typeof value?.batch === 'function' ) {
+		return 'd1';
+	}
+	if ( typeof value?.createMultipartUpload === 'function' ) {
+		return 'r2';
+	}
+	if ( typeof value?.get === 'function' && typeof value?.put === 'function' && typeof value?.list === 'function' ) {
+		return 'kv';
+	}
+	if ( typeof value?.fetch === 'function' ) {
+		return 'service';
+	}
+	return 'other';
+};
+
+/**
+* Proměnné a vazby z nastavení projektu Pages (deployment_configs.production a .preview z GET /accounts/…/pages/projects/…):
+* název → { type: VARIABLE_KINDS, value (jen běžná proměnná – do odpovědi nejde, slouží k porovnání), binding, id }.
+* Hodnotu tajné proměnné API nevrací (prázdný řetězec).
+*
+* @returns {Object} { production, preview } – každé { entries, wrangler } nebo null (prostředí v odpovědi není)
+*/
+export const projectConfig = function ( /** @type {*} */ project )
+{
+
+	/** @type {Object} */
+	const environments = {};
+
+	for ( const environment of [ 'production', 'preview' ] ) {
+
+		/** @type {*} */
+		const config = project?.deployment_configs?.[ environment ];
+
+		if ( !config || typeof config !== 'object' ) {
+			environments[ environment ] = null;
+			continue;
+		}
+
+		/** @type {Object<String, Object>} */
+		const entries = {};
+
+		for ( const [ name, entry ] of Object.entries( mapOf( config.env_vars ) ) ) {
+			if ( entry && typeof entry === 'object' ) {
+				entries[ name ] = entry.type === 'secret_text'
+					? { type: VARIABLE_KINDS.SECRET, value: null }
+					: { type: VARIABLE_KINDS.PLAIN, value: typeof entry.value === 'string' ? entry.value : null };
+			}
+		}
+		for ( const [ key, binding ] of Object.entries( CONFIG_BINDINGS ) ) {
+			for ( const [ name, entry ] of Object.entries( mapOf( config[ key ] ) ) ) {
+				entries[ name ] = { type: VARIABLE_KINDS.BINDING, binding, id: stringOf( entry?.id ) || null };
+			}
+		}
+		environments[ environment ] = {
+			entries,
+			wrangler: stringOf( config.wrangler_config_hash ) !== '', // nasazení s wrangler.toml – vazby a [vars] spravuje soubor
+		};
+	}
+	return environments;
+};
+
+/**
+* Ověří API token Cloudflare jím samým (GET /user/tokens/verify, token účtu /accounts/{účet}/tokens/verify) – žádné
+* oprávnění k tomu nepotřebuje a nic nemění. Hodí se i pro token s právem zápisu (ZONE_SETTINGS_API_TOKEN).
+*
+* @returns {Promise<Object>} { valid: true, owner (user | account), id, status (active | disabled | expired), expiresOn, notBefore },
+*   nebo { valid: false, error } (Cloudflare token odmítlo), nebo { valid: null, error } (ověření nedoběhlo)
+*/
+export const verifyCloudflareToken = async function ( /** @type {String} */ token, /** @type {String} */ account )
+{
+
+	/** @type {Array<Array<String>>} */
+	const endpoints = [ [ 'user', '/user/tokens/verify' ] ];
+
+	if ( account !== '' ) {
+		endpoints.push( [ 'account', `/accounts/${ account }/tokens/verify` ] );
+	}
+
+	/** @type {SectionError|null} */
+	let failure = null;
+
+	for ( const [ owner, path ] of endpoints ) {
+		try {
+
+			/** @type {*} */
+			const result = await cloudflareApi( token, path );
+
+			return {
+				valid: true,
+				owner,
+				id: shortText( result?.id ) || null,
+				status: stringOf( result?.status ) || null,
+				expiresOn: stringOf( result?.expires_on ) || null,
+				notBefore: stringOf( result?.not_before ) || null,
+			};
+		} catch ( error ) {
+			if ( !( error instanceof SectionError ) ) {
+				throw error;
+			}
+			failure ??= error; // token uživatele: chyba z /user/…; token účtu ji má taky, platí až /accounts/…
+			if ( error.code === ERRORS.TIMEOUT ) {
+				break;
+			}
+		}
+	}
+	/** @type {Number} */
+	const status = numberOf( failure?.details?.status );
+
+	return {
+		valid: status >= 400 && status < 500 && status !== 408 && status !== 429 ? false : null, // jiná chyba (časový limit, 5xx, moc dotazů) o tokenu nic neříká
+		error: sectionError( failure ).error,
+	};
+};
+
+/** @returns {String|null} hlavička GitHub-Authentication-Token-Expiration („2027-01-31 12:00:00 UTC“ nebo „… +0100“) → ISO 8601 */
+export const githubExpiration = function ( /** @type {*} */ header )
+{
+
+	/** @type {RegExpExecArray|null} */
+	const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|([+-])(\d{2}):?(\d{2}))$/.exec( String( header ?? '' ).trim() );
+
+	if ( !match ) {
+		return null;
+	}
+
+	/** @type {Number} */
+	const time = Date.parse( `${ match[ 1 ] }T${ match[ 2 ] }${ match[ 3 ] ? `${ match[ 3 ] }${ match[ 4 ] }:${ match[ 5 ] }` : 'Z' }` );
+
+	return Number.isNaN( time ) ? null : isoTime( Math.floor( time / 1000 ) );
+};
+
+/**
+* Ověří DASHBOARD_GITHUB_TOKEN jedním dotazem: s repozitářem z tokenu WordPressu na jeho provoz (GET /repos/{r}/traffic/clones
+* – potřebuje oprávnění Administration: Read jako /api/dashboard/github), bez něj GET /rate_limit (jen platnost). Datum
+* vypršení posílá GitHub v hlavičce GitHub-Authentication-Token-Expiration (token bez vypršení ji nemá).
+*
+* @returns {Promise<Object>} { valid (true | false | null = nejde říct), access (ok | denied | no-repository | unknown), repository,
+*   expiresOn, expirationUnreliable, rateLimit, rateRemaining, acceptedPermissions, status, error? }
+*/
+export const checkGithubToken = async function ( /** @type {String} */ token, /** @type {String} */ repository, /** @type {Number} */ time = now() )
+{
+
+	/** @type {Response} */
+	let response;
+
+	try {
+		response = await fetch( GITHUB_API_BASE + ( repository !== '' ? `/repos/${ repository }/traffic/clones` : '/rate_limit' ), {
+			headers: {
+				Accept: 'application/vnd.github+json',
+				Authorization: `Bearer ${ token }`,
+				'X-GitHub-Api-Version': GITHUB_API_VERSION,
+				'User-Agent': GITHUB_USER_AGENT,
+			},
+			signal: AbortSignal.timeout( REQUEST_TIMEOUT ),
+		} );
+	} catch ( error ) {
+		return {
+			valid: null,
+			access: 'unknown',
+			repository: repository || null,
+			error: error?.name === 'TimeoutError'
+				? { code: ERRORS.TIMEOUT, message: `API GitHubu neodpovědělo do ${ REQUEST_TIMEOUT / 1000 } s.` }
+				: { code: ERRORS.GITHUB_API, message: shortText( error?.message ?? error ) },
+		};
+	}
+
+	/** @type {*} */
+	let data = null;
+
+	try {
+		data = await response.json();
+	} catch {
+		data = null;
+	}
+
+	/** @type {String|null} */
+	const expiration = githubExpiration( response.headers.get( 'github-authentication-token-expiration' ) );
+
+	/** @type {Boolean} */
+	const unreliable = expiration !== null && Math.abs( Date.parse( expiration ) / 1000 - time ) <= GITHUB_EXPIRATION_LEEWAY;
+
+	/** @type {Object} */
+	const facts = {
+		repository: repository || null,
+		expiresOn: unreliable ? null : expiration,
+		expirationUnreliable: unreliable,
+		rateLimit: response.headers.has( 'x-ratelimit-limit' ) ? numberOf( response.headers.get( 'x-ratelimit-limit' ) ) : null,
+		rateRemaining: response.headers.has( 'x-ratelimit-remaining' ) ? numberOf( response.headers.get( 'x-ratelimit-remaining' ) ) : null,
+		acceptedPermissions: shortText( response.headers.get( 'x-accepted-github-permissions' ) ) || null, // u 403: co by token potřeboval
+		status: response.status,
+	};
+
+	if ( response.ok ) {
+		return { valid: true, access: repository !== '' ? 'ok' : 'unknown', ...facts };
+	}
+
+	/** @type {Object} */
+	const error = { code: ERRORS.GITHUB_API, message: shortText( data?.message || `HTTP ${ response.status }` ), status: response.status };
+
+	if ( response.status === 401 ) {
+		return { valid: false, access: 'unknown', ...facts, error }; // Bad credentials – vypršel, smazaný nebo chybně zkopírovaný
+	}
+	if ( response.status === 403 && facts.rateRemaining === 0 ) {
+		return { valid: null, access: 'unknown', ...facts, error }; // vyčerpaný limit dotazů – o tokenu nic neříká
+	}
+	if ( response.status === 403 ) {
+		return { valid: true, access: 'denied', ...facts, error }; // token platí, chybí mu oprávnění Administration: Read
+	}
+	if ( response.status === 404 ) {
+		return { valid: true, access: 'no-repository', ...facts, error }; // token platí, ale repozitář nevidí (Repository access)
+	}
+	return { valid: null, access: 'unknown', ...facts, error };
+};
+
+/** @type {Map<String, Object>} [2026-12-02] proměnná, účet a repozitář → { expires, result } – ověření tokenů (CACHE_SECONDS) */
+const tokenCheckCache = new Map();
+
+/** @returns {Promise<Object>} výsledek ověření z paměti instance, nebo nový */
+const cachedCheck = async function ( /** @type {String} */ key, /** @type {Number} */ time, /** @type {Function} */ callback )
+{
+
+	/** @type {Object|undefined} */
+	const cached = tokenCheckCache.get( key );
+
+	if ( cached && cached.expires > time ) {
+		return cached.result;
+	}
+
+	/** @type {Object} */
+	const result = await callback();
+
+	tokenCheckCache.set( key, { expires: time + CACHE_SECONDS, result } );
+	return result;
+};
+
+/**
+* Ověří tokeny, které jsou v env (bez DASHBOARD_API_TOKEN – každý se ověřuje sám sebou).
+*
+* @returns {Promise<Object<String, Object>>} název proměnné → výsledek ověření
+*/
+export const checkTokens = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {Number} */ time = now() )
+{
+
+	/** @type {Object<String, Function>} */
+	const checks = {
+		DASHBOARD_API_TOKEN: ( /** @type {String} */ token ) => verifyCloudflareToken( token, claims.account ),
+		ZONE_SETTINGS_API_TOKEN: ( /** @type {String} */ token ) => verifyCloudflareToken( token, claims.account ),
+		DASHBOARD_GITHUB_TOKEN: ( /** @type {String} */ token ) => checkGithubToken( token, claims.repository ?? '', time ),
+	};
+
+	/** @type {Object<String, Object>} */
+	const results = {};
+
+	await Promise.all( Object.entries( checks ).map( async ( [ name, check ] ) => {
+
+		/** @type {String} */
+		const token = typeof env[ name ] === 'string' ? env[ name ].trim() : '';
+
+		if ( token !== '' ) {
+			results[ name ] = await section( () => cachedCheck( [ name, claims.account, claims.repository ?? '' ].join( '\n' ), time, () => check( token ) ) );
+		}
+	} ) );
+	return results;
+};
+
+/** @returns {Boolean|null} má token oprávnění pro část odpovědi? (null = nejde říct – část chybí nebo selhala jinak) */
+const permissionOf = function ( /** @type {Object|undefined} */ part, /** @type {Function} */ isDenied )
+{
+	if ( !part || typeof part !== 'object' ) {
+		return null;
+	}
+	if ( !part.error ) {
+		return true;
+	}
+	return isDenied( part.error ) ? false : null;
+};
+
+/** @returns {Boolean} chyba REST API Cloudflare kvůli chybějícímu oprávnění tokenu */
+const isPermissionError = function ( /** @type {Object} */ error )
+{
+	return error?.code === ERRORS.CLOUDFLARE_API && ( error.status === 403 || error.cloudflareCode === 10000 || error.cloudflareCode === 9109 );
+};
+
+/**
+* Kontrola hodnoty proměnné (údaje pro modul nástěnky – ten je porovná s nastavením WordPressu).
+*
+* @returns {Object|null}
+*/
+const variableCheck = function ( /** @type {String} */ name, /** @type {*} */ value, /** @type {Object} */ context )
+{
+	const { claims, settings, database, cloudflare, tokens, production } = context;
+
+	switch ( name ) {
+		case 'DB': {
+
+			/** @type {String|null} */
+			const configuredId = production?.entries?.DB?.type === VARIABLE_KINDS.BINDING ? production.entries.DB.id : null;
+
+			return {
+				works: Boolean( database ) && !database.error, // dotazy přes vazbu prošly (readDatabase())
+				configuredId, // ID databáze v nastavení projektu (null = nejde přečíst)
+				wordpressId: claims.database || null,
+				matches: configuredId && claims.database ? configuredId === claims.database : null,
+			};
+		}
+		case 'WORDPRESS_PUBLIC_KEY':
+			return { signature: true }; // bez platného podpisu by funkce neodpověděla
+		case 'SSO_PRIVATE_KEY':
+			return { state: settings.ssoPrivateKey, message: settings.ssoMessage, publicKey: settings.ssoPublicKey };
+		case 'ALLOWED_ORIGINS': {
+
+			/** @type {Function} origin položky jako v API přihlašování (toOrigin() ve functions/api/auth/[[route]].js – cesta se zahodí), null = neplatná */
+			const originOf = ( /** @type {String} */ address ) => {
+				try {
+
+					/** @type {String} */
+					const origin = new URL( address ).origin;
+
+					return origin === 'null' ? null : origin;
+				} catch {
+					return null;
+				}
+			};
+
+			return {
+				origins: [ ...new Set( settings.allowedOrigins.map( originOf ).filter( Boolean ) ) ], // jak je API chápe
+				invalid: settings.allowedOrigins.filter( ( /** @type {String} */ address ) => originOf( address ) === null ), // API je přeskočí
+			};
+		}
+		case 'RP_ID':
+			return typeof value === 'string' && value.trim() !== '' ? { valid: RP_ID_PATTERN.test( value.trim() ) } : null;
+		case 'DASHBOARD_API_TOKEN':
+			return tokens[ name ] ? {
+				...tokens[ name ],
+				permissions: { // co token umí, podle částí odpovědi, které z API Cloudflare přišly
+					pagesRead: permissionOf( cloudflare?.project, isPermissionError ),
+					accountAnalyticsRead: permissionOf( cloudflare?.usage, ( /** @type {Object} */ error ) => error.code === ERRORS.GRAPHQL ),
+				},
+			} : null;
+		case 'ZONE_SETTINGS_API_TOKEN':
+		case 'DASHBOARD_GITHUB_TOKEN':
+			return tokens[ name ] ?? null;
+		default:
+			return null;
+	}
+};
+
+/**
+* Přehled proměnných a tajných klíčů: známé proměnné (VARIABLES) v jejich pořadí a za nimi ostatní z běžícího nasazení
+* i z nastavení projektu podle abecedy. Hodnoty tajných proměnných v odpovědi nejsou (secretFacts()), běžné celé.
+*
+* @returns {Promise<Object>} { config: { available, error?, preview, wrangler }, items: [{ name, known, kind, use, toml, runtime,
+*   configured, sync, check }] }
+*/
+export const readVariables = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {Object} */ context )
+{
+	const { config = null, tokens = {}, cloudflare = null, settings, database = null } = context;
+
+	/** @type {Object|null} nastavení produkce (běžící nasazení na <projekt>.pages.dev je produkční) */
+	const production = config && !config.error ? config.production : null;
+
+	/** @type {Object|null} */
+	const preview = config && !config.error ? config.preview : null;
+
+	/** @type {Set<String>} */
+	const known = new Set( VARIABLES.map( ( definition ) => definition.name ) );
+
+	/** @type {String[]} */
+	const others = [ ...new Set( [
+		...Object.keys( env ?? {} ),
+		...Object.keys( production?.entries ?? {} ),
+		...Object.keys( preview?.entries ?? {} ),
+	] ) ].filter( ( name ) => !known.has( name ) && !PLATFORM_VARIABLE_PATTERN.test( name ) ).sort();
+
+	/** @type {Object[]} */
+	const items = [];
+
+	for ( const definition of [ ...VARIABLES, ...others.map( ( name ) => ( { name, kind: null, use: VARIABLE_USES.OTHER, toml: false, preview: true } ) ) ] ) {
+
+		/** @type {*} */
+		const value = env?.[ definition.name ];
+
+		/** @type {Object|undefined} */
+		const configured = production?.entries?.[ definition.name ];
+
+		/** @type {String} druh: známý, jinak podle nastavení projektu, jinak podle hodnoty (neznámý text = tajný) */
+		const kind = definition.kind ?? configured?.type ?? ( value !== undefined && value !== null && typeof value !== 'string' ? VARIABLE_KINDS.BINDING : VARIABLE_KINDS.SECRET );
+
+		/** @type {Object} */
+		let runtime = { present: false };
+
+		if ( value !== undefined && value !== null && typeof value !== 'string' ) {
+			runtime = { present: true, binding: bindingTypeOf( value ) };
+		} else if ( typeof value === 'string' && value.trim() === '' ) {
+			runtime = { present: false, empty: true };
+		} else if ( typeof value === 'string' && definition.kind === VARIABLE_KINDS.PLAIN ) { // celá hodnota jen u známých běžných proměnných – do neznámé mohl někdo dát token jako Text
+			runtime = { present: true, length: value.length, value: value.length > PLAIN_VALUE_LENGTH ? value.slice( 0, PLAIN_VALUE_LENGTH - 1 ) + '…' : value };
+		} else if ( typeof value === 'string' ) {
+			runtime = { present: true, ...await secretFacts( value, definition.preview !== false ) };
+		}
+
+		/** @type {String} */
+		let sync = VARIABLE_SYNC.MISSING;
+
+		if ( production === null ) { // nastavení projektu nejde přečíst – jen běžící nasazení
+			sync = runtime.present ? VARIABLE_SYNC.DEPLOYED : VARIABLE_SYNC.MISSING;
+		} else if ( runtime.present && configured ) {
+			sync = kind === VARIABLE_KINDS.PLAIN && !definition.toml && configured.type === VARIABLE_KINDS.PLAIN && configured.value !== null && configured.value !== value
+				? VARIABLE_SYNC.CHANGED
+				: VARIABLE_SYNC.DEPLOYED;
+		} else if ( runtime.present ) {
+			sync = definition.toml ? VARIABLE_SYNC.DEPLOYED : VARIABLE_SYNC.REMOVED; // proměnné z wrangler.toml v nastavení projektu být nemusí
+		} else if ( configured ) {
+			sync = VARIABLE_SYNC.PENDING;
+		}
+
+		items.push( {
+			name: definition.name,
+			known: known.has( definition.name ),
+			kind,
+			use: definition.use,
+			toml: definition.toml === true,
+			runtime,
+			configured: production === null && preview === null ? null : {
+				production: configured?.type ?? null, // jak je uložená: secret | plain | binding (známá tajná uložená jako plain = chyba)
+				preview: preview?.entries?.[ definition.name ]?.type ?? null,
+				binding: configured?.binding ?? null,
+			},
+			sync,
+			check: variableCheck( definition.name, value, { claims, settings, database, cloudflare, tokens, production } ),
+		} );
+	}
+	return {
+		config: config === null
+			? { available: false, error: null }
+			: config.error
+				? { available: false, error: config.error }
+				: { available: production !== null, error: null, preview: preview !== null, wrangler: production?.wrangler === true },
+		items,
+	};
+};
+
+// -----------------------------------------------------------------------------------------------------------------------------
 // Odpověď
 
-/** @type {Map<String, Object>} otisk tokenu (účet, projekt, databáze) → { expires, cloudflare } */
+/** @type {Map<String, Object>} otisk tokenu (účet, projekt, databáze) → { expires, cachedAt, cloudflare, config } */
 const reportCache = new Map();
 
 /**
@@ -884,16 +1487,32 @@ export const buildReport = async function ( /** @type {Object} */ env, /** @type
 		database,
 	};
 
+	// [2026-12-02] údaje z API Cloudflare a ověření tokenů souběžně, z obojího pak přehled proměnných
+	const [ { cloudflare, config }, tokens ] = await Promise.all( [ readCloudflare( env, claims, time ), checkTokens( env, claims, time ) ] );
+
+	report.cloudflare = cloudflare;
+	report.variables = await section( () => readVariables( env, claims, { config, tokens, cloudflare, settings, database } ) );
+	return report;
+};
+
+/**
+* Údaje z API Cloudflare s DASHBOARD_API_TOKEN (projekt, domény, nasazení, čerpání, chyby) – minutu z paměti instance.
+* [2026-12-02] Vyčleněné z buildReport(): vrací i nastavení proměnných projektu (projectConfig()) pro přehled proměnných –
+* to do odpovědi nejde (obsahuje hodnoty běžných proměnných k porovnání).
+*
+* @returns {Promise<Object>} { cloudflare, config } – config: null = nejde přečíst (bez tokenu, účtu, projektu), { error }, nebo projectConfig()
+*/
+const readCloudflare = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {Number} */ time )
+{
+
 	/** @type {String} */
 	const token = String( env.DASHBOARD_API_TOKEN ?? '' ).trim();
 
 	if ( token === '' ) {
-		report.cloudflare = { error: { code: ERRORS.TOKEN_MISSING, message: 'Chybí tajná proměnná DASHBOARD_API_TOKEN (API token jen pro čtení) – bez ní jsou tu jen údaje z databáze.' } };
-		return report;
+		return { cloudflare: { error: { code: ERRORS.TOKEN_MISSING, message: 'Chybí tajná proměnná DASHBOARD_API_TOKEN (API token jen pro čtení) – bez ní jsou tu jen údaje z databáze.' } }, config: null };
 	}
 	if ( claims.account === '' ) {
-		report.cloudflare = { error: { code: ERRORS.NOT_CONFIGURED, message: 'WordPress nemá vyplněné ID účtu Cloudflare.' } };
-		return report;
+		return { cloudflare: { error: { code: ERRORS.NOT_CONFIGURED, message: 'WordPress nemá vyplněné ID účtu Cloudflare.' } }, config: null };
 	}
 
 	/** @type {String} */
@@ -903,8 +1522,7 @@ export const buildReport = async function ( /** @type {Object} */ env, /** @type
 	const cached = reportCache.get( cacheKey );
 
 	if ( cached && cached.expires > time ) {
-		report.cloudflare = { ...cached.cloudflare, cachedAt: cached.cachedAt };
-		return report;
+		return { cloudflare: { ...cached.cloudflare, cachedAt: cached.cachedAt }, config: cached.config };
 	}
 
 	/** @type {String} */
@@ -913,8 +1531,18 @@ export const buildReport = async function ( /** @type {Object} */ env, /** @type
 	/** @type {Object} */
 	const notConfigured = { error: { code: ERRORS.NOT_CONFIGURED, message: 'WordPress nemá vyplněný název projektu Cloudflare Pages.' } };
 
+	/** @type {Object|null} [2026-12-02] proměnné a vazby z nastavení projektu (ze stejné odpovědi jako projekt) */
+	let config = null;
+
 	const [ project, domains, deployments, analytics ] = await Promise.all( [
-		claims.project === '' ? notConfigured : section( async () => projectSummary( await cloudflareApi( token, projectPath ) ) ),
+		claims.project === '' ? notConfigured : section( async () => {
+
+			/** @type {*} */
+			const raw = await cloudflareApi( token, projectPath );
+
+			config = projectConfig( raw );
+			return projectSummary( raw );
+		} ),
 		claims.project === '' ? notConfigured : section( async () => {
 
 			/** @type {*} */
@@ -941,9 +1569,11 @@ export const buildReport = async function ( /** @type {Object} */ env, /** @type
 		errors: analytics.error ? { error: analytics.error } : analytics.errors,
 	};
 
-	reportCache.set( cacheKey, { expires: time + CACHE_SECONDS, cachedAt: isoTime( time ), cloudflare } );
-	report.cloudflare = cloudflare;
-	return report;
+	if ( project.error ) {
+		config = { error: project.error };
+	}
+	reportCache.set( cacheKey, { expires: time + CACHE_SECONDS, cachedAt: isoTime( time ), cloudflare, config } );
+	return { cloudflare, config };
 };
 
 /** Vyprázdní paměť instance (testy). */
@@ -951,6 +1581,7 @@ export const clearCaches = function ()
 {
 	reportCache.clear();
 	datasetSettingsCache.clear();
+	tokenCheckCache.clear(); // [2026-12-02]
 };
 
 /**

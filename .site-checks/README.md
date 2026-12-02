@@ -79,7 +79,7 @@ Chyby zastaví commit i zveřejnění (id kontroly je ve výpisu v hranatých z�
 | `neexistujici-kotvy` | `#kotva` (na stejné i jiné stránce), pro kterou na cílové stránce není prvek s tím `id` |
 | `stranka-404` | relativní adresy ve `404.html` – stránka se zobrazuje na libovolné adrese, adresy musí začínat `/` |
 | `integrity` | atribut `integrity` (SRI) u `<script>` a `<link>`, který nesouhlasí se souborem (prohlížeč by soubor zablokoval) |
-| `lokalni-adresy` | adresy lokálního webu (`localhost`, `127.0.0.1`, `*.test`, `*.local`) v odkazech, atributech, sitemapě a JSON |
+| `lokalni-adresy` | adresy lokálního webu (`localhost`, `127.0.0.1`, `*.test`, `*.local` a [2026-12-02] adresa WordPressu, ze kterého export běží – proměnná `DDT_STATIC_EXPORT_LOCAL_HOSTS` nebo `--local-host=`, třeba `wp.iiic.dev`) v odkazech, atributech, sitemapě a JSON |
 | `http-na-https` | skripty, styly, obrázky a další soubory přes `http://` (na https stránce je prohlížeč zablokuje) |
 | `kanonicka-adresa` | `rel="canonical"` a `og:url` musí být celá adresa na doméně webu, nejvýš jeden canonical |
 | `xml` | platnost XML: sitemapa, RSS, XSL, SVG |

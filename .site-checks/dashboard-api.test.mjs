@@ -17,12 +17,20 @@ import {
 	HttpError,
 	KEY_STATES,
 	TOKEN_SCOPE,
+	VARIABLES,
+	VARIABLE_KINDS,
+	VARIABLE_SYNC,
 	buildReport,
+	checkGithubToken,
 	clearCaches,
+	fingerprintOf,
+	githubExpiration,
 	handleDashboardRequest,
 	isoTime,
+	secretFacts,
 	shapeAnalytics,
 	utcDayStart,
+	verifyCloudflareToken,
 	verifyWordpressToken,
 } from '../functions/_lib/dashboard.js';
 import { toBase64Url } from '../functions/_lib/webauthn.js';
@@ -130,12 +138,23 @@ test( 'trasa: CORS, metody, chybějící a neplatný token, odpověď bez API to
 	assert.equal( response.headers.get( 'Access-Control-Allow-Origin' ), '*' );
 	assert.equal( response.headers.get( 'Cache-Control' ), 'no-store' );
 	const report = await response.json();
-	assert.deepEqual( report.settings, { database: true, ssoPrivateKey: KEY_STATES.MISSING, ssoMessage: report.settings.ssoMessage, allowedOrigins: [ 'http://localhost', 'https://example.cz' ], rpId: 'example.cz', rpName: null, apiToken: false } );
+	assert.deepEqual( report.settings, { database: true, ssoPrivateKey: KEY_STATES.MISSING, ssoMessage: report.settings.ssoMessage, ssoPublicKey: null, allowedOrigins: [ 'http://localhost', 'https://example.cz' ], rpId: 'example.cz', rpName: null, apiToken: false } );
 	assert.match( report.settings.ssoMessage, /SSO_PRIVATE_KEY/ );
 	assert.deepEqual( report.database, { sizeBytes: 61440, users: 3, credentials: 5, sessions: 2, lastMigration: { name: '0001_ddt_auth.sql', appliedAt: '2026-11-25 10:11:12' } } );
 	assert.equal( report.cloudflare.error.code, ERRORS.TOKEN_MISSING );
 	assert.deepEqual( report.target, { account: ACCOUNT, project: PROJECT, database: DATABASE } );
-	assert.equal( JSON.stringify( report ).includes( publicKey ), false ); // klíče ani tajné hodnoty odpověď neobsahuje
+	// [2026-12-02] přehled proměnných bez API tokenu: jen běžící nasazení (nastavení projektu nejde přečíst)
+	assert.deepEqual( report.variables.config, { available: false, error: null } );
+	const byName = Object.fromEntries( report.variables.items.map( ( item ) => [ item.name, item ] ) );
+	assert.deepEqual( report.variables.items.slice( 0, VARIABLES.length ).map( ( item ) => item.name ), VARIABLES.map( ( item ) => item.name ) );
+	assert.deepEqual( byName.DB.runtime, { present: true, binding: 'd1' } );
+	assert.equal( byName.DB.check.works, true );
+	assert.equal( byName.WORDPRESS_PUBLIC_KEY.runtime.value, publicKey ); // veřejný klíč není tajný – ukáže se celý
+	assert.deepEqual( byName.ALLOWED_ORIGINS.check, { origins: [ 'http://localhost', 'https://example.cz' ], invalid: [] } );
+	assert.equal( byName.RP_ID.check.valid, true );
+	assert.equal( byName.DASHBOARD_API_TOKEN.sync, VARIABLE_SYNC.MISSING );
+	assert.equal( byName.DASHBOARD_API_TOKEN.configured, null );
+	assert.equal( byName.SSO_PRIVATE_KEY.check.state, KEY_STATES.MISSING );
 
 	const missingKey = await handleDashboardRequest( { request: new Request( ORIGIN + '/api/dashboard', { headers: { Authorization: 'Bearer a.b.c' } } ), env: {} } );
 	assert.equal( missingKey.status, 500 );
@@ -271,4 +290,209 @@ test( 'čerpání: bez chyb, bez databáze a omezený rozsah tarifu', () => {
 	assert.equal( shaped.errors.d1.error.code, ERRORS.NOT_CONFIGURED );
 	assert.equal( shaped.usage.d1.database, null );
 	assert.equal( shaped.usage.d1Storage.databaseBytes, null );
+} );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-02] Přehled proměnných a tajných klíčů (report.variables)
+
+test( 'proměnné: tajné hodnoty jen začátek, konec, délka a otisk; krátké vůbec', async () => {
+	assert.deepEqual( await secretFacts( 'kratka' ), { length: 6, preview: null, fingerprint: null } );
+	const token = 'cfApiToken0123456789abcdefghijklmnopqrstuv';
+	assert.deepEqual( await secretFacts( token ), { length: 42, preview: 'cfAp…stuv', fingerprint: await fingerprintOf( token ) } );
+	assert.match( await fingerprintOf( token ), /^[0-9a-f]{12}$/ );
+	assert.equal( ( await secretFacts( 'github_pat_11AAAAAAA0' + 'x'.repeat( 60 ) ) ).preview, 'github_pat_11AA…xxxx' ); // veřejná předpona celá
+	assert.equal( ( await secretFacts( 'abcdefghij_klm_' + 'Z'.repeat( 10 ) ) ).preview, 'abcd…ZZZZ' ); // dlouhá „předpona“ krátké hodnoty se nebere
+	assert.equal( ( await secretFacts( token, false ) ).preview, null );
+	assert.equal( ( await secretFacts( 'a'.repeat( 20 ) ) ).preview, 'aaa…aaa' ); // nejvýš šestina délky z každé strany
+} );
+
+test( 'proměnné: datum vypršení tokenu GitHubu z hlavičky', () => {
+	assert.equal( githubExpiration( '2027-01-31 12:00:00 UTC' ), '2027-01-31T12:00:00Z' );
+	assert.equal( githubExpiration( '2027-01-31 12:00:00 +0100' ), '2027-01-31T11:00:00Z' );
+	assert.equal( githubExpiration( '2027-01-31 12:00:00 -05:00' ), '2027-01-31T17:00:00Z' );
+	assert.equal( githubExpiration( null ), null );
+	assert.equal( githubExpiration( 'zítra' ), null );
+} );
+
+test( 'proměnné: ověření tokenu GitHubu – platný, neplatný, bez oprávnění, bez repozitáře, datum „teď“', async () => {
+	const time = 1_800_000_000;
+	const respond = ( status, headers = {}, body = {} ) => {
+		globalThis.fetch = async ( url, options ) => {
+			assert.equal( options.headers[ 'User-Agent' ].length > 0, true );
+			return new Response( JSON.stringify( body ), { status, headers } );
+		};
+	};
+	respond( 200, { 'github-authentication-token-expiration': '2027-01-31 12:00:00 UTC', 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '4990' } );
+	assert.deepEqual( await checkGithubToken( 't', 'iiic/web', time ), { valid: true, access: 'ok', repository: 'iiic/web', expiresOn: '2027-01-31T12:00:00Z', expirationUnreliable: false, rateLimit: 5000, rateRemaining: 4990, acceptedPermissions: null, status: 200 } );
+	respond( 200, { 'github-authentication-token-expiration': isoTime( time + 30 ).replace( 'T', ' ' ).replace( 'Z', ' UTC' ) } );
+	const current = await checkGithubToken( 't', 'iiic/web', time );
+	assert.equal( current.expiresOn, null );
+	assert.equal( current.expirationUnreliable, true );
+	respond( 401, {}, { message: 'Bad credentials' } );
+	const invalid = await checkGithubToken( 't', 'iiic/web', time );
+	assert.equal( invalid.valid, false );
+	assert.equal( invalid.error.message, 'Bad credentials' );
+	respond( 403, { 'x-accepted-github-permissions': 'administration=read', 'x-ratelimit-remaining': '4000' }, { message: 'Resource not accessible by personal access token' } );
+	const denied = await checkGithubToken( 't', 'iiic/web', time );
+	assert.deepEqual( [ denied.valid, denied.access, denied.acceptedPermissions ], [ true, 'denied', 'administration=read' ] );
+	respond( 403, { 'x-ratelimit-remaining': '0' }, { message: 'API rate limit exceeded' } );
+	assert.equal( ( await checkGithubToken( 't', 'iiic/web', time ) ).valid, null );
+	respond( 404, {}, { message: 'Not Found' } );
+	assert.equal( ( await checkGithubToken( 't', 'iiic/web', time ) ).access, 'no-repository' );
+	globalThis.fetch = async ( url ) => {
+		assert.equal( String( url ), 'https://api.github.com/rate_limit' ); // bez repozitáře jen platnost
+		return new Response( '{}' );
+	};
+	assert.equal( ( await checkGithubToken( 't', '', time ) ).access, 'unknown' );
+} );
+
+test( 'proměnné: ověření tokenu Cloudflare – uživatele, účtu, neplatný a nedostupné API', async () => {
+	const fail = ( status, code, message ) => new Response( JSON.stringify( { success: false, errors: [ { code, message } ] } ), { status } );
+	const ok = ( result ) => new Response( JSON.stringify( { success: true, errors: [], result } ) );
+	globalThis.fetch = async ( url ) => String( url ).endsWith( '/user/tokens/verify' ) ? ok( { id: 'abc', status: 'active', expires_on: '2027-01-01T00:00:00Z' } ) : assert.fail( 'token uživatele stačí ověřit jednou' );
+	assert.deepEqual( await verifyCloudflareToken( 't', ACCOUNT ), { valid: true, owner: 'user', id: 'abc', status: 'active', expiresOn: '2027-01-01T00:00:00Z', notBefore: null } );
+	globalThis.fetch = async ( url ) => String( url ).endsWith( '/user/tokens/verify' ) ? fail( 401, 1000, 'Invalid API Token' ) : ok( { id: 'def', status: 'expired' } );
+	assert.deepEqual( await verifyCloudflareToken( 't', ACCOUNT ), { valid: true, owner: 'account', id: 'def', status: 'expired', expiresOn: null, notBefore: null } );
+	globalThis.fetch = async () => fail( 401, 1000, 'Invalid API Token' );
+	const invalid = await verifyCloudflareToken( 't', ACCOUNT );
+	assert.equal( invalid.valid, false );
+	assert.equal( invalid.error.message, 'Invalid API Token' );
+	globalThis.fetch = async () => fail( 503, 0, 'Service unavailable' );
+	assert.equal( ( await verifyCloudflareToken( 't', '' ) ).valid, null ); // o tokenu nic neříká
+} );
+
+test( 'proměnné: nasazené, čekající na nasazení, změněné, odebrané, tajná uložená jako text; hodnoty neuniknou', async () => {
+	const sso = await crypto.subtle.generateKey( { name: 'Ed25519' }, true, [ 'sign', 'verify' ] );
+	const ssoJwk = await crypto.subtle.exportKey( 'jwk', sso.privateKey );
+	const ssoValue = JSON.stringify( { d: ssoJwk.d, kty: 'OKP', crv: 'Ed25519', x: ssoJwk.x } ); // soukromá část na začátku – začátek hodnoty se ukázat nesmí
+	const apiToken = 'cfApiToken0123456789abcdefghijklmnopqrstuv';
+	const githubToken = 'github_pat_11AAAAAAA0' + 'Q'.repeat( 60 );
+	const zoneToken = 'zoneToken-0123456789ABCDEFGHIJKLMNOPQRSTU';
+	const env = {
+		DB: fakeDatabase(),
+		ASSETS: { fetch () {} }, // vazba platformy – v přehledu není
+		WORDPRESS_PUBLIC_KEY: 'verejny-klic-wordpressu',
+		DASHBOARD_API_TOKEN: apiToken,
+		DASHBOARD_GITHUB_TOKEN: githubToken,
+		ZONE_SETTINGS_API_TOKEN: zoneToken,
+		SSO_PRIVATE_KEY: ssoValue,
+		ALLOWED_ORIGINS: 'https://wp.example.cz, https://example.cz/cesta, example.cz',
+		RP_ID: 'example.cz',
+		RP_NAME: 'Web',
+		STARA_PROMENNA: 'kratka',
+	};
+	globalThis.fetch = async ( url, options = {} ) => {
+		const address = String( url );
+		const ok = ( result ) => new Response( JSON.stringify( { success: true, errors: [], result } ) );
+		if ( address.startsWith( 'https://api.github.com' ) ) {
+			assert.equal( address, 'https://api.github.com/repos/iiic/web/traffic/clones' );
+			assert.equal( options.headers.Authorization, 'Bearer ' + githubToken );
+			return new Response( '{"count":1}', { headers: { 'github-authentication-token-expiration': '2027-01-31 12:00:00 +0100', 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '4999' } } );
+		}
+		const path = address.replace( 'https://api.cloudflare.com/client/v4', '' );
+		if ( path === '/user/tokens/verify' ) {
+			return options.headers.Authorization === 'Bearer ' + zoneToken
+				? new Response( JSON.stringify( { success: false, errors: [ { code: 1000, message: 'Invalid API Token' } ] } ), { status: 401 } )
+				: ok( { id: 'a'.repeat( 32 ), status: 'active', expires_on: '2026-12-20T00:00:00Z' } );
+		}
+		if ( path === `/accounts/${ ACCOUNT }/tokens/verify` ) {
+			return ok( { id: 'b'.repeat( 32 ), status: 'active' } ); // token zóny je token účtu
+		}
+		assert.equal( options.headers.Authorization, 'Bearer ' + apiToken );
+		if ( path === `/accounts/${ ACCOUNT }/pages/projects/${ PROJECT }` ) {
+			return ok( {
+				name: PROJECT, production_branch: 'main', domains: [], canonical_deployment: deployment( 'aaaaaaaa-1', 'success', 'a'.repeat( 40 ) ),
+				deployment_configs: {
+					production: {
+						env_vars: {
+							DASHBOARD_API_TOKEN: { type: 'secret_text', value: '' },
+							DASHBOARD_GITHUB_TOKEN: { type: 'plain_text', value: githubToken }, // tajná hodnota uložená jako Text
+							SSO_PRIVATE_KEY: { type: 'secret_text', value: '' },
+							ALLOWED_ORIGINS: { type: 'plain_text', value: 'https://wp.example.cz' }, // změněná po nasazení
+							RP_ID: { type: 'plain_text', value: 'example.cz' },
+							NOVA_PROMENNA: { type: 'secret_text', value: '' }, // přidaná po nasazení
+						},
+						d1_databases: { DB: { id: DATABASE } },
+						wrangler_config_hash: 'abc123',
+					},
+					preview: { env_vars: { RP_ID: { type: 'plain_text', value: 'example.cz' } } },
+				},
+			} );
+		}
+		if ( path.endsWith( '/domains' ) || path.includes( '/deployments?' ) ) {
+			return ok( [] );
+		}
+		if ( path === '/graphql' ) {
+			const query = JSON.parse( options.body ).query;
+			return new Response( JSON.stringify( { data: { viewer: { accounts: [ query.includes( 'DdtDashboardSettings' ) ? { settings: SETTINGS } : graphqlData ] } } } ) );
+		}
+		return assert.fail( 'nečekaný dotaz ' + address );
+	};
+	const report = await buildReport( env, { account: ACCOUNT, project: PROJECT, database: DATABASE, repository: 'iiic/web' } );
+	const json = JSON.stringify( report );
+	for ( const secret of [ apiToken, githubToken, zoneToken, ssoValue, ssoJwk.d, ssoJwk.d.slice( 0, 8 ), 'kratka' ] ) {
+		assert.equal( json.includes( secret ), false, 'odpověď nesmí obsahovat tajnou hodnotu ' + secret.slice( 0, 4 ) );
+	}
+	assert.deepEqual( report.variables.config, { available: true, error: null, preview: true, wrangler: true } );
+	const byName = Object.fromEntries( report.variables.items.map( ( item ) => [ item.name, item ] ) );
+	assert.equal( byName.ASSETS, undefined );
+	assert.deepEqual( report.variables.items.map( ( item ) => item.name ), [ ...VARIABLES.map( ( item ) => item.name ), 'NOVA_PROMENNA', 'STARA_PROMENNA' ] );
+
+	assert.equal( byName.DB.sync, VARIABLE_SYNC.DEPLOYED );
+	assert.deepEqual( byName.DB.configured, { production: VARIABLE_KINDS.BINDING, preview: null, binding: 'd1' } );
+	assert.deepEqual( byName.DB.check, { works: true, configuredId: DATABASE, wordpressId: DATABASE, matches: true } );
+	assert.equal( byName.WORDPRESS_PUBLIC_KEY.sync, VARIABLE_SYNC.DEPLOYED ); // z wrangler.toml – v nastavení projektu být nemusí
+	assert.equal( byName.WORDPRESS_PUBLIC_KEY.runtime.value, 'verejny-klic-wordpressu' );
+
+	const dashboard = byName.DASHBOARD_API_TOKEN;
+	assert.equal( dashboard.sync, VARIABLE_SYNC.DEPLOYED );
+	assert.deepEqual( dashboard.runtime, { present: true, length: 42, preview: 'cfAp…stuv', fingerprint: await fingerprintOf( apiToken ) } );
+	assert.deepEqual( [ dashboard.check.valid, dashboard.check.owner, dashboard.check.status, dashboard.check.expiresOn ], [ true, 'user', 'active', '2026-12-20T00:00:00Z' ] );
+	assert.deepEqual( dashboard.check.permissions, { pagesRead: true, accountAnalyticsRead: true } );
+
+	const github = byName.DASHBOARD_GITHUB_TOKEN;
+	assert.equal( github.configured.production, VARIABLE_KINDS.PLAIN ); // modul nástěnky upozorní: uložená jako Text
+	assert.equal( github.runtime.preview, 'github_pat_11AA…QQQQ' );
+	assert.deepEqual( [ github.check.valid, github.check.access, github.check.expiresOn ], [ true, 'ok', '2027-01-31T11:00:00Z' ] );
+
+	assert.equal( byName.ZONE_SETTINGS_API_TOKEN.sync, VARIABLE_SYNC.REMOVED );
+	assert.deepEqual( [ byName.ZONE_SETTINGS_API_TOKEN.check.valid, byName.ZONE_SETTINGS_API_TOKEN.check.owner ], [ true, 'account' ] );
+
+	const ssoItem = byName.SSO_PRIVATE_KEY;
+	assert.equal( ssoItem.runtime.preview, null ); // JSON – začátek by mohl být ze soukromé části
+	assert.equal( ssoItem.runtime.length, ssoValue.length );
+	assert.deepEqual( ssoItem.check, { state: KEY_STATES.OK, message: null, publicKey: ssoJwk.x } );
+	assert.equal( report.settings.ssoPublicKey, ssoJwk.x );
+
+	assert.equal( byName.ALLOWED_ORIGINS.sync, VARIABLE_SYNC.CHANGED );
+	assert.deepEqual( byName.ALLOWED_ORIGINS.check, { origins: [ 'https://wp.example.cz', 'https://example.cz' ], invalid: [ 'example.cz' ] } ); // cestu API zahodí, bez schématu to adresa není
+	assert.equal( byName.RP_ID.sync, VARIABLE_SYNC.DEPLOYED );
+	assert.equal( byName.RP_ID.configured.preview, VARIABLE_KINDS.PLAIN );
+	assert.equal( byName.RP_NAME.sync, VARIABLE_SYNC.DEPLOYED );
+	assert.equal( byName.RP_NAME.runtime.value, 'Web' );
+
+	assert.deepEqual( byName.NOVA_PROMENNA, { name: 'NOVA_PROMENNA', known: false, kind: VARIABLE_KINDS.SECRET, use: 'other', toml: false, runtime: { present: false }, configured: { production: VARIABLE_KINDS.SECRET, preview: null, binding: null }, sync: VARIABLE_SYNC.PENDING, check: null } );
+	assert.deepEqual( byName.STARA_PROMENNA.runtime, { present: true, length: 6, preview: null, fingerprint: null } );
+	assert.equal( byName.STARA_PROMENNA.sync, VARIABLE_SYNC.REMOVED );
+} );
+
+test( 'proměnné: token bez oprávnění k projektu – přehled jen z běžícího nasazení', async () => {
+	globalThis.fetch = async ( url, options = {} ) => {
+		const path = String( url ).replace( 'https://api.cloudflare.com/client/v4', '' );
+		if ( path === '/user/tokens/verify' ) {
+			return new Response( JSON.stringify( { success: true, result: { id: 'x', status: 'active' } } ) );
+		}
+		if ( path === '/graphql' ) {
+			return new Response( JSON.stringify( { data: { viewer: { accounts: [ JSON.parse( options.body ).query.includes( 'DdtDashboardSettings' ) ? {} : graphqlData ] } }, errors: [ { message: 'not authorized for that account' } ] } ) );
+		}
+		return new Response( JSON.stringify( { success: false, errors: [ { code: 10000, message: 'Authentication error' } ] } ), { status: 403 } );
+	};
+	const report = await buildReport( { DB: fakeDatabase(), DASHBOARD_API_TOKEN: 'x'.repeat( 40 ) }, { account: ACCOUNT, project: PROJECT, database: DATABASE } );
+	assert.equal( report.variables.config.available, false );
+	assert.equal( report.variables.config.error.status, 403 );
+	const dashboard = report.variables.items.find( ( item ) => item.name === 'DASHBOARD_API_TOKEN' );
+	assert.equal( dashboard.sync, VARIABLE_SYNC.DEPLOYED );
+	assert.equal( dashboard.configured, null );
+	assert.deepEqual( dashboard.check.permissions, { pagesRead: false, accountAnalyticsRead: false } );
+	assert.equal( report.variables.items.find( ( item ) => item.name === 'DB' ).check.configuredId, null );
 } );

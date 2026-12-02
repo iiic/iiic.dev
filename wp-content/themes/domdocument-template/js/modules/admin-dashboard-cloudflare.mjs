@@ -188,12 +188,17 @@ const isValidReport=function(card,report)
 {
 return Boolean(report&&typeof report==='object'&&report.settings&&(card.kind===KINDS.TRAFFIC?report.cloudflare:report.database));
 };
+const loginState=function(problem)
+{
+return settings.wordpressLogin?problem:STATES.INFO;
+};
 const settingsItems=function(report)
 {
 const items=[];
 const remote=report.settings;
 const cloudflare=report.cloudflare??{};
-const loginState=(problem)=>settings.wordpressLogin?problem:STATES.INFO;
+const covered=Boolean(report.variables)&&!report.variables.error;
+if(!covered){
 items.push([STATES.OK,text('signatureOk')]);
 items.push(remote.apiToken?[STATES.OK,text('apiTokenOk')]:[STATES.WARNING,codeText({code:'token-missing'})]);
 items.push(remote.database?[STATES.OK,text('binding')]:[STATES.ERROR,text('bindingMissing')]);
@@ -211,6 +216,7 @@ items.push([STATES.OK,text('originOk',settings.wordpressOrigin)]);
 items.push([loginState(STATES.WARNING),text('originMissing',settings.wordpressOrigin,origins.length?origins.join(', '):text('none'))]);
 }
 items.push([STATES.INFO,remote.rpId?text('rpId',remote.rpId):text('rpIdDefault')]);
+}
 const database=report.database;
 if(database.error){
 items.push([STATES.ERROR,codeText(database.error)]);
@@ -219,7 +225,9 @@ const migration=database.lastMigration?text('migration',database.lastMigration.n
 items.push([database.lastMigration?STATES.INFO:STATES.WARNING,text('database',database.sizeBytes!==null?formatBytes(database.sizeBytes):text('unknown'),plural('users',database.users),plural('credentials',database.credentials)+', '+plural('sessions',database.sessions),migration)]);
 }
 if(cloudflare.error){
+if(!covered||cloudflare.error.code!=='token-missing'){
 items.push([cloudflare.error.code==='token-missing'?STATES.INFO:STATES.WARNING,codeText(cloudflare.error)]);
+}
 }else if(cloudflare.project?.error){
 items.push([STATES.ERROR,codeText(cloudflare.project.error)]);
 }else if(cloudflare.project){
@@ -465,6 +473,326 @@ content.push(stateList([[STATES.OK,text('noFailedDeployments',formatNumber(deplo
 }
 return content;
 };
+const SEVERITY=Object.freeze({[STATES.OK]:0,[STATES.INFO]:1,[STATES.WARNING]:2,[STATES.ERROR]:3});
+const OPTIONAL_USES=['github','zone','passkeys','other'];
+const REDEPLOY_SYNCS=['pending','changed','removed'];
+const worstState=function(states)
+{
+return states.reduce((worst,state)=>(SEVERITY[state]??0)>(SEVERITY[worst]??0)?state:worst,STATES.OK);
+};
+const isOptional=function(item)
+{
+return OPTIONAL_USES.includes(item.use)||(item.use==='login'&&!settings.wordpressLogin);
+};
+const actionsLink=function()
+{
+return settings.links?.actions?[' ',externalLink(settings.links.actions,'GitHub Actions')]:[];
+};
+const variableValue=function(item)
+{
+const runtime=item.runtime;
+if(runtime.binding){
+return text('valueBinding',settings.texts.bindings?.[runtime.binding]??runtime.binding);
+}
+if(typeof runtime.value==='string'){
+return compose('valuePlain',code(runtime.value));
+}
+const length=plural('characters',Number(runtime.length)||0);
+if(runtime.preview){
+return compose('valueSecret',code(runtime.preview),length,code(runtime.fingerprint));
+}
+if(runtime.fingerprint){
+return compose(item.name==='SSO_PRIVATE_KEY'?'valueSso':'valueHidden',length,code(runtime.fingerprint));
+}
+return text('valueShort',length);
+};
+const variableConfig=function(item,variables)
+{
+const kindName=(kind)=>kind?(settings.texts.storedKinds?.[kind]??kind):text('configAbsent');
+if(item.toml&&!item.configured.production){
+return text('configToml');
+}
+const parts=[text('configProduction',kindName(item.configured.production))];
+if(variables.config?.preview){
+parts.push(text('configPreview',kindName(item.configured.preview)));
+}
+return text('configLine',parts.join(', '));
+};
+const expiryFindings=function(expiresOn,add,noExpiryKey='tokenNoExpiry')
+{
+if(!expiresOn||!timeOf(expiresOn)){
+add(STATES.INFO,text(noExpiryKey));
+return;
+}
+const days=(timeOf(expiresOn)-Date.now())/86400000;
+if(days<0){
+add(STATES.ERROR,compose('tokenExpired',timeElement(expiresOn)));
+}else if(days<(Number(settings.expiryWarningDays)||14)){
+add(STATES.WARNING,compose('tokenExpiresSoon',timeElement(expiresOn)));
+}else{
+add(STATES.INFO,compose('tokenExpires',timeElement(expiresOn)));
+}
+};
+const newTokenLink=function(linkKey)
+{
+return settings.links?.[linkKey]?[' ',externalLink(settings.links[linkKey],text('newToken'))]:[];
+};
+const cloudflareTokenFindings=function(check,add)
+{
+if(!check){
+return;
+}
+if(check.valid===false){
+add(STATES.ERROR,[text('tokenInvalid',codeText(check.error)),...newTokenLink('apiTokens')]);
+return;
+}
+if(check.valid!==true){
+add(STATES.WARNING,text('tokenUnchecked',codeText(check.error)));
+return;
+}
+const owner=text(check.owner==='account'?'tokenOwnerAccount':'tokenOwnerUser');
+if(check.status==='disabled'){
+add(STATES.ERROR,[text('tokenDisabled',owner),...newTokenLink('apiTokens')]);
+}else if(check.status==='expired'){
+add(STATES.ERROR,[text('tokenExpiredStatus',owner),...newTokenLink('apiTokens')]);
+}else{
+add(STATES.OK,text('tokenActive',owner));
+}
+if(check.status!=='expired'){
+expiryFindings(check.expiresOn,add);
+}
+if(check.notBefore&&timeOf(check.notBefore)>Date.now()){
+add(STATES.WARNING,compose('tokenNotBefore',timeElement(check.notBefore)));
+}
+if(check.id){
+add(STATES.INFO,compose('tokenId',code(check.id)));
+}
+};
+const githubTokenFindings=function(check,add)
+{
+if(!check){
+return;
+}
+if(check.valid===false){
+add(STATES.ERROR,[text('githubInvalid',codeText(check.error)),...newTokenLink('githubNewToken')]);
+return;
+}
+if(check.valid!==true){
+add(STATES.WARNING,text('githubUnchecked',codeText(check.error)));
+return;
+}
+if(check.access==='ok'){
+add(STATES.OK,text('githubOk',check.repository??''));
+}else if(check.access==='denied'){
+add(STATES.ERROR,[text('githubDenied',check.repository??'',check.acceptedPermissions?' ('+check.acceptedPermissions+')':''),...newTokenLink('githubTokens')]);
+}else if(check.access==='no-repository'){
+add(STATES.ERROR,[text('githubNoRepository',check.repository??''),...newTokenLink('githubTokens')]);
+}else{
+add(STATES.OK,text('githubValid'));
+}
+if(check.expirationUnreliable){
+add(STATES.INFO,text('githubExpirationUnreliable'));
+}else{
+expiryFindings(check.expiresOn,add,'githubNoExpiry');
+}
+if(check.rateLimit){
+add(STATES.INFO,text('githubRate',formatNumber(check.rateRemaining??0),formatNumber(check.rateLimit)));
+}
+};
+const hostOf=function(address)
+{
+try{
+return new URL(address).hostname.toLowerCase();
+}catch{
+return'';
+}
+};
+const checkFindings=function(item,report,add)
+{
+const check=item.check??null;
+const present=item.runtime?.present===true;
+switch(item.name){
+case'DB':
+if(check?.works){
+add(STATES.OK,text('dbWorks'));
+}else if(present&&report.database?.error){
+add(STATES.ERROR,codeText(report.database.error));
+}
+if(check?.configuredId&&check.matches===false){
+add(STATES.ERROR,text('dbMismatch',check.configuredId,check.wordpressId??''));
+}else if(check?.configuredId){
+add(check.matches?STATES.OK:STATES.INFO,text(check.matches?'dbMatches':'dbConfigured',check.configuredId));
+}
+break;
+case'WORDPRESS_PUBLIC_KEY':
+if(present){
+add(STATES.OK,text(settings.dashboardPublicKey&&item.runtime.value===settings.dashboardPublicKey?'publicKeyOk':'signatureOk'));
+}
+break;
+case'DASHBOARD_API_TOKEN':
+cloudflareTokenFindings(check,add);
+for(const[key,value]of Object.entries(check?.permissions??{})){
+const label=settings.texts.permissionNames?.[key]??key;
+if(value===true){
+add(STATES.OK,text('permissionOk',label));
+}else if(value===false){
+add(key==='pagesRead'?STATES.ERROR:STATES.WARNING,text('permissionMissing',label));
+}else{
+add(STATES.INFO,text('permissionUnknown',label));
+}
+}
+if(check){
+add(STATES.INFO,text('zonePermissionNote'));
+}
+break;
+case'ZONE_SETTINGS_API_TOKEN':
+cloudflareTokenFindings(check,add);
+if(check){
+add(STATES.INFO,text('zoneTokenNote'));
+}
+break;
+case'DASHBOARD_GITHUB_TOKEN':
+githubTokenFindings(check,add);
+break;
+case'SSO_PRIVATE_KEY':
+if(check?.state==='invalid'){
+add(loginState(STATES.ERROR),text('ssoInvalid',check.message??''));
+}else if(check?.state==='ok'&&check.publicKey){
+if(!settings.ssoPublicKey){
+add(STATES.INFO,compose('ssoPublicNoWordpress',code(check.publicKey)));
+}else if(check.publicKey===settings.ssoPublicKey){
+add(STATES.OK,compose('ssoPublicMatches',code(check.publicKey)));
+}else{
+add(STATES.ERROR,compose('ssoPublicMismatch',code(check.publicKey),code(settings.ssoPublicKey)));
+}
+}
+break;
+case'ALLOWED_ORIGINS':
+if(present&&check){
+const origins=Array.isArray(check.origins)?check.origins:[];
+if(origins.includes(settings.wordpressOrigin)){
+add(STATES.OK,text('originOk',settings.wordpressOrigin));
+}else{
+add(loginState(STATES.WARNING),text('originNotListed',settings.wordpressOrigin));
+}
+add(STATES.INFO,text('originsList',origins.length?origins.join(', '):text('none')));
+if(check.invalid?.length){
+add(STATES.WARNING,text('originsInvalid',check.invalid.join(', ')));
+}
+}
+break;
+case'RP_ID':{
+if(present&&check?.valid===false){
+add(loginState(STATES.ERROR),text('rpIdInvalid',item.runtime.value));
+break;
+}
+const rpId=String(present?item.runtime.value:settings.loginHost??'').trim().toLowerCase();
+const host=hostOf(settings.wordpressOrigin);
+if(!rpId||!host){
+break;
+}
+if(host===rpId||host.endsWith('.'+rpId)){
+add(STATES.OK,text(present?'rpIdCovers':'rpIdDefaultCovers',rpId,host));
+}else{
+add(loginState(STATES.ERROR),text(present?'rpIdNotCovering':'rpIdDefaultNotCovering',rpId,host));
+}
+break;
+}
+}
+};
+const variableFindings=function(item,report)
+{
+const findings=[];
+const add=(state,content)=>{
+if(content!==''&&!(Array.isArray(content)&&!content.length)){
+findings.push([state,content]);
+}
+};
+add(STATES.INFO,settings.texts.uses?.[item.use]??'');
+if(item.runtime?.present){
+add(STATES.INFO,variableValue(item));
+}
+if(item.sync==='pending'){
+add(STATES.WARNING,[text('syncPendingDetail'),...actionsLink()]);
+}else if(item.sync==='changed'){
+add(STATES.WARNING,[text('syncChangedDetail'),...actionsLink()]);
+}else if(item.sync==='removed'){
+add(STATES.WARNING,text('syncRemovedDetail'));
+}else if(item.sync==='missing'){
+const required=item.name==='DB'?STATES.ERROR:STATES.WARNING;
+add(isOptional(item)?STATES.INFO:required,settings.texts.missing?.[item.name]??text('syncMissingDetail'));
+if(item.runtime?.empty){
+add(STATES.INFO,text('valueEmpty'));
+}
+}
+if(item.configured){
+if(item.kind==='secret'&&item.configured.production==='plain'){
+add(STATES.WARNING,text('storedAsPlain'));
+}
+add(STATES.INFO,variableConfig(item,report.variables));
+}
+checkFindings(item,report,add);
+return findings;
+};
+const variableHeadline=function(item)
+{
+let sync=settings.texts.syncLabels?.[item.sync]??item.sync;
+if(item.sync==='missing'){
+sync=text(item.runtime?.empty?'syncEmpty':(isOptional(item)?'syncNotSet':'syncMissing'));
+}
+const kind=item.kind==='binding'
+?text('kindBinding',settings.texts.bindingShort?.[item.runtime?.binding??item.configured?.binding]??'').trim()
+:text(item.kind==='plain'?'kindPlain':'kindSecret');
+return sync+' ('+kind+(item.toml?', '+text('kindToml'):'')+(item.known?'':', '+text('kindUnknown'))+')';
+};
+const variableRow=function(item,report)
+{
+const findings=variableFindings(item,report);
+const significant=findings.map(([state])=>state).filter((state)=>state!==STATES.INFO);
+const state=significant.length?worstState(significant):(item.runtime?.present&&item.known?STATES.OK:STATES.INFO);
+const definition=settings.states[state]??settings.states[STATES.INFO];
+const icon=element('span',definition.icon);
+icon.setAttribute('aria-hidden','true');
+const details=element('details',[],[
+element('summary',[],[element('span',[settings.classes.screenReader],[definition.label+' ']),code(item.name),' – ',variableHeadline(item)]),
+stateList(findings),
+]);
+details.open=state===STATES.WARNING||state===STATES.ERROR;
+return[state,element('li',[definition.className],[icon,details])];
+};
+const variablesContent=function(report)
+{
+const variables=report.variables;
+if(!variables){
+return[stateList([[STATES.INFO,[text('variablesOldApi'),...actionsLink()]]])];
+}
+if(variables.error){
+return[stateList([[STATES.ERROR,text('variablesError',codeText(variables.error))]])];
+}
+const items=Array.isArray(variables.items)?variables.items:[];
+const rows=items.map((item)=>variableRow(item,report));
+const counts={[STATES.OK]:0,[STATES.INFO]:0,[STATES.WARNING]:0,[STATES.ERROR]:0};
+for(const[state]of rows){
+counts[state]=(counts[state]??0)+1;
+}
+const summary=[[STATES.OK,'variablesOkCount'],[STATES.WARNING,'variablesWarningCount'],[STATES.ERROR,'variablesErrorCount'],[STATES.INFO,'variablesInfoCount']]
+.filter(([state])=>counts[state]>0)
+.map(([state,key])=>plural(key,counts[state]));
+const notices=[[worstState(rows.map(([state])=>state).filter((state)=>state!==STATES.INFO)),text('variablesSummary',summary.join(', '))]];
+if(items.some((item)=>REDEPLOY_SYNCS.includes(item.sync))){
+notices.push([STATES.WARNING,[text('variablesRedeploy'),...actionsLink()]]);
+}
+if(!variables.config?.available){
+notices.push([STATES.INFO,text('variablesNoConfig',variables.config?.error?codeText(variables.config.error):text('variablesNoConfigToken'))]);
+}else if(variables.config.wrangler){
+notices.push([STATES.INFO,text('variablesWrangler')]);
+}
+return[
+stateList(notices),
+element('ul',[settings.classes.items,settings.classes.variables],rows.map(([,row])=>row)),
+note(text('variablesNote'),...(settings.links?.project?[' ',externalLink(settings.links.project,text('variablesManage'))]:[])),
+];
+};
 const ZONE_HINT='zonePermissionHint';
 const normalizeCode=function(value)
 {
@@ -702,6 +1030,7 @@ link.href=template.replace(':zone',encodeURIComponent(zones[0].name));
 const BUILDERS={
 [KINDS.OVERVIEW]:{
 sections:{
+variables:variablesContent,
 settings:(report)=>[stateList(settingsItems(report))],
 deployments:deploymentsContent,
 usage:usageContent,

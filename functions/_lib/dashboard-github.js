@@ -27,7 +27,7 @@
 * statického webu – upravovat ho ve šabloně. Popis: functions/README.md, „Údaje pro nástěnku WordPressu“.
 */
 
-import { ERRORS, SectionError, handleRequest, isoTime, numberOf, section, shortText, stringOf, utcDayStart } from './dashboard.js';
+import { ERRORS, GITHUB_API_BASE, GITHUB_API_VERSION, GITHUB_USER_AGENT, SectionError, handleRequest, isoTime, numberOf, section, shortText, stringOf, utcDayStart } from './dashboard.js';
 
 /** @type {Number} dní provozu, které GitHub drží */
 export const TRAFFIC_DAYS = 14;
@@ -35,14 +35,14 @@ export const TRAFFIC_DAYS = 14;
 /** @type {Number} s – jak dlouho si instance funkce pamatuje odpověď (GitHub provoz přepočítává zhruba po hodině) */
 export const CACHE_SECONDS = 300;
 
-/** @type {String} */
-export const API_BASE = 'https://api.github.com';
+/** @type {String} [2026-12-02] společné s ověřením DASHBOARD_GITHUB_TOKEN ve functions/_lib/dashboard.js (GITHUB_API_BASE) */
+export const API_BASE = GITHUB_API_BASE;
 
 /** @type {String} verze REST API GitHubu (hlavička X-GitHub-Api-Version) */
-export const API_VERSION = '2022-11-28';
+export const API_VERSION = GITHUB_API_VERSION;
 
 /** @type {String} GitHub požadavek bez hlavičky User-Agent odmítne */
-const USER_AGENT = 'ddt-dashboard (domdocument-template)';
+const USER_AGENT = GITHUB_USER_AGENT;
 
 /** @type {Number} ms */
 const REQUEST_TIMEOUT = 10000;

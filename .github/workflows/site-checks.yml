@@ -97,10 +97,12 @@ jobs:
 
       - name: Příprava webu ke zveřejnění
         if: env.ZVEREJNIT == 'true' && steps.hosting.outputs.github_pages == 'true'
+        # [2026-12-02] Bez _headers: hlavičky z něj nastavuje jen Cloudflare Pages, GitHub Pages by ho zveřejnil jako obyčejný
+        # soubor (export ho vytváří z WordPressu, Nástroje → Cache statického webu).
         run: |
           mkdir "$RUNNER_TEMP/site"
           git archive --format=tar HEAD | tar -x -C "$RUNNER_TEMP/site"
-          cd "$RUNNER_TEMP/site" && rm -rf $NASTROJE
+          cd "$RUNNER_TEMP/site" && rm -rf $NASTROJE && rm -f _headers
 
       - name: Nahrání webu pro GitHub Pages
         if: env.ZVEREJNIT == 'true' && steps.hosting.outputs.github_pages == 'true'

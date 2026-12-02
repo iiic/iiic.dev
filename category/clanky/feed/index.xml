@@ -9,7 +9,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <title>Články &#8211; iiic.dev</title>
 <atom:link href="https://iiic.dev/category/clanky/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/</link>
-<description>Web tech, pluginy, scripty, khihovny, pure JS, opensource</description>
+<description>Web tech, pluginy, scripty, knihovny, pure JS, opensource</description>
 <lastBuildDate>Fri, 27 Nov 2026 19:57:23 +0000</lastBuildDate>
 <language>cs</language>
 <sy:updatePeriod>

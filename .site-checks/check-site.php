@@ -10,7 +10,9 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		Spouští ho:
 		- .githooks/pre-commit před každým commitem v repozitáři statického webu, i před commitem exportu,
 		- .github/workflows/site-checks.yml na GitHubu po každém pushi a pull requestu,
-		- ručně: php .site-checks/check-site.php [složka webu] [--url=https://example.cz/] [--max=N]
+		- ručně: php .site-checks/check-site.php [složka webu] [--url=https://example.cz/] [--max=N] [--local-host=wp.example.cz]
+		[2026-12-02] Adresy lokálního webu pozná podle localhost, 127.0.0.1, *.test… a navíc podle hostitele WordPressu, ze
+		kterého export běží (proměnná DDT_STATIC_EXPORT_LOCAL_HOSTS nebo --local-host=, třeba wp.iiic.dev).
 
 		Potřebuje jen PHP 8.4+ (HTML5 parser \Dom\HTMLDocument), žádné knihovny ani síť. Seznam kontrol je v SiteChecker::CHECKS
 		a v .site-checks/README.md.
@@ -150,7 +152,15 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		const XML_URL_ATTRIBUTES = [ 'href', 'url', 'src' ]; // atributy s adresou v XML (atom:link, enclosure, xml-stylesheet)
 
 		// adresa lokálního webu: localhost, *.localhost, 127.x.x.x, [::1], *.test, *.local (jako \VARS\STATIC_EXPORT::LOCAL_HOSTS šablony); i v JSON (\/\/localhost)
-		const LOCAL_URL_PATTERN = '~(?:https?:)?(?://|\\\\/\\\\/)(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|\[::1\]|(?:[a-z0-9-]+\.)+(?:test|local))(?::\d+)?(?![a-z0-9.-])~i';
+		// [2026-12-02] + adresa WordPressu, ze kterého export běží, když je to jiná doména (https://wp.iiic.dev): proměnná
+		// prostředí LOCAL_HOSTS_ENV (předává ji export commitu, a tím .githooks/pre-commit) nebo parametr LOCAL_HOST_OPTION
+		// (nástroj Kontroly statického webu) – $localUrlPattern; na GitHubu ji kontroly neznají
+		const LOCAL_HOST_PATTERN = '(?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|\[::1\]|(?:[a-z0-9-]+\.)+(?:test|local)';
+		const LOCAL_URL_PREFIX = '~(?:https?:)?(?://|\\\\/\\\\/)(?:';
+		const LOCAL_URL_SUFFIX = ')(?::\d+)?(?![a-z0-9.-])~i';
+		const LOCAL_URL_PATTERN = self::LOCAL_URL_PREFIX . self::LOCAL_HOST_PATTERN . self::LOCAL_URL_SUFFIX;
+		const LOCAL_HOSTS_ENV = 'DDT_STATIC_EXPORT_LOCAL_HOSTS'; // hostitelé oddělení čárkou nebo mezerou (\VARS\STATIC_EXPORT::ENV_LOCAL_HOSTS šablony)
+		const LOCAL_HOST_OPTION = '--local-host='; // parametr, i opakovaně
 		const HOSTNAME_PATTERN = '~^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$~i';
 		const CSS_URL_PATTERN = '~url\(\s*([\'"]?)(.*?)\1\s*\)|@import\s+([\'"])(.*?)\3~is';
 		const META_REFRESH_PATTERN = '~^\s*\d*(?:\.\d+)?\s*[;,]\s*(?:url\s*=\s*)?([\'"]?)(.+?)\1\s*$~i';
@@ -178,8 +188,10 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		private bool $githubPages = true;        // [2026-11-25] web na GitHub Pages (loadHosting())
 		private bool $cloudflarePages = false;   // [2026-11-25] web nebo API na Cloudflare Pages
 		private string $hostingSource = 'bez ' . self::HOSTING_FILE;
+		private string $localUrlPattern = self::LOCAL_URL_PATTERN; // [2026-12-02] + další hostitelé lokálního webu (applyLocalHosts())
+		private array $localHosts = []; // [2026-12-02] hostitel => hostitel (setLocalHosts())
 
-		public function __construct( string $root, ?string $siteUrl, int $max )
+		public function __construct( string $root, ?string $siteUrl, int $max, array $localHosts = [] )
 		{
 			$this->root = rtrim( str_replace( '\\', '/', $root ), '/' );
 			$this->max = $max;
@@ -188,6 +200,27 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			if ( $siteUrl !== null ) {
 				$this->setSiteUrl( $siteUrl, 'parametr ' . self::SITE_URL_OPTION );
 			}
+			$this->setLocalHosts( [ ...$localHosts, ...preg_split( '~[\s,]+~', (string) getenv( self::LOCAL_HOSTS_ENV ), -1, PREG_SPLIT_NO_EMPTY ) ] );
+		}
+
+		private function setLocalHosts( array $hosts ) : void // [2026-12-02] adresy s těmito hostiteli (i s portem) jsou adresy lokálního webu – výraz složí applyLocalHosts(), až bude známá doména veřejného webu
+		{
+			foreach ( $hosts as $host ) {
+				$host = strtolower( trim( (string) $host ) );
+				if ( $host === '' || preg_match( self::LOCAL_URL_PATTERN, '//' . $host ) ) {
+					continue; // prázdný, nebo ho výchozí výraz už pozná
+				}
+				if ( !preg_match( self::HOSTNAME_PATTERN, $host ) ) {
+					throw new \InvalidArgumentException( 'Neplatný hostitel lokálního webu: ' . $host );
+				}
+				$this->localHosts[ $host ] = $host;
+			}
+		}
+
+		private function applyLocalHosts() : void // [2026-12-02] po checkRepositoryFiles() (doména z CNAME): veřejný web mezi lokální adresy nepatří, ani když ho někdo předá
+		{
+			$quoted = array_map( static fn( string $host ) : string => preg_quote( $host, '~' ), array_diff( $this->localHosts, [ $this->siteHost ] ) );
+			$this->localUrlPattern = $quoted ? self::LOCAL_URL_PREFIX . self::LOCAL_HOST_PATTERN . '|' . implode( '|', $quoted ) . self::LOCAL_URL_SUFFIX : self::LOCAL_URL_PATTERN;
 		}
 
 		public function run() : int
@@ -197,6 +230,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			$this->loadHosting(); // [2026-11-25]
 			$this->collectFiles();
 			$this->checkRepositoryFiles();
+			$this->applyLocalHosts(); // [2026-12-02] až s doménou z CNAME
 			$htmlFiles = [];
 			foreach ( $this->fileList() as $file ) {
 				$extension = $this->extensionOf( $file );
@@ -443,7 +477,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 						continue;
 					}
 					$label = '<' . $tag . ' ' . $attribute . '="' . $this->shorten( $value ) . '">';
-					if ( preg_match( self::LOCAL_URL_PATTERN, $value ) ) {
+					if ( preg_match( $this->localUrlPattern, $value ) ) {
 						$this->add( self::LOCAL_URL, $file, $line, $label . ' vede na lokální web' );
 						continue;
 					}
@@ -492,7 +526,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			}
 			foreach ( $document->querySelectorAll( '*' ) as $element ) { // ostatní atributy (data-*, …) – adresa lokálního webu tam nefunguje
 				foreach ( $element->attributes as $attribute ) {
-					if ( !in_array( strtolower( $attribute->name ), array_merge( self::URL_ATTRIBUTES, self::SRCSET_ATTRIBUTES, [ 'data', 'content' ] ), true ) && preg_match( self::LOCAL_URL_PATTERN, $attribute->value ) ) {
+					if ( !in_array( strtolower( $attribute->name ), array_merge( self::URL_ATTRIBUTES, self::SRCSET_ATTRIBUTES, [ 'data', 'content' ] ), true ) && preg_match( $this->localUrlPattern, $attribute->value ) ) {
 						$this->add( self::LOCAL_URL, $file, $this->lineOf( $element ), sprintf( '<%s %s="%s"> obsahuje adresu lokálního webu', strtolower( $element->localName ), $attribute->name, $this->shorten( $attribute->value ) ) );
 					}
 				}
@@ -503,7 +537,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 				if ( $parent === 'script' && in_array( strtolower( trim( (string) $text->parentNode->getAttribute( 'type' ) ) ), self::JSON_SCRIPT_TYPES, true ) ) {
 					continue; // zkontroloval checkJsonText()
 				}
-				if ( preg_match( self::LOCAL_URL_PATTERN, (string) $text->data, $match, PREG_OFFSET_CAPTURE ) ) {
+				if ( preg_match( $this->localUrlPattern, (string) $text->data, $match, PREG_OFFSET_CAPTURE ) ) {
 					$line = $this->lineOf( $text ) + substr_count( substr( (string) $text->data, 0, (int) $match[0][1] ), "\n" );
 					$this->add( self::LOCAL_URL_TEXT, $file, $line, sprintf( '„%s“ v %s', $match[0][0], $parent !== '' ? '<' . $parent . '>' : 'textu' ) );
 				}
@@ -666,7 +700,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 				return false;
 			}
 			$host = strtolower( (string) parse_url( $url, PHP_URL_HOST ) );
-			if ( $this->siteHost !== null && $host !== $this->siteHost && !preg_match( self::LOCAL_URL_PATTERN, $url ) ) {
+			if ( $this->siteHost !== null && $host !== $this->siteHost && !preg_match( $this->localUrlPattern, $url ) ) {
 				$this->add( self::CANONICAL, $file, $line, sprintf( '%s="%s"> – vede na jinou doménu než %s', $label, $this->shorten( $url ), $this->siteHost ) );
 				return false;
 			}
@@ -694,7 +728,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 				}
 				$line = $firstLine + substr_count( substr( $css, 0, (int) $match[0][1] ), "\n" );
 				$label = 'url(' . $this->shorten( $url ) . ')';
-				if ( preg_match( self::LOCAL_URL_PATTERN, $url ) ) {
+				if ( preg_match( $this->localUrlPattern, $url ) ) {
 					$this->add( self::LOCAL_URL, $file, $line, $label . ' vede na lokální web' );
 					continue;
 				}
@@ -739,7 +773,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			foreach ( $xpath->query( '//@*' ) as $attribute ) {
 				if ( in_array( strtolower( $attribute->localName ), self::XML_URL_ATTRIBUTES, true ) && !$isStylesheet ) { // v XSL jsou v atributech šablony ({sitemap:loc}), ne adresy
 					$this->checkXmlUrl( trim( (string) $attribute->value ), $file, $attribute->ownerElement?->getLineNo() ?? 0, '<' . $attribute->ownerElement?->nodeName . ' ' . $attribute->nodeName . '>', $directory );
-				} else if ( preg_match( self::LOCAL_URL_PATTERN, (string) $attribute->value ) ) {
+				} else if ( preg_match( $this->localUrlPattern, (string) $attribute->value ) ) {
 					$this->add( self::LOCAL_URL, $file, $attribute->ownerElement?->getLineNo() ?? 0, sprintf( '<%s %s="%s"> obsahuje adresu lokálního webu', $attribute->ownerElement?->nodeName, $attribute->nodeName, $this->shorten( (string) $attribute->value ) ) );
 				}
 			}
@@ -751,7 +785,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 				}
 				if ( !$isStylesheet && preg_match( '~^\S+$~', $value ) && preg_match( '~^(?:https?:)?//~i', $value ) ) { // text je jen adresa: <loc>, <link>, <guid>, <comments>…
 					$this->checkXmlUrl( $value, $file, $element->getLineNo(), '<' . $element->nodeName . '>', $directory, $isSitemap );
-				} else if ( preg_match( self::LOCAL_URL_PATTERN, $value, $match ) ) {
+				} else if ( preg_match( $this->localUrlPattern, $value, $match ) ) {
 					$this->add( self::LOCAL_URL_TEXT, $file, $element->getLineNo(), sprintf( '„%s“ v <%s>', $match[0], $element->nodeName ) );
 				}
 			}
@@ -763,7 +797,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 				return;
 			}
 			$label .= ' ' . $this->shorten( $url );
-			if ( preg_match( self::LOCAL_URL_PATTERN, $url ) ) {
+			if ( preg_match( $this->localUrlPattern, $url ) ) {
 				$this->add( self::LOCAL_URL, $file, $line, $label . ' vede na lokální web' );
 				return;
 			}
@@ -805,7 +839,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			$walk = function ( mixed $value ) use ( &$walk, $file, $line, $label ) : void {
 				if ( is_array( $value ) ) {
 					array_walk( $value, fn( mixed $item ) => $walk( $item ) );
-				} else if ( is_string( $value ) && preg_match( self::LOCAL_URL_PATTERN, $value, $match ) ) {
+				} else if ( is_string( $value ) && preg_match( $this->localUrlPattern, $value, $match ) ) {
 					$wholeUrl = (bool) preg_match( '~^\S+$~', trim( $value ) );
 					$this->add( $wholeUrl ? self::LOCAL_URL : self::LOCAL_URL_TEXT, $file, $line, trim( $label . ' „' . $this->shorten( $wholeUrl ? $value : $match[0] ) . '“' ) );
 				}
@@ -1192,10 +1226,11 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 
 	/* ---------- spuštění ---------- */
 
-	$usage = 'Použití: php check-site.php [složka webu] [' . SiteChecker::SITE_URL_OPTION . 'https://example.cz/] [' . SiteChecker::MAX_OPTION . 'N]' . "\n"
+	$usage = 'Použití: php check-site.php [složka webu] [' . SiteChecker::SITE_URL_OPTION . 'https://example.cz/] [' . SiteChecker::MAX_OPTION . 'N] [' . SiteChecker::LOCAL_HOST_OPTION . 'wp.example.cz]' . "\n"
 		. '  složka webu   výchozí je repozitář, ve kterém skript leží (o úroveň výš než .site-checks)' . "\n"
 		. '  ' . SiteChecker::SITE_URL_OPTION . '        veřejná adresa webu, výchozí podle souboru CNAME' . "\n"
-		. '  ' . SiteChecker::MAX_OPTION . '        kolik nálezů vypsat u jedné kontroly (výchozí ' . SiteChecker::DEFAULT_MAX . ', 0 = všechny)' . "\n";
+		. '  ' . SiteChecker::MAX_OPTION . '        kolik nálezů vypsat u jedné kontroly (výchozí ' . SiteChecker::DEFAULT_MAX . ', 0 = všechny)' . "\n"
+		. '  ' . SiteChecker::LOCAL_HOST_OPTION . ' další adresa lokálního webu (WordPressu), na kterou nesmí vést odkazy (i opakovaně; také proměnná ' . SiteChecker::LOCAL_HOSTS_ENV . ')' . "\n"; // [2026-12-02]
 	if ( PHP_VERSION_ID < 80400 || !class_exists( \Dom\HTMLDocument::class ) ) {
 		fwrite( STDERR, 'Kontroly statického webu potřebují PHP 8.4 nebo novější s rozšířením dom (HTML5 parser \Dom\HTMLDocument), toto je PHP ' . PHP_VERSION . ".\n" );
 		exit( 2 );
@@ -1203,10 +1238,13 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 	$root = null;
 	$siteUrl = null;
 	$max = SiteChecker::DEFAULT_MAX;
+	$localHosts = []; // [2026-12-02]
 	foreach ( array_slice( $argv, 1 ) as $argument ) {
 		if ( in_array( $argument, SiteChecker::HELP_OPTIONS, true ) ) {
 			fwrite( STDOUT, $usage );
 			exit( 0 );
+		} else if ( str_starts_with( $argument, SiteChecker::LOCAL_HOST_OPTION ) ) {
+			$localHosts[] = substr( $argument, strlen( SiteChecker::LOCAL_HOST_OPTION ) );
 		} else if ( str_starts_with( $argument, SiteChecker::SITE_URL_OPTION ) ) {
 			$siteUrl = substr( $argument, strlen( SiteChecker::SITE_URL_OPTION ) );
 		} else if ( str_starts_with( $argument, SiteChecker::MAX_OPTION ) ) {
@@ -1224,7 +1262,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		exit( 2 );
 	}
 	try {
-		exit( ( new SiteChecker( $root, $siteUrl, $max ) )->run() );
+		exit( ( new SiteChecker( $root, $siteUrl, $max, $localHosts ) )->run() );
 	} catch ( \InvalidArgumentException $exception ) {
 		fwrite( STDERR, $exception->getMessage() . "\n" );
 		exit( 2 );

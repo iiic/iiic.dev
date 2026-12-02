@@ -8,7 +8,7 @@ xmlns:sy="http://purl.org/rss/1.0/modules/syndication/">
 	Komentáře: StyleSwitch	</title>
 <atom:link href="https://iiic.dev/style-switch/styleswitch/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/style-switch/styleswitch/</link>
-<description>Web tech, pluginy, scripty, khihovny, pure JS, opensource</description>
+<description>Web tech, pluginy, scripty, knihovny, pure JS, opensource</description>
 <lastBuildDate>Thu, 26 Nov 2026 16:13:20 +0000</lastBuildDate>
 <sy:updatePeriod>
 	hourly	</sy:updatePeriod>

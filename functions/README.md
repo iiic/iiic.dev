@@ -144,6 +144,23 @@ bezplatného tarifu od půlnoci UTC (požadavky Pages Functions a Workers, řád
 - Část, která selže (chybí oprávnění, projekt neexistuje, datová sada není na tarifu), má místo dat
   `{ error: { code, message } }`, ostatní části se vrátí. Údaje z API Cloudflare si instance funkce pamatuje 1 minutu.
 - Rozsah dotazů GraphQL Analytics API bere funkce z uzlu `settings` (co tarif účtu dovolí).
+- [2026-12-02] Část `variables` – přehled proměnných a tajných klíčů (`readVariables()`): pro každou proměnnou
+  z katalogu `VARIABLES` (a každou další, kterou projekt má) jestli ji vidí běžící nasazení (`env`) a jak je uložená
+  v nastavení projektu (`deployment_configs.production/preview` z API projektu Pages – typ, u vazeb ID; hodnoty
+  běžných proměnných jen k porovnání). Stav `sync`: `deployed`, `pending` (čeká na nové nasazení), `changed`,
+  `removed`, `missing`. **Tajné hodnoty nikdy celé:** jen délka, první a poslední 4 znaky (nejvýš šestina délky
+  z každé strany, veřejná předpona tokenu celá) a otisk – prvních 12 znaků hex SHA-256 (`secretFacts()`), to vše
+  jen u hodnot od 20 znaků; z `SSO_PRIVATE_KEY` jen veřejná část `x`. Celé jen známé běžné proměnné
+  (`WORDPRESS_PUBLIC_KEY`, `ALLOWED_ORIGINS`, `RP_ID`, `RP_NAME`), neznámé se berou jako tajné. Odpověď ukládá
+  WordPress do databáze, a ta jde do gitu – proto ne víc.
+- [2026-12-02] Kontroly v `variables`: `DASHBOARD_API_TOKEN` a `ZONE_SETTINGS_API_TOKEN` přes
+  `GET /user/tokens/verify` (u tokenu účtu `/accounts/{účet}/tokens/verify`) – platnost a `expires_on`, nic nemění;
+  `DASHBOARD_GITHUB_TOKEN` přes `GET /repos/{r}/traffic/clones` (bez repozitáře `/rate_limit`) – přijetí, přístup
+  k repozitáři, `GitHub-Authentication-Token-Expiration` (datum do 5 minut od „teď“ se bere jako nespolehlivé),
+  zbývající limit. `DB` proti ID databáze v tokenu WordPressu, `ALLOWED_ORIGINS` rozložené jako v API přihlašování
+  (`new URL().origin`), `RP_ID` jestli je doména. Výsledky kontrol tokenů si instance pamatuje 1 minutu. Do `settings`
+  přibyl `ssoPublicKey` (veřejná část `SSO_PRIVATE_KEY`, nebo `null`) – WordPress ho porovná s klíčem v nastavení
+  přihlášení.
 
 `GET /api/dashboard/traffic` (`functions/api/dashboard/traffic.js`, logika `functions/_lib/dashboard-traffic.js`) dává
 widgetu **Cloudflare – provoz zóny** HTTP provoz zóny vlastní domény projektu: požadavky, přenesená data a podíl z cache
