@@ -317,3 +317,19 @@ dialog.external-article-dialog
 outline: 2px solid var(--color-text);
 outline-offset:2px;
 }
+.upcoming-articles-titles{
+margin:0.5rem
+0;
+}
+.upcoming-article-fingerprint
+code{
+overflow-wrap:anywhere;
+}
+.article-fingerprint
+code{
+overflow-wrap:anywhere;
+}
+.article-fingerprint
+pre{
+white-space:pre-wrap;
+}

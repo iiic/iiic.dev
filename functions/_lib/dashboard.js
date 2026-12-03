@@ -7,7 +7,7 @@
 * (api.cloudflare.com) ale prohlížeč volat nesmí (nemá CORS) a API token by byl ve stránce. Tajný API token jen pro čtení
 * proto zná jen Cloudflare (tajná proměnná DASHBOARD_API_TOKEN) a prohlížeč administrátora sem pošle krátkodobý token
 * podepsaný WordPressem. Funkce ho ověří veřejným klíčem WORDPRESS_PUBLIC_KEY (proměnná ve wrangler.toml, zapisuje ji
-* export z WordPressu – soukromý klíč WordPress odvozuje ze solí ve wp-config.php a nikam ho neposílá).
+* export z WordPressu – soukromý klíč WordPress odvozuje ze salt ve wp-config.php a nikam ho neposílá).
 *
 * Odpověď (JSON, CORS pro všechny – bez cookies, bez platného tokenu nic nevydá):
 *   settings    nastavení na Cloudflare bez tajných hodnot: vazba DB, SSO_PRIVATE_KEY (i [2026-12-02] jeho veřejná část
@@ -445,7 +445,7 @@ export const verifySignedToken = async function ( /** @type {String} */ token, /
 	const key = await crypto.subtle.importKey( 'raw', rawKey, { name: 'Ed25519' }, false, [ 'verify' ] );
 
 	if ( signature.length !== 64 || !await crypto.subtle.verify( { name: 'Ed25519' }, key, signature, textEncoder.encode( parts[ 0 ] + '.' + parts[ 1 ] ) ) ) {
-		throw new HttpError( 401, ERRORS.INVALID_TOKEN, 'Podpis tokenu nesouhlasí s WORDPRESS_PUBLIC_KEY. Klíč ve wrangler.toml je z jiného WordPressu, nebo se od posledního exportu změnily soli ve wp-config.php – spusťte export a nasaďte ho.' );
+		throw new HttpError( 401, ERRORS.INVALID_TOKEN, 'Podpis tokenu nesouhlasí s WORDPRESS_PUBLIC_KEY. Klíč ve wrangler.toml je z jiného WordPressu, nebo se od posledního exportu změnily salt ve wp-config.php – spusťte export a nasaďte ho.' );
 	}
 	if ( !claims || typeof claims !== 'object' || Array.isArray( claims ) || claims.scope !== scope ) {
 		throw new HttpError( 401, ERRORS.INVALID_TOKEN, scope === TOKEN_SCOPE ? 'Token WordPressu není pro nástěnku.' : 'Token WordPressu není pro toto API.' );

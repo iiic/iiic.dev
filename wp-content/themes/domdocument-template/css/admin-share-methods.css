@@ -182,9 +182,9 @@ solid
 #c3c4c7;
 }
 .ddt-share-methods-fields
-tr.ddt-share-methods-profile-start>th,
+tr.ddt-share-methods-group-start>th,
 .ddt-share-methods-fields
-tr.ddt-share-methods-profile-start>td{
+tr.ddt-share-methods-group-start>td{
 border-top:1px
 solid
 #dcdcde;

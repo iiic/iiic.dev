@@ -24,6 +24,8 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `.site-checks/dashboard-referrers.test.mjs`, `.site-checks/dashboard-github.test.mjs` | [2026-11-27] testy obou tras (podvržené API Cloudflare a GitHubu) |
 | `functions/api/zone-settings.js`, `functions/_lib/zone-settings.js` | [2026-11-27] `GET` a `POST /api/zone-settings` – stav a změny voleb zóny Cloudflare pro nástroj „Nastavení Cloudflare“ ve WordPressu (sekce „Nastavení zóny z WordPressu“ níže) |
 | `.site-checks/zone-settings.test.mjs` | [2026-11-27] testy `/api/zone-settings` (token, povolené volby, zóna projektu, pravidla WAF, bot management, podvržené API Cloudflare) |
+| `functions/api/users.js`, `functions/_lib/users.js` | [2026-12-02] `GET /api/users` – účty z D1 s přístupovými klíči pro stránku Uživatelé → Uživatelé z Cloudflare D1 ve WordPressu (sekce „Účty z D1 ve WordPressu“ níže) |
+| `.site-checks/users-api.test.mjs` | [2026-12-02] testy `/api/users` (token jen pro tuto trasu, CORS, chyby databáze, výpis nad skutečným schématem z `migrations/` v `node:sqlite`, žádné veřejné klíče ani otisky v odpovědi) |
 
 Složky `functions/` a `migrations/` i soubory `.gitignore` a `wrangler.toml` pochází ze šablony
 (`static-export/repository/`, `wrangler.toml` z nastavení), každý export je přepíše – měnit je ve WordPressu.
@@ -75,7 +77,8 @@ přihlašuje přes statický web:
 3. WordPress ověří podpis tokenu veřejným klíčem (bez spojení s API), příjemce, platnost (2 minuty) a jednorázový
    `state` z cookie a přihlásí účet WordPressu propojený s tímto účtem z D1.
 
-Účet WordPressu se s účtem z D1 propojí v profilu WordPressu (tlačítko **Propojit s účtem z …**). Nepropojený účet
+Účet WordPressu se s účtem z D1 propojí v profilu WordPressu (tlačítko **Propojit s účtem z …**), nebo ho spáruje
+správce na stránce **Uživatelé → Uživatelé z Cloudflare D1** ([2026-12-02], sekce „Účty z D1 ve WordPressu“). Nepropojený účet
 z D1 dostane ve WordPressu nový účet s výchozí rolí jen se zapnutou registrací (Nastavení → Obecné → Kdokoli se může
 zaregistrovat), jinak hlášku. Hesla WordPressu fungují dál.
 
@@ -125,7 +128,7 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `ALLOWED_ORIGINS` | – | další adresy (origin, oddělené čárkou), které smí API volat s cookie relace a do kterých smí API vydat token pro přihlášení (web WordPressu). Adresa, na které API běží, je povolená vždy |
 | `SSO_PRIVATE_KEY` | – | **tajná** proměnná: soukromý klíč Ed25519 (JWK) pro tokeny WordPressu. Bez něj přihlášení do WordPressu nejde, zbytek API funguje |
 | `DASHBOARD_API_TOKEN` | – | [2026-11-27] **tajná** proměnná: API token Cloudflare jen pro čtení pro `/api/dashboard` a `/api/dashboard/traffic` (sekce níže). Bez něj vrací `/api/dashboard` jen nastavení a databázi, `/api/dashboard/traffic` jen chybu |
-| `WORDPRESS_PUBLIC_KEY` | – | [2026-11-27] veřejný klíč Ed25519 WordPressu (base64url), kterým `/api/dashboard` ověřuje tokeny. **Zapisuje ho export** do `[vars]` ve `wrangler.toml` |
+| `WORDPRESS_PUBLIC_KEY` | – | [2026-11-27] veřejný klíč Ed25519 WordPressu (base64url), kterým `/api/dashboard` (a [2026-12-02] `/api/users`) ověřuje tokeny. **Zapisuje ho export** do `[vars]` ve `wrangler.toml` |
 | `ZONE_SETTINGS_API_TOKEN` | – | [2026-11-27] **tajná** proměnná: API token Cloudflare **s právem zápisu** pro `/api/zone-settings` (sekce „Nastavení zóny z WordPressu“). Bez něj nástroj ve WordPressu nic neukáže ani nezmění |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
@@ -139,7 +142,7 @@ bezplatného tarifu od půlnoci UTC (požadavky Pages Functions a Workers, řád
 - API Cloudflare (`api.cloudflare.com`) z prohlížeče volat nejde (nemá CORS) a WordPress během požadavku nic nestahuje.
   API token proto zná jen tato funkce a prohlížeč administrátora jí posílá token podepsaný WordPressem (JWT EdDSA,
   platnost 5 minut, `aud` = adresa funkce, `scope` = `ddt-dashboard`, v údajích účet, projekt a databáze z nastavení
-  WordPressu). Soukromý klíč WordPress odvozuje ze solí ve `wp-config.php`, veřejný zapisuje export do `wrangler.toml`.
+  WordPressu). Soukromý klíč WordPress odvozuje ze salt ve `wp-config.php`, veřejný zapisuje export do `wrangler.toml`.
 - Odpověď má `Access-Control-Allow-Origin: *` – bez cookies, bez platného tokenu vrátí jen chybu.
 - Část, která selže (chybí oprávnění, projekt neexistuje, datová sada není na tarifu), má místo dat
   `{ error: { code, message } }`, ostatní části se vrátí. Údaje z API Cloudflare si instance funkce pamatuje 1 minutu.
@@ -243,6 +246,25 @@ Nastavení (jednou):
 
 Chybějící oprávnění se ukáže jen u voleb, kterých se týká. Podrobně: WordPress → Vzhled → About template → návod „Údaje
 z Cloudflare na nástěnce“, krok „Nastavení Cloudflare z WordPressu“.
+
+## Účty z D1 ve WordPressu – [2026-12-02]
+
+`GET /api/users` (`functions/api/users.js`, logika `functions/_lib/users.js`) čte stránka **Uživatelé → Uživatelé
+z Cloudflare D1** ve WordPressu: seznam účtů z D1 s přístupovými klíči, aby je správce mohl spárovat s účty WordPressu.
+
+- Jen s tokenem WordPressu (`Authorization: Bearer …`, `scope` = `ddt-users`; tokeny nástěnky ani nastavení zóny tu
+  neplatí, platí jen pro adresu projektu v `aud`). WordPress ho vydá jen přihlášenému s oprávněním `list_users`.
+- Odpověď: `{ version, generatedAt, totals: { users, passkeys, sessions }, limit, truncated, users: [ { id, displayName,
+  createdAt, lastUsedAt, sessions, passkeys: [ { id, algorithm, transports, backupEligible, backedUp, createdAt,
+  lastUsedAt } ] } ] }` – nejnovější účty první, nejvýš `USERS_LIMIT` (500), `truncated` = další účty se nevešly.
+  **Bez** veřejných klíčů, otisků relací a výzev; `sessions` je jen počet platných relací.
+- Čte jen přes vazbu `DB` (žádný API token Cloudflare), do D1 nic nezapisuje. CORS `*` bez cookies – přístup hlídá
+  jen token.
+- Párování je **jen ve WordPressu** (metadata uživatele `ddtPasskeyUserId`, kdo a kdy spároval v `ddtPasskeyLinkedBy`),
+  seznam z D1 se ve WordPressu neukládá.
+
+Nastavení: nic navíc – stačí export a nasazení (`WORDPRESS_PUBLIC_KEY` zapisuje export, vazbu `DB` má projekt pro
+přihlašování). Lokálně `npx wrangler@4.168.0 pages dev .` – token s `aud` = lokální adresa.
 
 ## Jak to funguje
 

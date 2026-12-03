@@ -36,6 +36,15 @@ const inputOf=function(id)
 {
 return document.querySelector(`input[${ATTRIBUTES.INPUT}="${CSS.escape(id)}"]`);
 };
+const displayUrl=function(url)
+{
+try{
+const decoded=decodeURIComponent(url);
+return/[\x00-\x1f\x7f]/.test(decoded)?url:decoded;
+}catch{
+return url;
+}
+};
 const render=function(result,data)
 {
 result.className=`${CLASS_NAMES.RESULT} ${CLASS_NAMES.STATE_PREFIX}${data.state}`;
@@ -45,7 +54,7 @@ const link=document.createElement('a');
 link.href=data.url;
 link.target='_blank';
 link.rel='noopener noreferrer';
-link.textContent=data.url;
+link.textContent=displayUrl(data.url);
 content.push(link);
 }
 if(data.text){
@@ -65,7 +74,7 @@ parsing.get(input)?.abort();
 const controller=new AbortController();
 parsing.set(input,controller);
 try{
-const data=await ajax(settings.actions.parse,{[settings.fields.method]:id,[settings.fields.value]:value},true,controller.signal);
+const data=await ajax(settings.actions.parse,{[settings.fields.network]:id,[settings.fields.value]:value},true,controller.signal);
 if(input.value!==value){
 return;
 }
