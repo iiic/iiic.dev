@@ -175,19 +175,27 @@ jobs:
         # [2026-12-04] Jen se zapnutým přijímáním souborů ve WordPressu – export pak do wrangler.toml zapíše [[r2_buckets]]
         # s vazbou UPLOADS (functions/README.md, „Přijímání souborů do R2“). Bucket, který ještě neexistuje, se založí;
         # API token k tomu potřebuje oprávnění Account → Workers R2 Storage → Edit a R2 musí být na účtu zapnuté.
+        # [2026-12-04] „r2 bucket info“ selže i u existujícího bucketu, když token nemá k R2 žádné oprávnění (Authentication
+        # error, code: 10000) – pak krok jen varuje a nasazení pokračuje: samotné `wrangler pages deploy` oprávnění k R2
+        # nepotřebuje (vazbu UPLOADS nastaví podle wrangler.toml). Dřív se to hlásilo jako „bucket neexistuje“.
         run: |
           bucket=$(sed -n 's/^bucket_name = "\([a-z0-9-]*\)"$/\1/p' wrangler.toml | head -n 1)
           if [ -z "$bucket" ]; then
             echo "Přijímání souborů je vypnuté – wrangler.toml nemá bucket R2."
             exit 0
           fi
-          if npx --yes "$WRANGLER" r2 bucket info "$bucket" > /dev/null 2>&1; then
+          if vystup=$(npx --yes "$WRANGLER" r2 bucket info "$bucket" 2>&1); then
             echo "Bucket R2 $bucket existuje."
+            exit 0
+          fi
+          if grep -qF '[code: 10000]' <<< "$vystup"; then
+            printf '%s\n' "$vystup"
+            echo "::warning file=wrangler.toml::API token CLOUDFLARE_API_TOKEN nemá oprávnění k R2, takže workflow nepozná, jestli bucket „$bucket“ existuje – nasazuje dál. Když bucket v dashboardu (R2 Object Storage → Overview) chybí, přijímání souborů na webu selže: založte ho ručně (npx $WRANGLER r2 bucket create $bucket), nebo dejte tokenu oprávnění Account → Workers R2 Storage → Edit a workflow ho založí samo (functions/README.md, „Přijímání souborů do R2“)."
             exit 0
           fi
           echo "Bucket R2 $bucket zatím neexistuje – zakládám ho."
           if ! npx --yes "$WRANGLER" r2 bucket create "$bucket"; then
-            echo "::error file=wrangler.toml::Bucket R2 „$bucket“ nejde přečíst ani založit. Zapněte R2 na účtu Cloudflare (R2 → Overview) a dejte API tokenu CLOUDFLARE_API_TOKEN oprávnění Account → Workers R2 Storage → Edit, nebo bucket založte ručně: npx $WRANGLER r2 bucket create $bucket (functions/README.md, „Přijímání souborů do R2“)."
+            echo "::error file=wrangler.toml::Bucket R2 „$bucket“ neexistuje a nejde založit. Zapněte R2 na účtu Cloudflare (R2 → Overview) a dejte API tokenu CLOUDFLARE_API_TOKEN oprávnění Account → Workers R2 Storage → Edit, nebo bucket založte ručně: npx $WRANGLER r2 bucket create $bucket (functions/README.md, „Přijímání souborů do R2“)."
             exit 1
           fi
 

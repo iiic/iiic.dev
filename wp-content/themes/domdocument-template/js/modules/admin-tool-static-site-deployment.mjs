@@ -446,6 +446,9 @@ const checkApi=async function(apiUrl)
 {
 const url=new URL(settings.apiPublicKeyPath,apiUrl).href;
 const result=await probe(url);
+if(result.error===REQUEST_ERRORS.CORS&&settings.pagesDevSuffix&&new URL(url).hostname.endsWith(settings.pagesDevSuffix)){
+return{url,state:STATES.INFO,message:parts('apiPagesDevRedirected')};
+}
 if(result.error){
 return{url,state:STATES.ERROR,message:result.error===REQUEST_ERRORS.CORS?parts('apiCors',externalLink(url)):requestError(result,'apiUnreachable')};
 }
@@ -623,6 +626,13 @@ tasks.push(pagesDevRequest.then(([pagesSite,pagesContent])=>
 {
 const used=settings.usesCloudflare;
 const unused=used?[]:[parts('pagesDevUnused',settings.hostingLabel)];
+if(pagesSite.error===REQUEST_ERRORS.CORS){
+rows.pagesDev.set(used?STATES.OK:STATES.INFO,parts('pagesDevRedirected'),unused);
+return;
+}
+if(settings.webOnPages&&!pagesSite.error&&pagesSite.response.ok){
+unused.push(parts('pagesDevNotRedirected'));
+}
 if(pagesSite.error){
 rows.pagesDev.set(used?STATES.ERROR:STATES.INFO,requestError(pagesSite,'pagesDevUnreachable'),unused);
 }else if(!pagesSite.response.ok){

@@ -33,7 +33,8 @@
 *
 * Ochrana: cookie relace je __Host-, HttpOnly, Secure, SameSite=Strict, v databázi je jen její hash; požadavky, které
 * mění data, musí mít hlavičku Origin z povolených adres; těla jsou jen application/json (cizí stránka je bez CORS
-* nepošle); výzvy jsou jednorázové s omezenou platností.
+* nepošle); výzvy jsou jednorázové s omezenou platností. [2026-12-04] Požadavky, které mění data, jen na hlavní adrese
+* (CANONICAL_ORIGINS, functions/_lib/canonical-origin.js) – na *.pages.dev a adresách nasazení neplatí Rate limiting zóny.
 *
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export „Vygenerovat statické
 * soubory“ ho kopíruje do repozitáře statického webu – upravovat ho ve šabloně. Popis: functions/README.md.
@@ -54,6 +55,8 @@ import {
 import { SsoKeyError, createSsoToken, importSsoPrivateKey } from '../../_lib/sso-token.js';
 // [2026-12-04] cookie a dotaz na relaci ve sdíleném souboru – relaci čte i přijímání souborů (functions/_lib/upload.js)
 import { SESSION_COOKIE, getSession, readCookie } from '../../_lib/session.js';
+// [2026-12-04] zápisy (přihlášení, registrace, změny účtu) jen na hlavní adrese webu, ne na *.pages.dev
+import { WRONG_HOST, isCanonicalRequest, wrongHostMessage } from '../../_lib/canonical-origin.js';
 
 /** @type {Number} */
 const SESSION_TTL = 30 * 24 * 60 * 60; // s
@@ -113,6 +116,7 @@ const ERRORS = Object.freeze( { // kódy chyb – stejné klíče má widget v t
 	LAST_PASSKEY: 'last-passkey',
 	TOO_MANY_PASSKEYS: 'too-many-passkeys',
 	INVALID_RETURN_URL: 'invalid-return-url', // [2026-11-25] web, do kterého se má přihlásit, není v ALLOWED_ORIGINS
+	WRONG_HOST, // [2026-12-04] zápis na jiné adrese než hlavní (CANONICAL_ORIGINS, functions/_lib/canonical-origin.js)
 	SERVER_MISCONFIGURED: 'server-misconfigured',
 	SERVER_ERROR: 'server-error',
 } );
@@ -780,6 +784,9 @@ export const onRequest = async function ( /** @type {EventContext} */ context )
 				},
 			} );
 		} else {
+			if ( ![ 'GET', 'HEAD' ].includes( request.method ) && !isCanonicalRequest( request, context.env ) ) { // [2026-12-04]
+				throw new HttpError( 403, ERRORS.WRONG_HOST, wrongHostMessage( context.env ) );
+			}
 			if ( origin === null && ![ 'GET', 'HEAD' ].includes( request.method ) ) { // prohlížeč hlavičku Origin u fetch() s POST/PATCH/DELETE posílá vždy
 				throw new HttpError( 403, ERRORS.FORBIDDEN_ORIGIN, 'Požadavek nemá hlavičku Origin.' );
 			}

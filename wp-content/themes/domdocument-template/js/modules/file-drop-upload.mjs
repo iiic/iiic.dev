@@ -32,8 +32,11 @@ BUSY:'busy',
 NETWORK:'network',
 UNAUTHENTICATED:'unauthenticated',
 DISABLED:'upload-disabled',
+WRONG_HOST:'wrong-host',
+RATE_LIMITED:'rate-limited',
 UNKNOWN:'unknown',
 });
+const STATUS_ERRORS=Object.freeze([ERRORS.DISABLED,ERRORS.WRONG_HOST,ERRORS.RATE_LIMITED]);
 const importVerified=(path)=>new Promise((resolve,reject)=>
 {
 const url=new URL(path,import.meta.url).href;
@@ -329,10 +332,11 @@ if(this.#view!==view||this.#cancelled){
 return this.#finish(view);
 }
 if(!status.ok){
+const shown=STATUS_ERRORS.includes(status.error)&&s.texts.errors[status.error];
 for(const entry of this.#waiting()){
-status.error===ERRORS.DISABLED?this.#setError(entry,ERRORS.DISABLED):this.#setState(entry,STATES.NOT_SENT);
+shown?this.#setError(entry,status.error):this.#setState(entry,STATES.NOT_SENT);
 }
-this.#setStatus(status.error===ERRORS.DISABLED?'':s.texts.statusFailed);
+this.#setStatus(shown?'':s.texts.statusFailed);
 return this.#finish(view);
 }
 const data=status.data;
@@ -376,7 +380,7 @@ try{
 const response=await fetch(this.#settings.endpoint,{headers:{Accept:'application/json'},cache:'no-store',credentials:'same-origin'});
 const data=await response.json().catch(()=>null);
 if(!response.ok||!data||typeof data!=='object'){
-return{ok:false,error:typeof data?.error==='string'?data.error:null};
+return{ok:false,error:typeof data?.error==='string'?data.error:(response.status===429?ERRORS.RATE_LIMITED:null)};
 }
 if(data.version!==RESPONSE_VERSION){
 console.warn('Přijímání souborů: API odpovídá ve verzi '+data.version+', modul zná '+RESPONSE_VERSION+'.');
@@ -432,7 +436,7 @@ this.#setState(entry,STATES.DONE);
 return;
 }
 const code=typeof request.response?.error==='string'?request.response.error:null;
-result=code&&s.texts.errors[code]?code:({413:ERRORS.TOO_LARGE,401:ERRORS.UNAUTHENTICATED,404:ERRORS.DISABLED}[request.status]??ERRORS.UNKNOWN);
+result=code&&s.texts.errors[code]?code:({413:ERRORS.TOO_LARGE,401:ERRORS.UNAUTHENTICATED,404:ERRORS.DISABLED,429:ERRORS.RATE_LIMITED}[request.status]??ERRORS.UNKNOWN);
 if(result===ERRORS.UNAUTHENTICATED){
 this.#setState(entry,STATES.NOT_SENT);
 }else{

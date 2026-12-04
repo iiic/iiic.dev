@@ -4,6 +4,9 @@
 * domén, změna jen podle údaje change v tokenu a jen povolených voleb a hodnot, zóna mimo projekt, pravidla WAF proti
 * pingbackům (založení, zapnutí, vypnutí bez přepsání upraveného výrazu), bot management bez ztráty ostatních polí, vyčištění
 * cache a chyby API. REST API Cloudflare je podvržené přes fetch.
+* [2026-12-04] + rate limiting API webu (hodnota volby, limity tarifu, založení / úprava / vypnutí pravidla, nahrazení
+* cizího pravidla) a přesměrování .pages.dev (Bulk Redirects účtu: seznam, položka, čekání na zápis, pravidlo, cíl jen
+* vlastní doména projektu, cesty API pro nástroje WordPressu podle functions/api/).
 *
 * Spouští ho .site-checks/check-site.php (kontrola „testy-api“). Ručně: cd .site-checks && node --test zone-settings.test.mjs
 *
@@ -12,21 +15,42 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { ERRORS, TOKEN_SCOPE as DASHBOARD_SCOPE } from '../functions/_lib/dashboard.js';
 import {
+	ADMIN_API_PATHS,
 	API_TOKEN_SECRET,
 	CUSTOM_RULES,
 	CUSTOM_RULES_PHASE,
 	KINDS,
 	OFF,
 	ON,
+	OPERATION_POLL,
+	PAGES_REDIRECT,
+	RATE_LIMIT_CUSTOM,
+	RATE_LIMIT_PHASE,
+	RATE_LIMIT_PLANS,
+	RATE_LIMIT_RULE,
+	REDIRECT_PHASE,
 	SETTINGS,
 	TOKEN_SCOPE,
 	ZONE_ERRORS,
 	buildZoneSettingsReport,
 	changeOf,
 	handleZoneSettingsRequest,
+	isAllowedChange,
+	parseRateLimit,
+	rateLimitConfigOf,
+	rateLimitExpression,
+	rateLimitLimits,
+	rateLimitRule,
+	rateLimitValue,
+	redirectExpression,
+	redirectItem,
+	redirectListName,
+	redirectRule,
 	shapeValues,
+	siteOf,
 } from '../functions/_lib/zone-settings.js';
 import { toBase64Url } from '../functions/_lib/webauthn.js';
 
@@ -88,6 +112,17 @@ const mockApi = ( routes ) => {
 
 const domains = () => ok( [ { name: 'example.cz', zone_tag: ZONE }, { name: 'web.jinde.cz', zone_tag: '' } ] );
 const DOMAINS_ROUTE = `GET /accounts/${ ACCOUNT }/pages/projects/${ PROJECT }/domains`;
+
+// [2026-12-04] rate limiting a přesměrování .pages.dev
+const RATE_LIMIT_ENTRYPOINT = `/zones/${ ZONE }/rulesets/phases/${ RATE_LIMIT_PHASE }/entrypoint`;
+const LISTS_ROUTE = `/accounts/${ ACCOUNT }/rules/lists`;
+const REDIRECT_ENTRYPOINT = `/accounts/${ ACCOUNT }/rulesets/phases/${ REDIRECT_PHASE }/entrypoint`;
+const LIST_ID = 'd'.repeat( 32 );
+const LIST_NAME = redirectListName( PROJECT );
+const ACCOUNT_RULESET = 'e'.repeat( 32 );
+const FOREIGN_RULE = 'f'.repeat( 32 );
+const notFound = () => failure( 404, 'Could not find entrypoint ruleset' );
+const noRedirect = { [ 'GET ' + LISTS_ROUTE ]: () => ok( [] ), [ 'GET ' + REDIRECT_ENTRYPOINT ]: notFound }; // účet bez přesměrování
 
 test( 'trasa: CORS, metody, token se scope pro nastavení zóny', async () => {
 	globalThis.fetch = async () => assert.fail( 'bez platného tokenu se API Cloudflare nevolá' );
@@ -156,6 +191,8 @@ test( 'GET: stav voleb zóny', async () => {
 			{ id: 'r2', ref: CUSTOM_RULES.block_pingback_verification.ref, enabled: true, expression: '(http.user_agent contains "pingback")' },
 			{ id: 'r3', ref: 'cizi-pravidlo', enabled: true, expression: 'true' },
 		] } ),
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: notFound,
+		...noRedirect,
 	} );
 
 	const response = await call( 'GET', claimsOf() );
@@ -183,6 +220,11 @@ test( 'GET: stav voleb zóny', async () => {
 	assert.equal( zone.values.block_pingback_verification.value, ON );
 	assert.equal( zone.values.block_pingback_verification.customized, true );
 	assert.equal( zone.values.purge_cache.editable, true );
+	assert.equal( zone.values.api_rate_limit.value, OFF ); // [2026-12-04] zóna pravidlo rate limiting nemá
+	assert.equal( zone.values.api_rate_limit.exists, false );
+	assert.deepEqual( zone.values.api_rate_limit.limits, { plan: null, rules: null, periods: [ 10, 60, 120, 300, 600, 3600 ], timeouts: [ 10, 60, 120, 300, 600, 3600, 86400 ] } ); // tarif bez legacy_id = neznámý
+	assert.equal( zone.values.pages_dev_redirect.value, OFF );
+	assert.equal( zone.values.pages_dev_redirect.editable, false, 'bez údaje site v tokenu není kam přesměrovat' );
 	assert.equal( calls.filter( ( item ) => !item.key.startsWith( 'GET ' ) ).length, 0, 'GET nic nemění' );
 } );
 
@@ -193,6 +235,9 @@ test( 'GET: zóna bez vlastních pravidel (404) a chybějící oprávnění jedn
 		[ `GET /zones/${ ZONE }/settings` ]: () => ok( [ { id: 'browser_check', value: 'on', editable: true } ] ),
 		[ `GET /zones/${ ZONE }/bot_management` ]: () => failure( 403, 'Authentication error' ),
 		[ `GET /zones/${ ZONE }/rulesets/phases/${ CUSTOM_RULES_PHASE }/entrypoint` ]: () => failure( 404, 'Could not find entrypoint ruleset in the http_request_firewall_custom phase' ),
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => failure( 403, 'Authentication error' ),
+		[ 'GET ' + LISTS_ROUTE ]: () => failure( 403, 'Authentication error' ), // token bez oprávnění účtu
+		[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => failure( 403, 'Authentication error' ),
 	} );
 	const report = await ( await call( 'GET', claimsOf() ) ).json();
 	const zone = report.cloudflare.zones.items[ 0 ];
@@ -203,6 +248,8 @@ test( 'GET: zóna bez vlastních pravidel (404) a chybějící oprávnění jedn
 	assert.deepEqual( zone.customRules, { total: 0 } );
 	assert.equal( zone.values.block_xmlrpc.exists, false );
 	assert.equal( zone.values.block_xmlrpc.value, OFF );
+	assert.equal( zone.values.api_rate_limit.error.message, 'Authentication error' ); // [2026-12-04]
+	assert.equal( zone.values.pages_dev_redirect.error.code, ERRORS.CLOUDFLARE_API );
 
 	mockApi( { [ DOMAINS_ROUTE ]: () => ok( [ { name: 'web.jinde.cz', zone_tag: '' } ] ) } );
 	const noZone = await ( await call( 'GET', claimsOf() ) ).json();
@@ -341,4 +388,388 @@ test( 'seznam voleb: každá má druh, pravidla WAF mají definici', () => {
 	assert.deepEqual( SETTINGS.ssl.values, [] );
 	const values = shapeValues( { settings: { error: { code: 'x', message: 'y' } }, bots: { config: {} }, rules: { rules: [] } } );
 	assert.equal( values.security_level.error.code, 'x' );
+	assert.equal( values.api_rate_limit.value, OFF, 'bez části rateLimits = bez pravidla' );
+	assert.equal( values.pages_dev_redirect.error.code, ZONE_ERRORS.UNAVAILABLE, 'bez části redirect = nejde zjistit' );
+} );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-04] Rate limiting API webu
+
+test( 'rate limiting: hodnota volby, výraz, limity tarifu, pravidlo upravené v Cloudflare', () => {
+	assert.deepEqual( parseRateLimit( 'upload,auth;30;10;10' ), { paths: [ 'upload', 'auth' ], requests: 30, period: 10, timeout: 10 } );
+	assert.deepEqual( parseRateLimit( 'api;100000;3600;86400' ), { paths: [ 'api' ], requests: 100000, period: 3600, timeout: 86400 } );
+	for ( const value of [ '', OFF, RATE_LIMIT_CUSTOM, 'auth,upload;30;10;10', 'api,upload;30;10;10', 'jine;30;10;10', 'api;0;10;10', 'api;100001;10;10', 'api;30;15;10', 'api;30;10;5', 'api;30;10', 'api;30;10;10;x', ' api;30;10;10', 'api;030;10;10', 42, null ] ) {
+		assert.equal( parseRateLimit( value ), null, JSON.stringify( value ) );
+	}
+	assert.equal( rateLimitValue( parseRateLimit( 'upload;5;60;600' ) ), 'upload;5;60;600' );
+	assert.equal( rateLimitExpression( [ 'upload', 'auth' ] ), '(http.request.uri.path eq "/api/upload") or (starts_with(http.request.uri.path, "/api/auth/"))' );
+	assert.deepEqual( rateLimitRule( parseRateLimit( 'api;20;60;3600' ) ), {
+		ref: RATE_LIMIT_RULE.ref,
+		description: RATE_LIMIT_RULE.description,
+		expression: '(starts_with(http.request.uri.path, "/api/"))',
+		action: 'block',
+		ratelimit: { characteristics: [ 'cf.colo.id', 'ip.src' ], period: 60, requests_per_period: 20, mitigation_timeout: 3600 },
+		enabled: true,
+	} );
+
+	assert.deepEqual( rateLimitLimits( 'free' ), { plan: 'free', rules: 1, periods: [ 10 ], timeouts: [ 10 ] } );
+	assert.deepEqual( rateLimitLimits( 'PRO' ).periods, [ 10, 60 ] );
+	assert.equal( rateLimitLimits( 'enterprise' ).rules, null );
+	assert.equal( rateLimitLimits( null ).plan, null );
+	assert.equal( rateLimitLimits( 'toString' ).rules, null, 'jen vlastní klíče tabulky' );
+	for ( const [ plan, limits ] of Object.entries( RATE_LIMIT_PLANS ) ) {
+		assert.ok( limits.periods.every( ( period ) => rateLimitLimits( null ).periods.includes( period ) ), plan );
+		assert.ok( limits.timeouts.every( ( timeout ) => rateLimitLimits( null ).timeouts.includes( timeout ) ), plan );
+	}
+
+	const ours = rateLimitRule( parseRateLimit( 'auth;10;10;10' ) );
+	assert.deepEqual( rateLimitConfigOf( ours ), { config: { paths: [ 'auth' ], requests: 10, period: 10, timeout: 10 }, customized: false } );
+	assert.equal( rateLimitConfigOf( { ...ours, ratelimit: { ...ours.ratelimit, characteristics: [ 'ip.src', 'cf.colo.id' ] } } ).customized, false, 'pořadí charakteristik nevadí' );
+	assert.equal( rateLimitConfigOf( { ...ours, expression: '(http.request.uri.path eq "/login")' } ).customized, true );
+	assert.deepEqual( rateLimitConfigOf( { ...ours, expression: 'x' } ).config.paths, [] );
+	assert.equal( rateLimitConfigOf( { ...ours, action: 'managed_challenge' } ).customized, true );
+	assert.equal( rateLimitConfigOf( { ...ours, ratelimit: { ...ours.ratelimit, mitigation_timeout: 0 } } ).customized, true );
+	assert.equal( rateLimitConfigOf( { ...ours, ratelimit: { ...ours.ratelimit, characteristics: [ 'cf.colo.id', 'ip.src.asnum' ] } } ).customized, true );
+	assert.deepEqual( rateLimitConfigOf( undefined ), { config: null, customized: false } );
+
+	assert.equal( isAllowedChange( { setting: 'api_rate_limit', value: 'upload;30;10;10' } ), true );
+	assert.equal( isAllowedChange( { setting: 'api_rate_limit', value: OFF } ), true );
+	assert.equal( isAllowedChange( { setting: 'api_rate_limit', value: RATE_LIMIT_CUSTOM } ), false );
+	assert.equal( isAllowedChange( { setting: 'api_rate_limit', value: 'upload;30;10;10', replace: FOREIGN_RULE } ), true );
+	assert.equal( isAllowedChange( { setting: 'api_rate_limit', value: OFF, replace: FOREIGN_RULE } ), false, 'nahradit jen při zapnutí' );
+	assert.equal( isAllowedChange( { setting: 'browser_check', value: ON, replace: FOREIGN_RULE } ), false );
+	assert.equal( changeOf( { iat: 1, exp: 100, change: { zone: ZONE, setting: 'api_rate_limit', value: 'api;5;10;10', replace: FOREIGN_RULE } } ).replace, FOREIGN_RULE );
+	assert.throws( () => changeOf( { iat: 1, exp: 100, change: { zone: ZONE, setting: 'api_rate_limit', value: 'api;5;10;10', replace: 'r1' } } ), ( error ) => error.code === ZONE_ERRORS.NO_CHANGE );
+} );
+
+test( 'GET: rate limiting – pravidlo nástroje, cizí pravidlo, tarif zóny', async () => {
+	const ours = { ...rateLimitRule( parseRateLimit( 'upload,auth;30;10;10' ) ), id: 'r1', last_updated: '2026-12-04T08:00:00Z' };
+	mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ `GET /zones/${ ZONE }` ]: () => ok( { name: 'example.cz', status: 'active', paused: false, plan: { name: 'Pro Website', legacy_id: 'pro' } } ),
+		[ `GET /zones/${ ZONE }/settings` ]: () => ok( [] ),
+		[ `GET /zones/${ ZONE }/bot_management` ]: () => ok( {} ),
+		[ `GET /zones/${ ZONE }/rulesets/phases/${ CUSTOM_RULES_PHASE }/entrypoint` ]: notFound,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ ours, { id: FOREIGN_RULE, ref: 'x', description: 'Přihlášení', expression: '(http.request.uri.path eq "/login")', enabled: false } ] } ),
+		...noRedirect,
+	} );
+	const zone = ( await ( await call( 'GET', claimsOf() ) ).json() ).cloudflare.zones.items[ 0 ];
+	assert.equal( zone.planId, 'pro' );
+	assert.deepEqual( zone.values.api_rate_limit, {
+		value: 'upload,auth;30;10;10',
+		editable: true,
+		modifiedOn: '2026-12-04T08:00:00Z',
+		timeRemaining: null,
+		exists: true,
+		customized: false,
+		config: { paths: [ 'upload', 'auth' ], requests: 30, period: 10, timeout: 10 },
+		limits: { plan: 'pro', rules: 2, periods: [ 10, 60 ], timeouts: [ 10, 60, 120, 300, 600, 3600 ] },
+		total: 2,
+		others: [ { id: FOREIGN_RULE, description: 'Přihlášení', expression: '(http.request.uri.path eq "/login")', enabled: false } ],
+	} );
+
+	const values = shapeValues( { settings: { items: [] }, bots: { config: {} }, rules: { rules: [] }, rateLimits: { id: RULESET, rules: [ { ...ours, enabled: false } ] }, plan: 'free' } );
+	assert.equal( values.api_rate_limit.value, OFF, 'vypnuté pravidlo' );
+	assert.equal( values.api_rate_limit.config.requests, 30, 'formulář ho předvyplní' );
+	assert.equal( shapeValues( { settings: { items: [] }, bots: { config: {} }, rules: { rules: [] }, rateLimits: { id: RULESET, rules: [ { ...ours, action: 'log' } ] } } ).api_rate_limit.value, RATE_LIMIT_CUSTOM );
+} );
+
+test( 'POST: rate limiting – založení, úprava, vypnutí, limity tarifu', async () => {
+	const zoneDetails = ( plan ) => () => ok( { id: ZONE, name: 'example.cz', plan: { legacy_id: plan } } );
+	const change = ( value, extra = {} ) => call( 'POST', claimsOf( { change: { zone: ZONE, setting: 'api_rate_limit', value, ...extra } } ) );
+
+	// zóna pravidla rate limiting nemá → sada vznikne s jediným pravidlem
+	let calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: notFound,
+		[ `GET /zones/${ ZONE }` ]: zoneDetails( 'free' ),
+		[ 'PUT ' + RATE_LIMIT_ENTRYPOINT ]: ( body ) => ok( { id: RULESET, rules: body.rules } ),
+	} );
+	let data = await ( await change( 'upload,auth;30;10;10' ) ).json();
+	assert.deepEqual( data.result, { before: OFF, after: 'upload,auth;30;10;10', modifiedOn: null, timeRemaining: null, created: true, replaced: null } );
+	assert.deepEqual( calls.at( -1 ).body, { rules: [ rateLimitRule( parseRateLimit( 'upload,auth;30;10;10' ) ) ] } );
+
+	// tarif Free: období 60 s nedovolí – nic se nezapíše
+	calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: notFound,
+		[ `GET /zones/${ ZONE }` ]: zoneDetails( 'free' ),
+	} );
+	let response = await change( 'api;30;60;10' );
+	assert.equal( response.status, 400 );
+	assert.equal( ( await response.json() ).error, ZONE_ERRORS.NOT_ALLOWED );
+	assert.ok( calls.every( ( item ) => item.key.startsWith( 'GET ' ) ) );
+
+	// tarif neznámý (token nevidí zónu) → nehlídá se, rozhodne Cloudflare; sada existuje → pravidlo na konec
+	calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [] } ),
+		[ `GET /zones/${ ZONE }` ]: () => failure( 403, 'Authentication error' ),
+		[ `POST /zones/${ ZONE }/rulesets/${ RULESET }/rules` ]: () => ok( { id: RULESET } ),
+	} );
+	data = await ( await change( 'api;30;60;600' ) ).json();
+	assert.equal( data.result.created, true );
+	assert.equal( calls.at( -1 ).body.ratelimit.period, 60 );
+
+	// pravidlo existuje (i upravené v Cloudflare) → PATCH celého pravidla z nastavení
+	const existing = { id: 'r1', ref: RATE_LIMIT_RULE.ref, enabled: true, action: 'managed_challenge', expression: 'x', ratelimit: { characteristics: [ 'cf.colo.id', 'ip.src' ], period: 10, requests_per_period: 5, mitigation_timeout: 0 } };
+	calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ existing ] } ),
+		[ `GET /zones/${ ZONE }` ]: zoneDetails( 'business' ),
+		[ `PATCH /zones/${ ZONE }/rulesets/${ RULESET }/rules/r1` ]: () => ok( { id: RULESET } ),
+	} );
+	data = await ( await change( 'upload;50;600;86400' ) ).json();
+	assert.deepEqual( data.result, { before: RATE_LIMIT_CUSTOM, after: 'upload;50;600;86400', modifiedOn: null, timeRemaining: null, created: false, replaced: null } );
+	assert.deepEqual( calls.at( -1 ).body, rateLimitRule( parseRateLimit( 'upload;50;600;86400' ) ) );
+
+	// vypnutí: jen enabled false, ostatní pole pravidla zůstanou; tarif se nečte
+	calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ existing ] } ),
+		[ `PATCH /zones/${ ZONE }/rulesets/${ RULESET }/rules/r1` ]: () => ok( { id: RULESET } ),
+	} );
+	data = await ( await change( OFF ) ).json();
+	assert.equal( data.result.after, OFF );
+	assert.deepEqual( calls.at( -1 ).body, { enabled: false, action: existing.action, expression: existing.expression, ref: existing.ref, ratelimit: existing.ratelimit } );
+
+	// vypnout neexistující = nic se nevolá
+	calls = mockApi( { [ DOMAINS_ROUTE ]: domains, [ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: notFound } );
+	data = await ( await change( OFF ) ).json();
+	assert.equal( data.result.before, OFF );
+	assert.equal( calls.length, 2 );
+
+	// nepovolené hodnoty
+	for ( const value of [ RATE_LIMIT_CUSTOM, 'api;0;10;10', 'auth,upload;30;10;10' ] ) {
+		response = await change( value );
+		assert.equal( response.status, 400, value );
+		assert.equal( ( await response.json() ).error, ZONE_ERRORS.NOT_ALLOWED, value );
+	}
+} );
+
+test( 'POST: rate limiting – plný tarif a nahrazení cizího pravidla', async () => {
+	const foreign = { id: FOREIGN_RULE, ref: 'moje', description: 'Moje pravidlo', expression: '(http.request.uri.path eq "/login")', enabled: true, action: 'block' };
+	const routes = ( extra = {} ) => ( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ foreign ] } ),
+		[ `GET /zones/${ ZONE }` ]: () => ok( { plan: { legacy_id: 'free' } } ),
+		...extra,
+	} );
+	const change = ( extra = {} ) => call( 'POST', claimsOf( { change: { zone: ZONE, setting: 'api_rate_limit', value: 'auth;10;10;10', ...extra } } ) );
+
+	let calls = mockApi( routes() );
+	let response = await change();
+	assert.equal( response.status, 409 );
+	assert.equal( ( await response.json() ).error, ZONE_ERRORS.RULE_LIMIT );
+	assert.ok( calls.every( ( item ) => item.key.startsWith( 'GET ' ) ), 'plný tarif: nic se nesmaže ani nepřidá' );
+
+	calls = mockApi( routes( {
+		[ `DELETE /zones/${ ZONE }/rulesets/${ RULESET }/rules/${ FOREIGN_RULE }` ]: () => ok( { id: RULESET } ),
+		[ `POST /zones/${ ZONE }/rulesets/${ RULESET }/rules` ]: () => ok( { id: RULESET } ),
+	} ) );
+	const data = await ( await change( { replace: FOREIGN_RULE } ) ).json();
+	assert.deepEqual( data.result.replaced, { id: FOREIGN_RULE, description: 'Moje pravidlo', expression: foreign.expression, enabled: true } );
+	assert.equal( data.result.created, true );
+	assert.deepEqual( calls.slice( -2 ).map( ( item ) => item.key ), [ `DELETE /zones/${ ZONE }/rulesets/${ RULESET }/rules/${ FOREIGN_RULE }`, `POST /zones/${ ZONE }/rulesets/${ RULESET }/rules` ] );
+
+	// přidání po smazání selže → chyba řekne, které pravidlo už je smazané
+	mockApi( routes( {
+		[ `DELETE /zones/${ ZONE }/rulesets/${ RULESET }/rules/${ FOREIGN_RULE }` ]: () => ok( { id: RULESET } ),
+		[ `POST /zones/${ ZONE }/rulesets/${ RULESET }/rules` ]: () => failure( 400, 'invalid expression' ),
+	} ) );
+	response = await change( { replace: FOREIGN_RULE } );
+	assert.equal( response.status, 502 );
+	assert.match( ( await response.json() ).message, /invalid expression.*Moje pravidlo.*smazané/ );
+
+	// pravidlo k nahrazení už v zóně není
+	calls = mockApi( routes( { [ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [] } ) } ) );
+	response = await change( { replace: FOREIGN_RULE } );
+	assert.equal( response.status, 409 );
+	assert.equal( ( await response.json() ).error, ZONE_ERRORS.RULE_GONE );
+	assert.ok( calls.every( ( item ) => item.key.startsWith( 'GET ' ) ) );
+
+	// replace jen u zapnutí a jen s platným ID
+	response = await change( { value: OFF, replace: FOREIGN_RULE } );
+	assert.equal( ( await response.json() ).error, ZONE_ERRORS.NOT_ALLOWED );
+	response = await change( { replace: '../rules' } );
+	assert.equal( ( await response.json() ).error, ZONE_ERRORS.NO_CHANGE );
+} );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-04] Přesměrování .pages.dev
+
+test( 'přesměrování .pages.dev: seznam, položka, výraz, adresa webu z tokenu, cesty API pro WordPress', () => {
+	assert.equal( redirectListName( 'iiic-dev' ), 'ddt_pages_iiic_dev' );
+	assert.ok( redirectListName( 'a'.repeat( 58 ) ).length <= 50 );
+	assert.deepEqual( redirectItem( PROJECT, 'example.cz' ), { redirect: { source_url: 'projekt.pages.dev/', target_url: 'https://example.cz/', status_code: 301, include_subdomains: true, subpath_matching: true, preserve_path_suffix: true, preserve_query_string: true } } );
+	assert.equal( redirectExpression( 'ddt_pages_x' ), '(http.request.full_uri in $ddt_pages_x) and not (http.request.uri.path in {"/api/dashboard" "/api/dashboard/github" "/api/dashboard/referrers" "/api/dashboard/traffic" "/api/users" "/api/zone-settings"})' );
+	assert.deepEqual( redirectRule( 'ddt_pages_x' ).action_parameters, { from_list: { name: 'ddt_pages_x', key: 'http.request.full_uri' } } );
+	assert.equal( siteOf( { site: 'Example.CZ' } ), 'example.cz' );
+	for ( const site of [ undefined, '', 'localhost', 'projekt.pages.dev', 'https://example.cz', 'example.cz/x', 'exa mple.cz', '-x.cz', 42 ] ) {
+		assert.equal( siteOf( { site } ), '', String( site ) );
+	}
+
+	// cesty pro nástroje WordPressu = všechny trasy ve functions/api/ kromě přijímání souborů a přihlašování
+	const routes = [];
+	const walk = ( directory, prefix ) => {
+		for ( const entry of readdirSync( new URL( directory, import.meta.url ), { withFileTypes: true } ) ) {
+			if ( entry.isDirectory() ) {
+				walk( directory + entry.name + '/', prefix + entry.name + '/' );
+			} else if ( entry.name.endsWith( '.js' ) ) {
+				routes.push( '/api/' + prefix + entry.name.slice( 0, -3 ) );
+			}
+		}
+	};
+	walk( '../functions/api/', '' );
+	const admin = routes.filter( ( route ) => route !== '/api/upload' && !route.startsWith( '/api/auth/' ) ).sort();
+	assert.deepEqual( admin, [ ...ADMIN_API_PATHS ].sort(), 'nová trasa API pro WordPress patří do ADMIN_API_PATHS (jinak ji přesměrování .pages.dev odřízne)' );
+} );
+
+test( 'GET: přesměrování .pages.dev – stav účtu a cíl jinam', async () => {
+	const zoneRoutes = {
+		[ DOMAINS_ROUTE ]: domains,
+		[ `GET /zones/${ ZONE }` ]: () => ok( { name: 'example.cz', plan: { legacy_id: 'free' } } ),
+		[ `GET /zones/${ ZONE }/settings` ]: () => ok( [] ),
+		[ `GET /zones/${ ZONE }/bot_management` ]: () => ok( {} ),
+		[ `GET /zones/${ ZONE }/rulesets/phases/${ CUSTOM_RULES_PHASE }/entrypoint` ]: notFound,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: notFound,
+	};
+	const rule = { ...redirectRule( LIST_NAME ), id: 'r7', last_updated: '2026-12-04T09:00:00Z' };
+	mockApi( {
+		...zoneRoutes,
+		[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: 'jiny', name: 'jiny_seznam', kind: 'redirect' }, { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
+		[ `GET ${ LISTS_ROUTE }/${ LIST_ID }/items` ]: () => ok( [ { id: 'i1', redirect: { ...redirectItem( PROJECT, 'stara.example.cz' ).redirect, source_url: 'projekt.pages.dev/' } } ] ),
+		[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => ok( { id: ACCOUNT_RULESET, rules: [ rule ] } ),
+	} );
+	let value = ( await ( await call( 'GET', claimsOf( { site: 'example.cz' } ) ) ).json() ).cloudflare.zones.items[ 0 ].values.pages_dev_redirect;
+	assert.deepEqual( value, {
+		value: ON,
+		editable: true,
+		modifiedOn: '2026-12-04T09:00:00Z',
+		timeRemaining: null,
+		exists: true,
+		customized: false,
+		source: 'projekt.pages.dev',
+		target: 'https://stara.example.cz/',
+		expectedTarget: 'https://example.cz/',
+		outdated: true,
+	} );
+
+	// adresa webu, která není doménou projektu → nejde zapnout; položka se schématem a bez lomítka
+	mockApi( {
+		...zoneRoutes,
+		[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
+		[ `GET ${ LISTS_ROUTE }/${ LIST_ID }/items` ]: () => ok( [ { redirect: { ...redirectItem( PROJECT, 'example.cz' ).redirect, source_url: 'https://projekt.pages.dev' } } ] ),
+		[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => ok( { id: ACCOUNT_RULESET, rules: [ { ...rule, enabled: false, expression: 'upraveno' } ] } ),
+	} );
+	value = ( await ( await call( 'GET', claimsOf( { site: 'cizi-web.cz' } ) ) ).json() ).cloudflare.zones.items[ 0 ].values.pages_dev_redirect;
+	assert.equal( value.value, OFF );
+	assert.equal( value.editable, false );
+	assert.equal( value.customized, true );
+	assert.equal( value.target, 'https://example.cz/' );
+	assert.equal( value.outdated, false );
+} );
+
+test( 'POST: přesměrování .pages.dev – zapnutí, oprava cíle, vypnutí, cíl jen vlastní doména', async () => {
+	const original = { ...OPERATION_POLL };
+	OPERATION_POLL.delay = 0;
+	try {
+		const change = ( value, claims = { site: 'example.cz' } ) => call( 'POST', claimsOf( { change: { zone: ZONE, setting: 'pages_dev_redirect', value }, ...claims } ) );
+		const itemsRoute = `${ LISTS_ROUTE }/${ LIST_ID }/items`;
+		const operationRoute = `GET ${ LISTS_ROUTE }/bulk_operations/op1`;
+
+		// nic není → seznam, položka (čeká na operaci), sada pravidel účtu s pravidlem
+		let polls = 0;
+		let calls = mockApi( {
+			[ DOMAINS_ROUTE ]: domains,
+			[ 'GET ' + LISTS_ROUTE ]: () => ok( [] ),
+			[ 'GET ' + REDIRECT_ENTRYPOINT ]: notFound,
+			[ 'POST ' + LISTS_ROUTE ]: ( body ) => ok( { id: LIST_ID, ...body } ),
+			[ 'PUT ' + itemsRoute ]: () => ok( { operation_id: 'op1' } ),
+			[ operationRoute ]: () => ok( { id: 'op1', status: ++polls < 2 ? 'running' : 'completed' } ),
+			[ 'PUT ' + REDIRECT_ENTRYPOINT ]: ( body ) => ok( { id: ACCOUNT_RULESET, rules: body.rules } ),
+		} );
+		let response = await change( ON );
+		assert.equal( response.status, 200 );
+		let data = await response.json();
+		assert.deepEqual( data.result, { before: OFF, after: ON, modifiedOn: null, timeRemaining: null, created: true, pending: false, target: 'https://example.cz/' } );
+		assert.deepEqual( calls.find( ( item ) => item.key === 'POST ' + LISTS_ROUTE ).body, { name: LIST_NAME, kind: 'redirect', description: PAGES_REDIRECT.listDescription } );
+		assert.deepEqual( calls.find( ( item ) => item.key === 'PUT ' + itemsRoute ).body, [ redirectItem( PROJECT, 'example.cz' ) ] );
+		assert.equal( polls, 2 );
+		assert.deepEqual( calls.at( -1 ).body, { rules: [ redirectRule( LIST_NAME ) ] } );
+
+		// seznam se stejnou položkou a vypnuté pravidlo → jen zapnout pravidlo (výraz upravený v Cloudflare zůstane)
+		const disabled = { ...redirectRule( LIST_NAME ), id: 'r7', enabled: false, expression: 'upraveno', version: '2' };
+		calls = mockApi( {
+			[ DOMAINS_ROUTE ]: domains,
+			[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
+			[ 'GET ' + itemsRoute ]: () => ok( [ { redirect: { ...redirectItem( PROJECT, 'example.cz' ).redirect, target_url: 'https://example.cz' } } ] ),
+			[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => ok( { id: ACCOUNT_RULESET, rules: [ disabled ] } ),
+			[ `PATCH /accounts/${ ACCOUNT }/rulesets/${ ACCOUNT_RULESET }/rules/r7` ]: () => ok( { id: ACCOUNT_RULESET } ),
+		} );
+		data = await ( await change( ON ) ).json();
+		assert.equal( data.result.created, false );
+		assert.deepEqual( calls.filter( ( item ) => !item.key.startsWith( 'GET ' ) ).map( ( item ) => item.key ), [ `PATCH /accounts/${ ACCOUNT }/rulesets/${ ACCOUNT_RULESET }/rules/r7` ] );
+		assert.deepEqual( calls.at( -1 ).body, { enabled: true, action: 'redirect', expression: 'upraveno', description: disabled.description, ref: disabled.ref, action_parameters: disabled.action_parameters } );
+
+		// zapnuté pravidlo, položka míří jinam → přepíše se jen seznam; operace nedoběhne → pending
+		OPERATION_POLL.attempts = 2;
+		calls = mockApi( {
+			[ DOMAINS_ROUTE ]: domains,
+			[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
+			[ 'GET ' + itemsRoute ]: () => ok( [ redirectItem( PROJECT, 'stara.example.cz' ) ] ),
+			[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => ok( { id: ACCOUNT_RULESET, rules: [ { ...disabled, enabled: true } ] } ),
+			[ 'PUT ' + itemsRoute ]: () => ok( { operation_id: 'op1' } ),
+			[ operationRoute ]: () => ok( { status: 'pending' } ),
+		} );
+		data = await ( await change( ON ) ).json();
+		assert.deepEqual( [ data.result.before, data.result.after, data.result.pending ], [ ON, ON, true ] );
+		assert.deepEqual( calls.filter( ( item ) => !item.key.startsWith( 'GET ' ) ).map( ( item ) => item.key ), [ 'PUT ' + itemsRoute ] );
+
+		// zápis do seznamu selže
+		mockApi( {
+			[ DOMAINS_ROUTE ]: domains,
+			[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
+			[ 'GET ' + itemsRoute ]: () => ok( [] ),
+			[ 'GET ' + REDIRECT_ENTRYPOINT ]: notFound,
+			[ 'PUT ' + itemsRoute ]: () => ok( { operation_id: 'op1' } ),
+			[ operationRoute ]: () => ok( { status: 'failed', error: 'invalid source_url' } ),
+		} );
+		response = await change( ON );
+		assert.equal( response.status, 502 );
+		assert.deepEqual( await response.json(), { error: ZONE_ERRORS.OPERATION_FAILED, message: 'Cloudflare zápis do seznamu přesměrování nedokončil: invalid source_url.' } );
+
+		// vypnutí: jen enabled false (seznam zůstane); jde i bez adresy webu v tokenu
+		calls = mockApi( {
+			[ DOMAINS_ROUTE ]: domains,
+			[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
+			[ 'GET ' + itemsRoute ]: () => ok( [ redirectItem( PROJECT, 'example.cz' ) ] ),
+			[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => ok( { id: ACCOUNT_RULESET, rules: [ { ...disabled, enabled: true } ] } ),
+			[ `PATCH /accounts/${ ACCOUNT }/rulesets/${ ACCOUNT_RULESET }/rules/r7` ]: () => ok( { id: ACCOUNT_RULESET } ),
+		} );
+		data = await ( await change( OFF, {} ) ).json();
+		assert.deepEqual( [ data.result.before, data.result.after ], [ ON, OFF ] );
+		assert.equal( calls.at( -1 ).body.enabled, false );
+
+		// zapnout jen s adresou webu, která je vlastní doménou projektu (i mimo zóny účtu)
+		calls = mockApi( { [ DOMAINS_ROUTE ]: domains } );
+		for ( const claims of [ {}, { site: 'cizi-web.cz' }, { site: 'projekt.pages.dev' } ] ) {
+			response = await change( ON, claims );
+			assert.equal( response.status, 400, JSON.stringify( claims ) );
+			assert.equal( ( await response.json() ).error, ZONE_ERRORS.NO_SITE );
+		}
+		assert.ok( calls.every( ( item ) => item.key === DOMAINS_ROUTE ) );
+		mockApi( {
+			[ DOMAINS_ROUTE ]: domains,
+			[ 'GET ' + LISTS_ROUTE ]: () => ok( [] ),
+			[ 'GET ' + REDIRECT_ENTRYPOINT ]: notFound,
+			[ 'POST ' + LISTS_ROUTE ]: () => ok( { id: LIST_ID } ),
+			[ 'PUT ' + itemsRoute ]: () => ok( {} ),
+			[ 'PUT ' + REDIRECT_ENTRYPOINT ]: () => ok( { id: ACCOUNT_RULESET } ),
+		} );
+		data = await ( await change( ON, { site: 'web.jinde.cz' } ) ).json();
+		assert.equal( data.result.target, 'https://web.jinde.cz/' );
+	} finally {
+		Object.assign( OPERATION_POLL, original );
+	}
 } );

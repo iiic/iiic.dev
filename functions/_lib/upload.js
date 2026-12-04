@@ -28,7 +28,9 @@
 *
 * Ochrana: požadavek POST musí mít hlavičku Origin téhož webu (cizí stránka soubor poslat nemůže, CORS API nemá),
 * hlavičku Content-Length (bez ní by R2 tělo nepřijalo a velikost by nešla ověřit předem) a velikost do UPLOAD_MAX_BYTES.
-* Proti zahlcení: pravidlo Rate limiting v Cloudflare pro /api/upload (functions/README.md).
+* Proti zahlcení: pravidlo Rate limiting v Cloudflare pro /api/upload (functions/README.md). [2026-12-04] Na jiné adrese
+* než hlavní (proměnná CANONICAL_ORIGINS – *.pages.dev, adresy nasazení) API odpoví 403 wrong-host, jinak by šlo Rate
+* limiting zóny obejít (functions/_lib/canonical-origin.js).
 *
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
 * statického webu – upravovat ho ve šabloně. Testy: .site-checks/file-upload.test.mjs. Popis: functions/README.md,
@@ -36,6 +38,8 @@
 */
 
 import { getSession } from './session.js';
+// [2026-12-04] soubory jen na hlavní adrese webu, ne na *.pages.dev (tam neplatí Rate limiting zóny)
+import { WRONG_HOST, isCanonicalRequest, wrongHostMessage } from './canonical-origin.js';
 
 /** @type {String} proměnná s tím, kdo smí soubory posílat (\VARS\STATIC_EXPORT::UPLOAD_ACCESS_VARIABLE) */
 export const ACCESS_VARIABLE = 'UPLOAD_ACCESS';
@@ -81,6 +85,7 @@ export const ERRORS = Object.freeze( {
 	DISABLED: 'upload-disabled', // 404 – přijímání je vypnuté (bez UPLOAD_ACCESS)
 	METHOD_NOT_ALLOWED: 'method-not-allowed', // 405
 	FORBIDDEN_ORIGIN: 'forbidden-origin', // 403 – POST bez hlavičky Origin nebo z jiného webu
+	WRONG_HOST, // [2026-12-04] 403 – požadavek na jiné adrese než hlavní (CANONICAL_ORIGINS, functions/_lib/canonical-origin.js)
 	SERVER_MISCONFIGURED: 'server-misconfigured', // 500 – chybí vazba UPLOADS (bucket R2), s „jen přihlášení“ i DB
 	LENGTH_REQUIRED: 'length-required', // 411 – bez Content-Length
 	EMPTY_FILE: 'empty-file', // 400 – soubor s 0 bajty
@@ -324,6 +329,9 @@ export const handleRequest = async function ( /** @type {Object} */ context, /**
 
 		if ( access === null ) {
 			throw new UploadError( 404, ERRORS.DISABLED, 'Přijímání souborů je na tomto webu vypnuté.' );
+		}
+		if ( !isCanonicalRequest( request, env ) ) { // [2026-12-04] i GET – modul pak chybu ukáže hned, ne až po odeslání
+			throw new UploadError( 403, ERRORS.WRONG_HOST, wrongHostMessage( env ) );
 		}
 		if ( request.method === 'GET' || request.method === 'HEAD' ) {
 			return await status( request, env, access );

@@ -170,6 +170,7 @@ export const VARIABLE_USES = Object.freeze( {
 	PASSKEYS: 'passkeys', // přístupové klíče (WebAuthn)
 	SECURITY: 'security', // [2026-12-04] Content-Security-Policy s nonce pro stránky webu (functions/_lib/csp-nonce.js)
 	UPLOADS: 'uploads', // [2026-12-04] přijímání souborů přetažením na stránku do R2 (functions/_lib/upload.js)
+	CANONICAL: 'canonical', // [2026-12-04] hlavní adresy, na kterých API přijímá zápisy (functions/_lib/canonical-origin.js)
 	OTHER: 'other', // proměnná, kterou šablona nezná
 } );
 
@@ -197,6 +198,9 @@ export const VARIABLES = Object.freeze( [
 	{ name: 'UPLOADS', kind: VARIABLE_KINDS.BINDING, use: VARIABLE_USES.UPLOADS, toml: true },
 	{ name: 'UPLOAD_ACCESS', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
 	{ name: 'UPLOAD_MAX_BYTES', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
+	// [2026-12-04] zapisuje export s hostingem „web i API na Cloudflare Pages“ nebo s API na vlastní adrese (CANONICAL_ORIGINS_VARIABLE
+	// ve functions/_lib/canonical-origin.js)
+	{ name: 'CANONICAL_ORIGINS', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.CANONICAL, toml: true },
 ] );
 
 /** @type {RegExp} [2026-12-02] vazby a proměnné, které přidává Cloudflare samo (ASSETS = statické soubory webu) – v přehledu nejsou */

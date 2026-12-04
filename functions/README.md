@@ -45,6 +45,11 @@ Potřeba je účet na Cloudflare (stačí bezplatný tarif) a Node.js 22+. Pří
 3. Projekt Pages: `npx wrangler@4.168.0 pages project create <název> --production-branch main` (název = malá
    písmena, číslice a pomlčky; web pak běží i na `https://<název>.pages.dev`). Produkční větev musí být výchozí větev
    tohoto repozitáře.
+   [2026-12-04] Projekt založený v dashboardu přes **Connect to Git** (`wrangler pages project list` ukáže „Git Provider:
+   Yes“) nasazuje Cloudflare při každém pushi sám, vedle workflow: i když kontroly neprojdou, bez `_routes.json`
+   (Pages Functions pak běží u každého požadavku) a se soubory nástrojů na webu (`wrangler.toml`, `.github/`,
+   `.site-checks/`). V projektu Pages → Settings → Build → Branch control vypněte automatické nasazení produkční větve
+   a náhledy nastavte na None – nasazovat bude jen workflow po kontrolách.
 4. Ve WordPressu: Nastavení → Standalone template parts & options → sekce „Statický export – hosting“:
    **Hosting statického webu** = jedna z možností „GitHub + Cloudflare“ ([2026-11-25]; s „Jen GitHub“ export složky
    `functions/` a `migrations/` do repozitáře vůbec nedá), **Cloudflare Pages: název projektu** a **Cloudflare D1: ID
@@ -142,6 +147,7 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `UPLOAD_ACCESS` | – | [2026-12-04] kdo smí přetažením na stránku posílat soubory do R2: `signed-in` (jen přihlášení přístupovým klíčem) nebo `anyone`; jiná hodnota = přijímání vypnuté. **Zapisuje ho export** (sekce „Přijímání souborů do R2“) |
 | `UPLOAD_MAX_BYTES` | 100000000 | [2026-12-04] největší přijatý soubor v bajtech, nejvýš 100 000 000 (limit těla požadavku Cloudflare). **Zapisuje ho export** |
 | `UPLOADS` | – | [2026-12-04] vazba na bucket R2 (`[[r2_buckets]]` ve `wrangler.toml`) pro přijaté soubory. **Zapisuje ji export** |
+| `CANONICAL_ORIGINS` | – | [2026-12-04] hlavní adresy (origin, oddělené mezerou nebo čárkou), na kterých API přijme soubory (`/api/upload`) a zápisy přihlašování (`/api/auth/*`). Jinde (`*.pages.dev`, adresy nasazení – tam neplatí pravidla zóny) odpoví 403 `wrong-host`, `localhost` projde. Prázdná = bez pojistky. **Zapisuje ji export** (adresa webu s hostingem „GitHub + Cloudflare“ a adresa API vyplněná celou adresou, nikdy `*.pages.dev`; `functions/_lib/canonical-origin.js`) |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
 
@@ -231,7 +237,8 @@ Lokálně: `npx wrangler@4.168.0 pages dev .` – `/api/dashboard` přijme jen t
 
 `GET /api/zone-settings` a `POST /api/zone-settings` (`functions/api/zone-settings.js`, logika
 `functions/_lib/zone-settings.js`) používá nástroj **Nástroje → Nastavení Cloudflare** ve WordPressu: stav a přepínání
-voleb zóny vlastní domény projektu – režim Pod útokem, kontrola integrity prohlížeče, platnost ověření, Bot Fight Mode,
+voleb zóny vlastní domény projektu ([2026-12-04] i omezení počtu požadavků na API a přesměrování `.pages.dev`) –
+režim Pod útokem, kontrola integrity prohlížeče, platnost ověření, Bot Fight Mode,
 blokování AI robotů, AI Labyrinth, vlastní pravidla WAF proti pingbackům (`ddt-block-pingback-verification`: User-Agent
 „verifying pingback from“, `ddt-block-xmlrpc`: `/xmlrpc.php` a `/wp-trackback.php`), vývojový režim, Always Online,
 vyčištění celé mezipaměti, HTTPS a TLS, Email Address Obfuscation, Rocket Loader, Hotlink Protection. Režim šifrování
@@ -246,13 +253,23 @@ SSL/TLS jen čte.
   žádnou nemá – jinak se pravidlo přidá na konec), pak se jen zapínají a vypínají; výraz upravený v administraci
   Cloudflare zůstane. Bezplatný tarif: 5 vlastních pravidel na zónu.
 - Bot management se mění PUT se všemi stávajícími poli bezplatného tarifu (`BOT_MANAGEMENT_FIELDS`).
+- [2026-12-04] **Omezení počtu požadavků na API** (`api_rate_limit`, hodnota `cesty;počet;doba;blokace`, např.
+  `upload,auth;30;10;10`): jedno pravidlo fáze `http_ratelimit` (`ref` `ddt-api-rate-limit`, akce `block`, počítá
+  `ip.src` + `cf.colo.id`). Doby podle tarifu zóny (`RATE_LIMIT_PLANS`, z `plan.legacy_id`). Když tarif nemá volné
+  pravidlo, nahradí jen pravidlo z `change.replace` v tokenu, jinak 409 `rule-limit`. Vypnutí = `enabled: false`.
+- [2026-12-04] **Přesměrování `.pages.dev`** (`pages_dev_redirect`): Bulk Redirect účtu – seznam `ddt_pages_<projekt>`
+  (položka `<projekt>.pages.dev/` → `https://<doména>/`, 301, i subdomény, cesta a dotaz zůstanou) a pravidlo fáze
+  `http_request_redirect` účtu (`ref` `ddt-pages-dev-redirect`). Cesty `ADMIN_API_PATHS` (API nástrojů WordPressu,
+  které volají `.pages.dev`) výraz vynechá – **nové `functions/api/…` pro WordPress do seznamu přidat**, test to hlídá.
+  Cílovou doménu dává token WordPressu (`site`), funkce ji přijme jen jako vlastní doménu projektu.
 
 Nastavení (jednou):
 
 1. API token: My Profile → API Tokens → Create Token → Custom token (**jiný** než `DASHBOARD_API_TOKEN` – tento smí
    měnit nastavení) s oprávněními **Account → Cloudflare Pages → Read**, **Zone → Zone → Read** (nepovinné – název
    a tarif zóny), **Zone → Zone Settings → Edit**, **Zone → Zone WAF → Edit**, **Zone → Bot Management → Edit**,
-   **Zone → Cache Purge → Purge**; Account Resources = váš účet, Zone Resources = jen zóna domény webu.
+   **Zone → Cache Purge → Purge**; [2026-12-04] pro přesměrování `.pages.dev` navíc **Account → Account Filter Lists →
+   Edit** a **Account → Bulk URL Redirects → Edit**. Account Resources = váš účet, Zone Resources = jen zóna domény webu.
 2. `npx wrangler@4.168.0 pages secret put ZONE_SETTINGS_API_TOKEN --project-name <projekt>` a nové nasazení.
 3. Ve WordPressu vyplněné ID účtu a projekt (jako pro nástěnku).
 
@@ -357,7 +374,9 @@ Jestli se soubory odešlou hned, nebo až po potvrzení v okně, co návštěvn�
 oznámení prohlížeče) a jestli smí poslat víc souborů najednou, určují další volby v téže sekci WordPressu ([2026-12-04]
 „Po přetažení souborů“, „Po dokončení nahrávání“, „Více souborů najednou“). Export je zapíše jen do nastavení modulu ve
 stránkách – `wrangler.toml` ani API se nemění. API přijímá vždy jeden soubor na požadavek, takže „jen jeden soubor
-najednou“ hlídá jen modul; počet požadavků omezí pravidlo Rate limiting.
+najednou“ hlídá jen modul; počet požadavků omezí pravidlo Rate limiting zóny ([2026-12-04] nastaví ho nástroj „Nastavení
+Cloudflare“ ve WordPressu, sekce „Nastavení zóny z WordPressu“). Soubory API přijme jen na hlavní adrese
+(`CANONICAL_ORIGINS`), jinak by šlo omezení obejít přes `*.pages.dev`.
 
 **Proč nejvýš 100 MB:** soubor jde přes Pages Function, a tělo požadavku Cloudflare na tarifech Free a Pro pustí nejvýš
 100 MB (Business 200 MB, [limity Workers](https://developers.cloudflare.com/workers/platform/limits/)). Větší soubor
@@ -386,8 +405,11 @@ Bez volby nic z toho ve `wrangler.toml` není a `/api/upload` odpoví 404 `uploa
 2. Bucket založí workflow při nasazení (krok „Bucket R2 pro přijímané soubory“), když ještě neexistuje. API token
    `CLOUDFLARE_API_TOKEN` k tomu potřebuje navíc oprávnění **Account → Workers R2 Storage → Edit**. Bez něj bucket
    založte ručně: `npx wrangler@4.168.0 r2 bucket create ddt-uploads`.
-3. S volbou **Kdokoli**: pravidlo Rate limiting (Security → WAF → Rate limiting rules) pro cestu `/api/upload`, např.
-   10 požadavků za minutu z jedné IP – jinak může kdokoli zaplnit bucket. Tarif Free má jedno pravidlo Rate limiting.
+   [2026-12-04] Token bez jakéhokoli oprávnění k R2 neumí bucket ani přečíst – krok pak jen varuje a nasazení pokračuje
+   (`wrangler pages deploy` oprávnění k R2 nepotřebuje), existenci bucketu ověřte v dashboardu.
+3. S volbou **Kdokoli**: pravidlo Rate limiting pro cestu `/api/upload` – jinak může kdokoli zaplnit bucket. [2026-12-04]
+   Nejsnáz ve WordPressu: Nástroje → Nastavení Cloudflare → „Omezení počtu požadavků na API“ (ručně Security → WAF →
+   Rate limiting rules). Tarif Free má jedno pravidlo Rate limiting a jen dobu 10 s.
 
 **Kde jsou přijaté soubory:** bucket není veřejný a žádná adresa API soubory nevydává. Najdete je v dashboardu (R2 →
 bucket → Objects), nebo `npx wrangler@4.168.0 r2 object get ddt-uploads/<klíč> --remote --file <soubor>`. Klíč objektu je
@@ -436,8 +458,9 @@ object get ddt-uploads/<klíč> --local --file <soubor>`). Testy: `cd .site-chec
 
 ## Omezení prototypu
 
-- **Bez omezení počtu požadavků** – registrace zakládá účty bez omezení. Na produkci nastavit v Cloudflare pravidlo
-  Rate limiting (Security → WAF) pro `/api/auth/*`, např. 20 požadavků za minutu z jedné IP.
+- **Bez omezení počtu požadavků v API** – registrace zakládá účty bez omezení. Na produkci zapnout pravidlo Rate
+  limiting zóny pro `/api/auth/*` – [2026-12-04] ve WordPressu Nástroje → Nastavení Cloudflare → „Omezení počtu požadavků
+  na API“ (ručně Security → WAF). Platí jen na vlastní doméně, proto zápisy přihlašování jen na `CANONICAL_ORIGINS`.
 - Bez atestace: server nezjišťuje, jaký autentizátor klíč vytvořil (pro přihlašování na webu to není potřeba).
 - Na statickém webu přihlášení nic neodemyká – widget zatím ukazuje jen profil. Další funkce pro přihlášené přidávat
   do API (relaci zjistí `getSession()` z `functions/_lib/session.js` – [2026-12-04] tak to dělá přijímání souborů do R2) a do widgetu.

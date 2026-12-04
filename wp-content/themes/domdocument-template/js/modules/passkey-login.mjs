@@ -247,7 +247,7 @@ data=await response.json();
 data={};
 }
 if(!response.ok){
-throw new ApiError(data.error??'server-error',data.message??'',response.status);
+throw new ApiError(data.error??(response.status===429?'rate-limited':'server-error'),data.message??'',response.status);
 }
 return data;
 }

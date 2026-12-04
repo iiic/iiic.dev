@@ -27,6 +27,18 @@
 * 0), volba slouží už jen k zapnutí režimu „Pod útokem“ (under_attack). Vypnutí = jiná hodnota; off je jen pro Enterprise,
 * proto ji SETTINGS nepovolují. Kterou hodnotu vrátit, posílá WordPress (podle historie změn, jinak medium).
 *
+* [2026-12-04] API statického webu (skupina „API a adresa .pages.dev“ v nástroji):
+* - api_rate_limit: pravidlo omezení počtu požadavků (rate limiting, RATE_LIMIT_RULE) ve fázi RATE_LIMIT_PHASE zóny. Hodnota
+*   volby je celé nastavení v jednom textu (parseRateLimit()), nástroj pravidlo pozná podle ref. Zóna s jiným pravidlem
+*   a plným limitem tarifu: WordPress smí v tokenu poslat change.replace = ID cizího pravidla, které se smaže (administrátor
+*   to potvrdil v okně s popisem a výrazem pravidla).
+* - pages_dev_redirect: přesměrování <projekt>.pages.dev (i adres nasazení <hash>.<projekt>.pages.dev) na vlastní doménu
+*   webu – Bulk Redirects účtu: seznam přesměrování (redirectListName()) a pravidlo ve fázi REDIRECT_PHASE účtu. Pravidla
+*   zóny na .pages.dev neplatí, takže bez přesměrování jde API webu volat mimo rate limiting a režim Pod útokem. Cíl posílá
+*   WordPress v tokenu (údaj site, i v tokenu pro čtení) a musí to být vlastní doména projektu. Pravidlo vynechá cesty
+*   ADMIN_API_PATHS: nástroje WordPressu volají API na .pages.dev (funguje i s režimem Pod útokem) a předběžný dotaz CORS
+*   přesměrování nenásleduje. Token potřebuje navíc oprávnění účtu Account Filter Lists a Bulk URL Redirects (Edit).
+*
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
 * statického webu – upravovat ho ve šabloně.
 */
@@ -58,6 +70,12 @@ export const API_TOKEN_SECRET = 'ZONE_SETTINGS_API_TOKEN';
 /** @type {String} fáze vlastních pravidel WAF zóny */
 export const CUSTOM_RULES_PHASE = 'http_request_firewall_custom';
 
+/** @type {String} [2026-12-04] fáze pravidel omezení počtu požadavků (rate limiting) zóny */
+export const RATE_LIMIT_PHASE = 'http_ratelimit';
+
+/** @type {String} [2026-12-04] fáze Bulk Redirects – vstupní sada pravidel účtu */
+export const REDIRECT_PHASE = 'http_request_redirect';
+
 /** @type {String} */
 export const ON = 'on';
 
@@ -74,6 +92,10 @@ export const ZONE_ERRORS = Object.freeze( {
 	NOT_ALLOWED: 'not-allowed', // volba nebo hodnota, kterou SETTINGS nedovolují
 	FOREIGN_ZONE: 'foreign-zone', // zóna nepatří žádné vlastní doméně projektu
 	UNAVAILABLE: 'unavailable', // zóna volbu nevrátila (tarif ji nemá, Cloudflare ji zrušil)
+	RULE_LIMIT: 'rule-limit', // [2026-12-04] tarif zóny další pravidlo rate limiting nedovolí (a není co nahradit)
+	RULE_GONE: 'rule-gone', // [2026-12-04] pravidlo, které měl nástroj nahradit, v zóně už není
+	NO_SITE: 'no-site', // [2026-12-04] token nemá adresu webu (site) mezi vlastními doménami projektu – přesměrování .pages.dev nejde zapnout
+	OPERATION_FAILED: 'operation-failed', // [2026-12-04] Cloudflare zápis do seznamu přesměrování nedokončil
 } );
 
 /** @type {Object<String, String>} jak se volba čte a mění */
@@ -82,6 +104,8 @@ export const KINDS = Object.freeze( {
 	BOT_MANAGEMENT: 'bot-management', // GET a PUT /zones/{zóna}/bot_management – oprávnění Bot Management
 	CUSTOM_RULE: 'custom-rule', // vlastní pravidlo WAF (CUSTOM_RULES) – oprávnění Zone WAF
 	PURGE: 'purge', // POST /zones/{zóna}/purge_cache { purge_everything } – oprávnění Cache Purge
+	RATE_LIMIT: 'rate-limit', // [2026-12-04] pravidlo RATE_LIMIT_RULE ve fázi RATE_LIMIT_PHASE zóny – oprávnění Zone WAF
+	PAGES_REDIRECT: 'pages-redirect', // [2026-12-04] Bulk Redirects účtu (PAGES_REDIRECT) – oprávnění Account Filter Lists a Bulk URL Redirects
 } );
 
 /**
@@ -109,6 +133,84 @@ export const CUSTOM_RULES = Object.freeze( {
 } );
 
 /**
+* [2026-12-04] Pravidlo omezení počtu požadavků na API webu (volba api_rate_limit). Akce je vždy block: výzvu (challenge)
+* volání API z JavaScriptu nevyřeší a tarify Free, Pro a Business ji u rate limiting jen škrtí (mitigation_timeout 0). Bez
+* vlastní odpovědi – Cloudflare vrátí HTTP 429 a moduly webu ji poznají podle stavu (chyba „rate-limited“). Počítá se podle
+* cf.colo.id + ip.src (jediná charakteristika na Free a Pro) a všechny požadavky, i z mezipaměti (requests_to_origin Free
+* a Pro nemají – výchozí hodnota false = počítat vše).
+*
+* @type {Object}
+*/
+export const RATE_LIMIT_RULE = Object.freeze( {
+	ref: 'ddt-api-rate-limit',
+	description: 'DDT: omezení počtu požadavků na API webu – Nástroje → Nastavení Cloudflare ve WordPressu',
+	action: 'block',
+	characteristics: Object.freeze( [ 'cf.colo.id', 'ip.src' ] ),
+} );
+
+/** @type {Object<String, String>} [2026-12-04] cesty pravidla → podmínka výrazu (jen pole Path – tarif Free jiná nemá; starts_with bez omezení tarifu) */
+export const RATE_LIMIT_PATHS = Object.freeze( {
+	api: '(starts_with(http.request.uri.path, "/api/"))', // celé API (na vlastní doméně i nástroje WordPressu – ty ale volají .pages.dev)
+	upload: '(http.request.uri.path eq "/api/upload")', // přijímání souborů (functions/api/upload.js)
+	auth: '(starts_with(http.request.uri.path, "/api/auth/"))', // přihlašování passkey (functions/api/auth/[[route]].js)
+} );
+
+/** @type {String[][]} [2026-12-04] povolené kombinace cest v pořadí hodnoty (api zahrnuje ostatní) */
+export const RATE_LIMIT_PATH_SETS = Object.freeze( [ Object.freeze( [ 'api' ] ), Object.freeze( [ 'upload', 'auth' ] ), Object.freeze( [ 'upload' ] ), Object.freeze( [ 'auth' ] ) ] );
+
+/** @type {Number[]} [2026-12-04] s – období počítání, která API Cloudflare přijímá (period) */
+export const RATE_LIMIT_PERIODS = Object.freeze( [ 10, 60, 120, 300, 600, 3600 ] );
+
+/** @type {Number[]} [2026-12-04] s – doba blokace po překročení (mitigation_timeout) */
+export const RATE_LIMIT_TIMEOUTS = Object.freeze( [ 10, 60, 120, 300, 600, 3600, 86400 ] );
+
+/** @type {Number} [2026-12-04] nejvíc požadavků za období, které nástroj dovolí nastavit */
+export const RATE_LIMIT_MAX_REQUESTS = 100000;
+
+/** @type {String} [2026-12-04] hodnota volby pro pravidlo upravené v administraci Cloudflare (výraz, akce, čísla mimo seznamy nástroje) */
+export const RATE_LIMIT_CUSTOM = 'custom';
+
+/**
+* [2026-12-04] Limity tarifů pro rate limiting (plan.legacy_id zóny → počet pravidel, období, doby blokace) podle
+* developers.cloudflare.com/waf/rate-limiting-rules/ (Availability, ověřeno 4. 12. 2026): Free 1 pravidlo, 10 s, 10 s;
+* Pro 2, do 1 min, do 1 h; Business 5, do 10 min, do 1 dne; Enterprise podle smlouvy (rules null = nástroj počet nehlídá).
+*
+* @type {Object<String, Object>}
+*/
+export const RATE_LIMIT_PLANS = Object.freeze( {
+	free: Object.freeze( { rules: 1, periods: Object.freeze( [ 10 ] ), timeouts: Object.freeze( [ 10 ] ) } ),
+	pro: Object.freeze( { rules: 2, periods: Object.freeze( [ 10, 60 ] ), timeouts: Object.freeze( [ 10, 60, 120, 300, 600, 3600 ] ) } ),
+	business: Object.freeze( { rules: 5, periods: Object.freeze( [ 10, 60, 120, 300, 600 ] ), timeouts: RATE_LIMIT_TIMEOUTS } ),
+	enterprise: Object.freeze( { rules: null, periods: RATE_LIMIT_PERIODS, timeouts: RATE_LIMIT_TIMEOUTS } ),
+} );
+
+/**
+* [2026-12-04] Přesměrování <projekt>.pages.dev na vlastní doménu webu (volba pages_dev_redirect): seznam Bulk Redirects
+* účtu s jedinou položkou (redirectItem()) a pravidlo s ref ve fázi REDIRECT_PHASE účtu (redirectExpression()).
+*
+* @type {Object}
+*/
+export const PAGES_REDIRECT = Object.freeze( {
+	ref: 'ddt-pages-dev-redirect',
+	description: 'DDT: přesměrování .pages.dev na vlastní doménu webu – Nástroje → Nastavení Cloudflare ve WordPressu',
+	listPrefix: 'ddt_pages_', // + název projektu (redirectListName())
+	listDescription: 'DDT: přesměrování .pages.dev projektu Cloudflare Pages na vlastní doménu – spravuje ho WordPress (Nástroje → Nastavení Cloudflare)',
+	statusCode: 301,
+} );
+
+/**
+* @type {String[]} [2026-12-04] API pro nástroje WordPressu (functions/api/ kromě upload a auth) – volají ho na .pages.dev,
+* přesměrování je vynechá. Test zone-settings.test.mjs hlídá, že seznam odpovídá souborům ve functions/api/.
+*/
+export const ADMIN_API_PATHS = Object.freeze( [ '/api/dashboard', '/api/dashboard/github', '/api/dashboard/referrers', '/api/dashboard/traffic', '/api/users', '/api/zone-settings' ] );
+
+/** @type {String} [2026-12-04] doména adres projektů Cloudflare Pages */
+export const PAGES_DEV_SUFFIX = '.pages.dev';
+
+/** @type {Object} [2026-12-04] čekání na zápis do seznamu přesměrování (asynchronní operace API) – v testech se mění */
+export const OPERATION_POLL = { attempts: 12, delay: 500 };
+
+/**
 * Volby, které nástroj čte a mění: id → { kind, values (povolené hodnoty změny – prázdné = jen ke čtení), field (bot
 * management), number (hodnota je v API číslo), boolean (v API true / false, tady on / off) }. Stejný seznam s popisky má
 * WordPress (\FUNCTIONS\CLOUDFLARE_SETTINGS\getDefinitions()) – při změně upravit oba. Hodnoty podle API Cloudflare
@@ -125,6 +227,8 @@ export const SETTINGS = Object.freeze( {
 	crawler_protection: Object.freeze( { kind: KINDS.BOT_MANAGEMENT, field: 'crawler_protection', values: Object.freeze( [ 'enabled', 'disabled' ] ) } ),
 	block_pingback_verification: Object.freeze( { kind: KINDS.CUSTOM_RULE, values: ON_OFF } ),
 	block_xmlrpc: Object.freeze( { kind: KINDS.CUSTOM_RULE, values: ON_OFF } ),
+	api_rate_limit: Object.freeze( { kind: KINDS.RATE_LIMIT, values: Object.freeze( [ OFF ] ) } ), // [2026-12-04] + každá hodnota, kterou přijme parseRateLimit()
+	pages_dev_redirect: Object.freeze( { kind: KINDS.PAGES_REDIRECT, values: ON_OFF } ), // [2026-12-04]
 	development_mode: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
 	always_online: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
 	purge_cache: Object.freeze( { kind: KINDS.PURGE, values: Object.freeze( [ 'everything' ] ) } ),
@@ -145,6 +249,9 @@ const ZONE_PATTERN = /^[0-9a-f]{32}$/;
 
 /** @type {RegExp} id záznamu v historii změn ve WordPressu */
 const JTI_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** @type {RegExp} [2026-12-04] ID pravidla v sadě pravidel Cloudflare */
+const RULE_ID_PATTERN = /^[0-9a-f]{32}$/;
 
 /** @type {Function} */
 const now = function ()
@@ -194,16 +301,17 @@ const settingState = function ( /** @type {Object} */ definition, /** @type {*} 
 const unavailable = ( /** @type {String} */ id ) => ( { error: { code: ZONE_ERRORS.UNAVAILABLE, message: `Zóna volbu ${ id } nevrátila – tarif zóny ji nemá, nebo ji Cloudflare zrušil.` } } );
 
 /**
-* Vstupní sada pravidel fáze CUSTOM_RULES_PHASE zóny. Zóna bez vlastních pravidel ji nemá (404) – pak { id: '', rules: [] }.
+* Vstupní sada pravidel fáze zóny nebo účtu ($base = /zones/{zóna} nebo /accounts/{účet}). Bez pravidel ve fázi ji
+* Cloudflare nemá (404) – pak { id: '', rules: [] }. [2026-12-04] obecná (dřív jen readCustomRules()).
 *
 * @returns {Promise<Object>} { id, rules }
 */
-export const readCustomRules = async function ( /** @type {String} */ token, /** @type {String} */ zone )
+export const readRuleset = async function ( /** @type {String} */ token, /** @type {String} */ base, /** @type {String} */ phase )
 {
 	try {
 
 		/** @type {*} */
-		const ruleset = await cloudflareApi( token, `/zones/${ zone }/rulesets/phases/${ CUSTOM_RULES_PHASE }/entrypoint` );
+		const ruleset = await cloudflareApi( token, `${ base }/rulesets/phases/${ phase }/entrypoint` );
 
 		return { id: stringOf( ruleset?.id ), rules: Array.isArray( ruleset?.rules ) ? ruleset.rules : [] };
 	} catch ( error ) {
@@ -214,6 +322,299 @@ export const readCustomRules = async function ( /** @type {String} */ token, /**
 	}
 };
 
+/** @returns {Promise<Object>} { id, rules } – vstupní sada fáze CUSTOM_RULES_PHASE zóny */
+export const readCustomRules = ( /** @type {String} */ token, /** @type {String} */ zone ) => readRuleset( token, `/zones/${ zone }`, CUSTOM_RULES_PHASE );
+
+/** @returns {Object} tělo PATCH pravidla sady: pole pravidla ze zóny (úprava potřebuje celé pravidlo) a změny z changes */
+const ruleBody = function ( /** @type {Object} */ existing, /** @type {Object} */ changes )
+{
+
+	/** @type {Object} */
+	const body = { ...changes };
+
+	for ( const field of [ 'action', 'expression', 'description', 'ref', 'action_parameters', 'logging', 'ratelimit' ] ) {
+		if ( existing[ field ] !== undefined && !Object.hasOwn( body, field ) ) {
+			body[ field ] = existing[ field ];
+		}
+	}
+	return body;
+};
+
+/**
+* Přidá pravidlo do vstupní sady fáze: na konec existující sady (ostatní pravidla zůstanou), nebo sadu založí s tímto jediným.
+*
+* @returns {Promise<void>}
+*/
+const addRule = async function ( /** @type {String} */ token, /** @type {String} */ base, /** @type {String} */ phase, /** @type {String} */ rulesetId, /** @type {Object} */ rule )
+{
+	if ( rulesetId !== '' ) {
+		await cloudflareApi( token, `${ base }/rulesets/${ rulesetId }/rules`, jsonRequest( 'POST', rule ) );
+	} else {
+		await cloudflareApi( token, `${ base }/rulesets/phases/${ phase }/entrypoint`, jsonRequest( 'PUT', { rules: [ rule ] } ) );
+	}
+};
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-04] Rate limiting API webu
+
+/** @type {RegExp} hodnota volby api_rate_limit: cesty;počet;období;blokace (např. upload,auth;20;10;10) */
+const RATE_LIMIT_PATTERN = /^([a-z]+(?:,[a-z]+)*);([1-9]\d{0,5});(\d{1,5});(\d{1,5})$/;
+
+/**
+* Hodnota volby api_rate_limit → nastavení, nebo null (neplatná). Jen kombinace cest z RATE_LIMIT_PATH_SETS, období
+* a doby blokace ze seznamů API – co dovolí tarif zóny, hlídá až applyRateLimit().
+*
+* @returns {?Object} { paths, requests, period, timeout }
+*/
+export const parseRateLimit = function ( /** @type {*} */ value )
+{
+
+	/** @type {RegExpExecArray|null} */
+	const match = RATE_LIMIT_PATTERN.exec( stringOf( value ) );
+
+	if ( !match ) {
+		return null;
+	}
+
+	/** @type {String[]} */
+	const paths = match[ 1 ].split( ',' );
+
+	/** @type {String[]|undefined} */
+	const set = RATE_LIMIT_PATH_SETS.find( ( item ) => item.length === paths.length && item.every( ( path, index ) => path === paths[ index ] ) );
+
+	/** @type {Object} */
+	const config = { paths: set, requests: Number( match[ 2 ] ), period: Number( match[ 3 ] ), timeout: Number( match[ 4 ] ) };
+
+	return set && config.requests <= RATE_LIMIT_MAX_REQUESTS && RATE_LIMIT_PERIODS.includes( config.period ) && RATE_LIMIT_TIMEOUTS.includes( config.timeout ) ? config : null;
+};
+
+/** @returns {String} nastavení → hodnota volby api_rate_limit */
+export const rateLimitValue = ( /** @type {Object} */ config ) => `${ config.paths.join( ',' ) };${ config.requests };${ config.period };${ config.timeout }`;
+
+/** @returns {String} výraz pravidla pro kombinaci cest */
+export const rateLimitExpression = ( /** @type {String[]} */ paths ) => paths.map( ( path ) => RATE_LIMIT_PATHS[ path ] ).join( ' or ' );
+
+/** @returns {Object} pravidlo rate limiting pro nastavení (tělo POST / PATCH) */
+export const rateLimitRule = function ( /** @type {Object} */ config )
+{
+	return {
+		ref: RATE_LIMIT_RULE.ref,
+		description: RATE_LIMIT_RULE.description,
+		expression: rateLimitExpression( config.paths ),
+		action: RATE_LIMIT_RULE.action,
+		ratelimit: {
+			characteristics: [ ...RATE_LIMIT_RULE.characteristics ],
+			period: config.period,
+			requests_per_period: config.requests,
+			mitigation_timeout: config.timeout,
+		},
+		enabled: true,
+	};
+};
+
+/**
+* Pravidlo nástroje ze zóny → nastavení (pro předvyplnění formuláře, i u vypnutého) a jestli ho někdo upravil v administraci
+* Cloudflare tak, že ho nástroj neumí popsat (výraz, akce, charakteristiky, čísla mimo seznamy).
+*
+* @returns {Object} { config: { paths ([] = výraz nástroj nezná), requests, period, timeout } | null, customized }
+*/
+export const rateLimitConfigOf = function ( /** @type {*} */ rule )
+{
+	if ( !rule ) {
+		return { config: null, customized: false };
+	}
+
+	/** @type {*} */
+	const limit = rule.ratelimit ?? {};
+
+	/** @type {String[]} */
+	const paths = RATE_LIMIT_PATH_SETS.find( ( set ) => rateLimitExpression( set ) === rule.expression ) ?? [];
+
+	/** @type {Function} */
+	const integer = ( /** @type {*} */ number ) => Number.isInteger( number ) ? number : null;
+
+	/** @type {Object} */
+	const config = { paths: [ ...paths ], requests: integer( limit.requests_per_period ), period: integer( limit.period ), timeout: integer( limit.mitigation_timeout ) };
+
+	/** @type {String[]} */
+	const characteristics = Array.isArray( limit.characteristics ) ? limit.characteristics.map( String ).sort() : [];
+
+	/** @type {Boolean} */
+	const customized = paths.length === 0
+		|| rule.action !== RATE_LIMIT_RULE.action
+		|| characteristics.join( ' ' ) !== [ ...RATE_LIMIT_RULE.characteristics ].sort().join( ' ' )
+		|| parseRateLimit( rateLimitValue( config ) ) === null;
+
+	return { config, customized };
+};
+
+/** @returns {String} hodnota volby api_rate_limit podle pravidla v zóně (OFF = není nebo je vypnuté) */
+export const rateLimitValueOf = function ( /** @type {*} */ rule )
+{
+	if ( !rule || rule.enabled === false ) {
+		return OFF;
+	}
+
+	/** @type {Object} */
+	const { config, customized } = rateLimitConfigOf( rule );
+
+	return customized ? RATE_LIMIT_CUSTOM : rateLimitValue( config );
+};
+
+/** @returns {Object} limity tarifu zóny pro rate limiting: { plan (legacy_id, null = neznámý), rules (null = nehlídá se), periods, timeouts } */
+export const rateLimitLimits = function ( /** @type {*} */ planId )
+{
+
+	/** @type {String} */
+	const plan = stringOf( planId ).toLowerCase();
+
+	/** @type {Object} neznámý tarif (token nevidí zónu): všechny hodnoty – co tarif nedovolí, odmítne Cloudflare */
+	const limits = Object.hasOwn( RATE_LIMIT_PLANS, plan ) ? RATE_LIMIT_PLANS[ plan ] : { rules: null, periods: RATE_LIMIT_PERIODS, timeouts: RATE_LIMIT_TIMEOUTS };
+
+	return { plan: plan === '' ? null : plan, rules: limits.rules, periods: [ ...limits.periods ], timeouts: [ ...limits.timeouts ] };
+};
+
+/** @returns {Object} cizí pravidlo rate limiting zóny pro nástroj (popis, výraz – administrátor ho může nechat nahradit) */
+const foreignRule = ( /** @type {Object} */ rule ) => ( { id: stringOf( rule?.id ), description: shortText( rule?.description ), expression: shortText( rule?.expression ), enabled: rule?.enabled !== false } );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-04] Přesměrování <projekt>.pages.dev na vlastní doménu
+
+/** @type {RegExp} doména webu z tokenu (údaj site): malá písmena, aspoň jedna tečka, punycode */
+const SITE_PATTERN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
+
+/** @returns {String} doména webu z tokenu WordPressu, '' = žádná nebo neplatná */
+export const siteOf = function ( /** @type {Object} */ payload )
+{
+
+	/** @type {String} */
+	const site = stringOf( payload?.site ).toLowerCase();
+
+	return SITE_PATTERN.test( site ) && !site.endsWith( PAGES_DEV_SUFFIX ) ? site : '';
+};
+
+/** @returns {String} název seznamu Bulk Redirects pro projekt (jen a–z, 0–9 a _, nejvýš 50 znaků) */
+export const redirectListName = ( /** @type {String} */ project ) => ( PAGES_REDIRECT.listPrefix + project.toLowerCase().replace( /[^a-z0-9]/g, '_' ) ).slice( 0, 50 );
+
+/** @returns {String} výraz pravidla: adresy ze seznamu kromě API pro nástroje WordPressu */
+export const redirectExpression = ( /** @type {String} */ listName ) => `(http.request.full_uri in $${ listName }) and not (http.request.uri.path in {${ ADMIN_API_PATHS.map( ( path ) => `"${ path }"` ).join( ' ' ) }})`;
+
+/** @returns {Object} pravidlo přesměrování (tělo POST) */
+export const redirectRule = ( /** @type {String} */ listName ) => ( {
+	ref: PAGES_REDIRECT.ref,
+	description: PAGES_REDIRECT.description,
+	expression: redirectExpression( listName ),
+	action: 'redirect',
+	action_parameters: { from_list: { name: listName, key: 'http.request.full_uri' } },
+	enabled: true,
+} );
+
+/**
+* Položka seznamu: <projekt>.pages.dev i subdomény (adresy nasazení), všechny cesty, se zachováním cesty a dotazu. Bez
+* schématu = http i https. Stejné volby jako návod Cloudflare „Redirecting *.pages.dev to a custom domain“.
+*
+* @returns {Object}
+*/
+export const redirectItem = ( /** @type {String} */ project, /** @type {String} */ site ) => ( {
+	redirect: {
+		source_url: `${ project }${ PAGES_DEV_SUFFIX }/`,
+		target_url: `https://${ site }/`,
+		status_code: PAGES_REDIRECT.statusCode,
+		include_subdomains: true,
+		subpath_matching: true,
+		preserve_path_suffix: true,
+		preserve_query_string: true,
+	},
+} );
+
+/** @returns {String} doména ze zdrojové adresy položky (bez schématu i se schématem) */
+const sourceHost = function ( /** @type {*} */ url )
+{
+	try {
+		return new URL( /^https?:\/\//i.test( stringOf( url ) ) ? stringOf( url ) : 'https://' + stringOf( url ) ).hostname;
+	} catch {
+		return '';
+	}
+};
+
+/** @returns {Boolean} položka v seznamu je stejná jako redirectItem() (jinak se přepíše) */
+const sameRedirect = function ( /** @type {*} */ current, /** @type {Object} */ wanted )
+{
+	return Boolean( current ) && sourceHost( current.source_url ) === sourceHost( wanted.source_url ) && stringOf( current.target_url ).replace( /\/?$/, '/' ) === wanted.target_url
+		&& [ 'status_code', 'include_subdomains', 'subpath_matching', 'preserve_path_suffix', 'preserve_query_string' ].every( ( field ) => current[ field ] === wanted[ field ] );
+};
+
+/**
+* Stav přesměrování projektu v účtu: seznam (podle názvu), položka pro <projekt>.pages.dev, pravidlo (podle ref).
+*
+* @returns {Promise<Object>} { listName, list: { id } | null, item: { source_url, target_url, … } | null, rulesetId, rule | null }
+*/
+export const readPagesRedirect = async function ( /** @type {String} */ token, /** @type {Object} */ claims )
+{
+
+	/** @type {String} */
+	const base = `/accounts/${ claims.account }`;
+
+	/** @type {String} */
+	const listName = redirectListName( claims.project );
+
+	/** @type {Array} */
+	const [ lists, ruleset ] = await Promise.all( [ cloudflareApi( token, `${ base }/rules/lists` ), readRuleset( token, base, REDIRECT_PHASE ) ] );
+
+	/** @type {*} */
+	const list = ( Array.isArray( lists ) ? lists : [] ).find( ( item ) => item?.name === listName && item?.kind === 'redirect' ) ?? null;
+
+	/** @type {*} */
+	const items = list ? await cloudflareApi( token, `${ base }/rules/lists/${ stringOf( list.id ) }/items` ) : [];
+
+	/** @type {String} */
+	const source = claims.project + PAGES_DEV_SUFFIX;
+
+	return {
+		listName,
+		list: list ? { id: stringOf( list.id ) } : null,
+		item: ( Array.isArray( items ) ? items : [] ).map( ( item ) => item?.redirect ).find( ( redirect ) => redirect && sourceHost( redirect.source_url ) === source ) ?? null,
+		rulesetId: ruleset.id,
+		rule: ruleset.rules.find( ( rule ) => rule?.ref === PAGES_REDIRECT.ref ) ?? null,
+	};
+};
+
+/** @returns {String} ON = pravidlo je zapnuté a seznam má položku pro .pages.dev */
+const redirectValueOf = ( /** @type {Object} */ state ) => state.rule && state.rule.enabled !== false && state.item ? ON : OFF;
+
+/**
+* Čeká na dokončení zápisu do seznamu (POST/PUT položek je asynchronní – vrátí operation_id). Nedokončený po
+* OPERATION_POLL = { pending: true } (pravidlo se zapne i tak, položka do seznamu za chvíli dojde).
+*
+* @returns {Promise<Object>} { pending }
+*/
+const waitForOperation = async function ( /** @type {String} */ token, /** @type {String} */ base, /** @type {*} */ operation )
+{
+
+	/** @type {String} */
+	const id = stringOf( operation?.operation_id );
+
+	if ( id === '' ) {
+		return { pending: false };
+	}
+	for ( let attempt = 0; attempt < OPERATION_POLL.attempts; attempt++ ) {
+		if ( attempt > 0 ) {
+			await new Promise( ( resolve ) => setTimeout( resolve, OPERATION_POLL.delay ) );
+		}
+
+		/** @type {*} */
+		const status = await cloudflareApi( token, `${ base }/rules/lists/bulk_operations/${ id }` );
+
+		if ( status?.status === 'completed' ) {
+			return { pending: false };
+		}
+		if ( status?.status === 'failed' ) {
+			throw new HttpError( 502, ZONE_ERRORS.OPERATION_FAILED, `Cloudflare zápis do seznamu přesměrování nedokončil: ${ shortText( status?.error ) || 'bez popisu chyby' }.` );
+		}
+	}
+	return { pending: true };
+};
+
 /**
 * Stav voleb jedné zóny z odpovědí API (každá část může být { error }). Vyčleněné kvůli testům.
 *
@@ -222,6 +623,9 @@ export const readCustomRules = async function ( /** @type {String} */ token, /**
 export const shapeValues = function ( /** @type {Object} */ parts )
 {
 	const { settings, bots, rules } = parts;
+
+	/** @type {Object} [2026-12-04] pravidla rate limiting zóny, tarif zóny (plan.legacy_id) a přesměrování .pages.dev (stav účtu, stejný pro všechny zóny) */
+	const { rateLimits = { id: '', rules: [] }, plan = null, redirect = null, site = '', project = '' } = parts;
 
 	/** @type {Map<String, Object>} */
 	const settingsById = new Map( ( Array.isArray( settings?.items ) ? settings.items : [] ).map( ( item ) => [ stringOf( item?.id ), item ] ) );
@@ -265,29 +669,95 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 			case KINDS.PURGE:
 				values[ id ] = { value: '', editable: true, modifiedOn: null, timeRemaining: null }; // akce, ne stav
 				break;
+			case KINDS.RATE_LIMIT: { // [2026-12-04]
+				if ( rateLimits.error ) {
+					values[ id ] = { error: rateLimits.error };
+					break;
+				}
+
+				/** @type {Object|undefined} */
+				const rule = rateLimits.rules.find( ( item ) => item?.ref === RATE_LIMIT_RULE.ref );
+
+				/** @type {Object} */
+				const { config, customized } = rateLimitConfigOf( rule );
+
+				values[ id ] = {
+					value: rateLimitValueOf( rule ),
+					editable: true,
+					modifiedOn: stringOf( rule?.last_updated ) || null,
+					timeRemaining: null,
+					exists: Boolean( rule ),
+					customized,
+					config, // i u vypnutého pravidla – formulář ho předvyplní
+					limits: rateLimitLimits( plan ),
+					total: rateLimits.rules.length, // všechna pravidla fáze (i vypnutá) – tarif je počítá do limitu
+					others: rateLimits.rules.filter( ( item ) => item?.ref !== RATE_LIMIT_RULE.ref ).map( foreignRule ),
+				};
+				break;
+			}
+			case KINDS.PAGES_REDIRECT: { // [2026-12-04]
+				if ( !redirect ) {
+					values[ id ] = unavailable( id );
+					break;
+				}
+				if ( redirect.error ) {
+					values[ id ] = { error: redirect.error };
+					break;
+				}
+
+				/** @type {Object|null} */
+				const wanted = site !== '' ? redirectItem( project, site ).redirect : null;
+
+				values[ id ] = {
+					value: redirectValueOf( redirect ),
+					editable: site !== '', // bez adresy webu v tokenu není kam přesměrovat
+					modifiedOn: stringOf( redirect.rule?.last_updated ) || null,
+					timeRemaining: null,
+					exists: Boolean( redirect.rule ),
+					customized: Boolean( redirect.rule ) && redirect.rule.expression !== redirectExpression( redirect.listName ),
+					source: project + PAGES_DEV_SUFFIX,
+					target: stringOf( redirect.item?.target_url ) || null, // kam seznam teď přesměrovává
+					expectedTarget: wanted?.target_url ?? null, // kam má (adresa webu z WordPressu)
+					outdated: Boolean( redirect.item && wanted ) && !sameRedirect( redirect.item, wanted ), // položka se liší – zapnutí ji přepíše
+				};
+				break;
+			}
 		}
 	}
 	return values;
 };
 
-/** @returns {Promise<Object>} zóna se stavem voleb */
-const readZone = async function ( /** @type {String} */ token, /** @type {Object} */ zone )
+/**
+* @returns {Promise<Object>} zóna se stavem voleb; redirect = stav přesměrování .pages.dev (readPagesRedirect(), společný
+* pro všechny zóny), claims.site a claims.project pro jeho popis
+*/
+const readZone = async function ( /** @type {String} */ token, /** @type {Object} */ zone, /** @type {?Object} */ redirect = null, /** @type {Object} */ claims = {} )
 {
-	const [ details, settings, bots, rules ] = await Promise.all( [
-		section( async () => zoneSummary( await cloudflareApi( token, `/zones/${ zone.id }` ) ) ),
+	const [ details, settings, bots, rules, rateLimits ] = await Promise.all( [
+		section( async () => {
+
+			/** @type {*} */
+			const data = await cloudflareApi( token, `/zones/${ zone.id }` );
+
+			return { ...zoneSummary( data ), planId: stringOf( data?.plan?.legacy_id ) || null }; // [2026-12-04] tarif pro limity rate limiting
+		} ),
 		section( async () => ( { items: await cloudflareApi( token, `/zones/${ zone.id }/settings` ) } ) ),
 		section( async () => ( { config: await cloudflareApi( token, `/zones/${ zone.id }/bot_management` ) } ) ),
 		section( () => readCustomRules( token, zone.id ) ),
+		section( () => readRuleset( token, `/zones/${ zone.id }`, RATE_LIMIT_PHASE ) ), // [2026-12-04]
 	] );
 
 	return {
 		id: zone.id,
 		domains: zone.domains,
-		...( details.error ? { name: null, status: null, paused: false, plan: null, detailsError: details.error } : details ),
-		values: shapeValues( { settings, bots, rules } ),
+		...( details.error ? { name: null, status: null, paused: false, plan: null, planId: null, detailsError: details.error } : details ),
+		values: shapeValues( { settings, bots, rules, rateLimits, plan: details.error ? null : details.planId, redirect, site: stringOf( claims.site ), project: stringOf( claims.project ) } ),
 		customRules: rules.error ? { error: rules.error } : { total: rules.rules.length }, // bezplatný tarif: 5 pravidel na zónu
 	};
 };
+
+/** @returns {String[]} všechny vlastní domény projektu (v zónách účtu i mimo ně) */
+const projectDomains = ( /** @type {Object} */ found ) => [ ...found.zones.flatMap( ( zone ) => zone.domains ), ...found.external ].map( ( domain ) => domain.toLowerCase() );
 
 /** @returns {Promise<Object>} { zones: [{ id, domains }], external, skipped } – vlastní domény projektu Pages a jejich zóny */
 const findZones = function ( /** @type {String} */ token, /** @type {Object} */ claims )
@@ -334,9 +804,16 @@ export const buildZoneSettingsReport = async function ( /** @type {Object} */ en
 		report.cloudflare = { error: { code: ERRORS.NO_ZONE, message: 'Projekt nemá vlastní doménu v zóně Cloudflare.', domains: found.external } };
 		return report;
 	}
+
+	/** @type {String} [2026-12-04] cíl přesměrování .pages.dev – jen vlastní doména projektu */
+	const site = projectDomains( found ).includes( claims.site ) ? claims.site : '';
+
+	/** @type {Object} [2026-12-04] stav účtu: jednou pro všechny zóny */
+	const redirect = await section( () => readPagesRedirect( token, claims ) );
+
 	report.cloudflare = {
 		zones: {
-			items: await Promise.all( found.zones.map( ( zone ) => readZone( token, zone ) ) ),
+			items: await Promise.all( found.zones.map( ( zone ) => readZone( token, zone, redirect, { ...claims, site } ) ) ),
 			external: found.external,
 			skipped: found.skipped,
 		},
@@ -358,6 +835,9 @@ export const changeOf = function ( /** @type {Object} */ payload )
 	if ( !change || typeof change !== 'object' || Array.isArray( change ) || !ZONE_PATTERN.test( stringOf( change.zone ) ) || stringOf( change.setting ) === '' || typeof change.value !== 'string' ) {
 		throw new HttpError( 400, ZONE_ERRORS.NO_CHANGE, 'Token WordPressu neříká, co změnit (údaj change).' );
 	}
+	if ( change.replace !== undefined && !RULE_ID_PATTERN.test( stringOf( change.replace ) ) ) { // [2026-12-04] ID pravidla rate limiting, které změna nahradí
+		throw new HttpError( 400, ZONE_ERRORS.NO_CHANGE, 'Token WordPressu má neplatné ID pravidla k nahrazení (údaj change.replace).' );
+	}
 	if ( !Number.isInteger( payload.iat ) || !Number.isInteger( payload.exp ) || payload.exp - payload.iat > CHANGE_TOKEN_MAX_TTL ) {
 		throw new HttpError( 401, ERRORS.INVALID_TOKEN, 'Token WordPressu pro změnu má příliš dlouhou platnost.' );
 	}
@@ -365,16 +845,170 @@ export const changeOf = function ( /** @type {Object} */ payload )
 		zone: change.zone,
 		setting: change.setting,
 		value: change.value,
+		...( change.replace !== undefined ? { replace: change.replace } : {} ),
 		jti: JTI_PATTERN.test( stringOf( payload.jti ) ) ? payload.jti : '',
 	};
 };
 
+/** @returns {Boolean} [2026-12-04] změna je povolená: volba ze SETTINGS a hodnota z jejích values (api_rate_limit i každá platná podle parseRateLimit()); replace jen u zapnutí rate limiting */
+export const isAllowedChange = function ( /** @type {Object} */ change )
+{
+	if ( !hasSetting( change.setting ) ) {
+		return false;
+	}
+
+	/** @type {Object} */
+	const definition = SETTINGS[ change.setting ];
+
+	/** @type {Boolean} */
+	const valueAllowed = definition.values.includes( change.value ) || ( definition.kind === KINDS.RATE_LIMIT && parseRateLimit( change.value ) !== null );
+
+	return valueAllowed && ( change.replace === undefined || ( definition.kind === KINDS.RATE_LIMIT && change.value !== OFF ) );
+};
+
 /**
-* Provede změnu jedné volby (už ověřené) a vrátí hodnotu před ní a po ní.
+* [2026-12-04] Rate limiting API webu: zapne / upraví / vypne pravidlo RATE_LIMIT_RULE zóny. Vypnuté pravidlo v zóně
+* zůstane (jako pravidla WAF), tarif ho ale počítá do limitu. Nové pravidlo se přidá jen do volného místa podle tarifu,
+* nebo místo cizího pravidla replace (smaže se – administrátor to potvrdil; jeho popis a výraz vrátí výsledek).
 *
-* @returns {Promise<Object>} { before, after, modifiedOn, timeRemaining, created }
+* @returns {Promise<Object>} { before, after, replaced: { id, description, expression } | null, created }
 */
-export const applySetting = async function ( /** @type {String} */ token, /** @type {String} */ zone, /** @type {String} */ id, /** @type {String} */ value )
+const applyRateLimit = async function ( /** @type {String} */ token, /** @type {String} */ zone, /** @type {String} */ value, /** @type {String} */ replace = '' )
+{
+
+	/** @type {String} */
+	const base = `/zones/${ zone }`;
+
+	/** @type {?Object} */
+	const config = value === OFF ? null : parseRateLimit( value );
+
+	/** @type {Array} tarif jen pro zapnutí; když ho token nevidí, hlídá limity Cloudflare */
+	const [ ruleset, details ] = await Promise.all( [ readRuleset( token, base, RATE_LIMIT_PHASE ), config ? section( () => cloudflareApi( token, base ) ) : null ] );
+
+	/** @type {Object|undefined} */
+	const existing = ruleset.rules.find( ( item ) => item?.ref === RATE_LIMIT_RULE.ref );
+
+	/** @type {String} */
+	const before = rateLimitValueOf( existing );
+
+	/** @type {Function} */
+	const rulePath = ( /** @type {*} */ id ) => `${ base }/rulesets/${ ruleset.id }/rules/${ stringOf( id ) }`;
+
+	if ( !config ) {
+		if ( existing && existing.enabled !== false ) {
+			await cloudflareApi( token, rulePath( existing.id ), jsonRequest( 'PATCH', ruleBody( existing, { enabled: false } ) ) );
+		}
+		return { before, after: OFF, replaced: null, created: false };
+	}
+
+	/** @type {Object} */
+	const limits = rateLimitLimits( details && !details.error ? details.plan?.legacy_id : null );
+
+	if ( limits.plan !== null && ( !limits.periods.includes( config.period ) || !limits.timeouts.includes( config.timeout ) ) ) {
+		throw new HttpError( 400, ZONE_ERRORS.NOT_ALLOWED, `Tarif zóny (${ limits.plan }) dovolí období ${ limits.periods.join( ', ' ) } s a blokaci ${ limits.timeouts.join( ', ' ) } s.` );
+	}
+
+	/** @type {Object} */
+	const rule = rateLimitRule( config );
+
+	if ( existing ) { // úprava celého pravidla – i výraz upravený v administraci Cloudflare nahradí nastavení z nástroje
+		await cloudflareApi( token, rulePath( existing.id ), jsonRequest( 'PATCH', rule ) );
+		return { before, after: value, replaced: null, created: false };
+	}
+
+	/** @type {?Object} */
+	let replaced = null;
+
+	if ( replace !== '' ) {
+
+		/** @type {Object|undefined} */
+		const foreign = ruleset.rules.find( ( item ) => stringOf( item?.id ) === replace );
+
+		if ( !foreign ) {
+			throw new HttpError( 409, ZONE_ERRORS.RULE_GONE, 'Pravidlo, které měl nástroj nahradit, v zóně už není – načtěte stav znovu.' );
+		}
+		await cloudflareApi( token, rulePath( foreign.id ), { method: 'DELETE' } );
+		replaced = foreignRule( foreign );
+	} else if ( limits.rules !== null && ruleset.rules.length >= limits.rules ) {
+		throw new HttpError( 409, ZONE_ERRORS.RULE_LIMIT, `Tarif zóny (${ limits.plan }) dovolí ${ limits.rules } pravidel rate limiting a všechna jsou obsazená – vyberte pravidlo, které nástroj nahradí, nebo některé smažte v administraci Cloudflare.` );
+	}
+	try {
+		await addRule( token, base, RATE_LIMIT_PHASE, ruleset.id, rule );
+	} catch ( error ) {
+		if ( replaced && error instanceof SectionError ) { // cizí pravidlo už je smazané – ať o něm administrátor ví
+			throw new SectionError( error.code, `${ error.message } Nahrazované pravidlo „${ replaced.description || replaced.id }“ (${ replaced.expression }) už je smazané.`, error.details );
+		}
+		throw error;
+	}
+	return { before, after: value, replaced, created: true };
+};
+
+/**
+* [2026-12-04] Přesměrování .pages.dev: zapnutí založí seznam (když není), zapíše do něj položku pro <projekt>.pages.dev
+* (přepíše celý seznam – je jen pro tento projekt) a zapne / založí pravidlo; vypnutí jen vypne pravidlo (seznam zůstane).
+* Výraz pravidla upravený v administraci Cloudflare zůstane.
+*
+* @returns {Promise<Object>} { before, after, created, pending, target }
+*/
+const applyPagesRedirect = async function ( /** @type {String} */ token, /** @type {Object} */ claims, /** @type {String} */ value )
+{
+
+	/** @type {String} */
+	const base = `/accounts/${ claims.account }`;
+
+	/** @type {Object} */
+	const state = await readPagesRedirect( token, claims );
+
+	/** @type {String} */
+	const before = redirectValueOf( state );
+
+	/** @type {Function} */
+	const rulePath = ( /** @type {*} */ id ) => `${ base }/rulesets/${ state.rulesetId }/rules/${ stringOf( id ) }`;
+
+	if ( value === OFF ) {
+		if ( state.rule && state.rule.enabled !== false ) {
+			await cloudflareApi( token, rulePath( state.rule.id ), jsonRequest( 'PATCH', ruleBody( state.rule, { enabled: false } ) ) );
+		}
+		return { before, after: OFF, created: false, pending: false, target: stringOf( state.item?.target_url ) || null };
+	}
+
+	/** @type {Object} */
+	const item = redirectItem( claims.project, claims.site );
+
+	/** @type {String} */
+	let listId = state.list?.id ?? '';
+
+	if ( listId === '' ) {
+
+		/** @type {*} */
+		const created = await cloudflareApi( token, `${ base }/rules/lists`, jsonRequest( 'POST', { name: state.listName, kind: 'redirect', description: PAGES_REDIRECT.listDescription } ) );
+
+		listId = stringOf( created?.id );
+	}
+
+	/** @type {Object} */
+	let operation = { pending: false };
+
+	if ( !sameRedirect( state.item, item.redirect ) ) {
+		operation = await waitForOperation( token, base, await cloudflareApi( token, `${ base }/rules/lists/${ listId }/items`, jsonRequest( 'PUT', [ item ] ) ) );
+	}
+	if ( state.rule ) {
+		if ( state.rule.enabled === false ) {
+			await cloudflareApi( token, rulePath( state.rule.id ), jsonRequest( 'PATCH', ruleBody( state.rule, { enabled: true } ) ) );
+		}
+	} else {
+		await addRule( token, base, REDIRECT_PHASE, state.rulesetId, redirectRule( state.listName ) );
+	}
+	return { before, after: ON, created: !state.rule, pending: operation.pending, target: item.redirect.target_url };
+};
+
+/**
+* Provede změnu jedné volby (už ověřené) a vrátí hodnotu před ní a po ní. [2026-12-04] replace = ID cizího pravidla rate
+* limiting k nahrazení, claims = údaje tokenu (účet, projekt a site pro přesměrování .pages.dev).
+*
+* @returns {Promise<Object>} { before, after, modifiedOn, timeRemaining, created } (+ replaced u rate limiting, pending a target u přesměrování)
+*/
+export const applySetting = async function ( /** @type {String} */ token, /** @type {String} */ zone, /** @type {String} */ id, /** @type {String} */ value, /** @type {String} */ replace = '', /** @type {Object} */ claims = {} )
 {
 
 	/** @type {Object} */
@@ -475,6 +1109,10 @@ export const applySetting = async function ( /** @type {String} */ token, /** @t
 		case KINDS.PURGE:
 			await cloudflareApi( token, `/zones/${ zone }/purge_cache`, jsonRequest( 'POST', { purge_everything: true } ) );
 			return { ...result, after: value };
+		case KINDS.RATE_LIMIT: // [2026-12-04]
+			return { ...result, ...await applyRateLimit( token, zone, value, replace ) };
+		case KINDS.PAGES_REDIRECT: // [2026-12-04]
+			return { ...result, ...await applyPagesRedirect( token, claims, value ) };
 	}
 	throw new HttpError( 400, ZONE_ERRORS.NOT_ALLOWED, `Volbu ${ id } nástroj neumí změnit.` );
 };
@@ -486,7 +1124,7 @@ export const applySetting = async function ( /** @type {String} */ token, /** @t
 */
 export const applyChange = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {Object} */ change, /** @type {Number} */ time = now() )
 {
-	if ( !hasSetting( change.setting ) || !SETTINGS[ change.setting ].values.includes( change.value ) ) {
+	if ( !isAllowedChange( change ) ) {
 		throw new HttpError( 400, ZONE_ERRORS.NOT_ALLOWED, `Volbu ${ shortText( change.setting ) } na hodnotu ${ shortText( change.value ) } nástroj měnit nesmí.` );
 	}
 
@@ -507,11 +1145,14 @@ export const applyChange = async function ( /** @type {Object} */ env, /** @type
 		if ( !found.zones.some( ( zone ) => zone.id === change.zone ) ) {
 			throw new HttpError( 403, ZONE_ERRORS.FOREIGN_ZONE, 'Zóna nepatří žádné vlastní doméně projektu Pages – nástroj mění jen zóny webu.' );
 		}
+		if ( SETTINGS[ change.setting ].kind === KINDS.PAGES_REDIRECT && change.value === ON && !projectDomains( found ).includes( stringOf( claims.site ) ) ) { // [2026-12-04] přesměrovat jen na vlastní doménu projektu
+			throw new HttpError( 400, ZONE_ERRORS.NO_SITE, claims.site ? `Adresa webu ${ claims.site } není vlastní doménou projektu Pages – přesměrování .pages.dev míří jen na ni.` : 'WordPress neposlal adresu webu (údaj site) – přesměrování .pages.dev nemá kam vést.' );
+		}
 		return {
 			version: 1,
 			generatedAt: isoTime( time ),
 			change,
-			result: await applySetting( token, change.zone, change.setting, change.value ),
+			result: await applySetting( token, change.zone, change.setting, change.value, change.replace ?? '', claims ),
 		};
 	} catch ( error ) {
 		if ( error instanceof SectionError ) { // API Cloudflare změnu odmítlo (oprávnění tokenu, limit pravidel, tarif…)
@@ -562,8 +1203,8 @@ export const handleZoneSettingsRequest = async function ( /** @type {EventContex
 		/** @type {Object} */
 		const payload = await verifySignedToken( match[ 1 ], context.env.WORDPRESS_PUBLIC_KEY, new URL( request.url ).origin, time, TOKEN_SCOPE );
 
-		/** @type {Object} */
-		const claims = wordpressClaims( payload );
+		/** @type {Object} [2026-12-04] + site: doména webu pro přesměrování .pages.dev ('' = WordPress ji neposlal) */
+		const claims = { ...wordpressClaims( payload ), site: siteOf( payload ) };
 
 		if ( request.method === 'GET' ) {
 			return json( await buildZoneSettingsReport( context.env, claims, time ) );
