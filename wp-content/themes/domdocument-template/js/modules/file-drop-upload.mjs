@@ -4,6 +4,15 @@ const RESPONSE_VERSION=1;
 const LOADED_ATTRIBUTE='data-module-loaded';
 const FAILED_ATTRIBUTE='data-module-failed';
 const ACCESS_SIGNED_IN='signed-in';
+const AFTER_DROP=Object.freeze({
+ASK:'ask',
+UPLOAD:'upload',
+});
+const AFTER_FINISH=Object.freeze({
+NONE:'none',
+DIALOG:'dialog',
+NOTIFICATION:'notification',
+});
 const OVERLAY_TIMEOUT=1000;
 const FALLBACK_CONTENT_TYPE='application/octet-stream';
 const STATES=Object.freeze({
@@ -18,6 +27,8 @@ const ERRORS=Object.freeze({
 TOO_LARGE:'file-too-large',
 EMPTY:'empty-file',
 FOLDER:'folder',
+TOO_MANY:'too-many-files',
+BUSY:'busy',
 NETWORK:'network',
 UNAUTHENTICATED:'unauthenticated',
 DISABLED:'upload-disabled',
@@ -57,6 +68,7 @@ class FileDropUpload
 #running=false;
 #cancelled=false;
 #request=null;
+#permissionRequest=null;
 #language;
 constructor(settings,Dialogic)
 {
@@ -140,12 +152,18 @@ return overlay;
 }
 #add(files)
 {
+const s=this.#settings;
+if(this.#view&&!this.#running&&(!s.multiple||!this.#waiting().length)){
+this.#reset(this.#view);
+}
 const view=this.#view??this.#open();
+const busy=!s.multiple&&this.#running;
+const tooMany=!s.multiple&&files.length>1;
 for(const{file,folder}of files){
 const entry=this.#createEntry(file);
 view.entries.push(entry);
 view.list.append(entry.item);
-const reason=folder?ERRORS.FOLDER:this.#rejectionOf(file);
+const reason=busy?ERRORS.BUSY:tooMany?ERRORS.TOO_MANY:folder?ERRORS.FOLDER:this.#rejectionOf(file);
 if(reason){
 this.#setError(entry,reason);
 }
@@ -153,8 +171,20 @@ this.#setError(entry,reason);
 if(this.#running){
 return;
 }
+const waiting=this.#waiting().length>0;
+if(waiting&&s.afterDrop===AFTER_DROP.UPLOAD){
+this.#send();
+return;
+}
 this.#updateButtons();
-this.#setStatus(this.#waiting().length?'':this.#settings.texts.nothingToSend);
+this.#setStatus(waiting?'':(tooMany?s.texts.onlyOne:s.texts.nothingToSend));
+}
+#reset(view)
+{
+view.entries=[];
+view.list.replaceChildren();
+view.notice.replaceChildren();
+view.status.textContent='';
 }
 #rejectionOf(file)
 {
@@ -239,7 +269,7 @@ const entry={file,item,progress,stateElement:state,state:'',attempted:false};
 this.#setState(entry,STATES.WAITING);
 return entry;
 }
-#updateButtons()
+#updateButtons(focus=true)
 {
 const view=this.#view;
 if(!view){
@@ -249,13 +279,22 @@ const t=this.#settings.texts;
 const buttons=[];
 if(this.#running){
 buttons.push(this.#button(t.cancel,()=>this.#cancel()));
+if(this.#canOfferPermission()){
+buttons.push(' ',this.#button(t.notifyMe,()=>
+{
+this.#askPermission();
+this.#updateButtons(false);
+}));
+}
 }else if(this.#waiting().length){
 buttons.push(this.#button(t.send,()=>this.#send()),' ',this.#button(t.cancel,()=>this.#close()));
 }else{
 buttons.push(this.#button(t.close,()=>this.#close()));
 }
 view.buttons.replaceChildren(...buttons);
+if(focus){
 view.buttons.querySelector('button')?.focus({preventScroll:true});
+}
 }
 #button(text,action)
 {
@@ -278,6 +317,7 @@ async #send()
 {
 const view=this.#view;
 const s=this.#settings;
+this.#askPermission();
 this.#cancelled=false;
 this.#running=true;
 this.#updateButtons();
@@ -432,11 +472,74 @@ this.#running=false;
 if(this.#view!==view){
 return;
 }
-if(summary&&view.entries.some((entry)=>entry.attempted)){
-const sent=view.entries.filter((entry)=>entry.state===STATES.DONE).length;
-this.#setStatus(this.#template(this.#settings.texts.summary,{done:String(sent),total:String(view.entries.length)}));
-}
+if(!summary||!view.entries.some((entry)=>entry.attempted)){
 this.#updateButtons();
+return;
+}
+const s=this.#settings;
+const sent=view.entries.filter((entry)=>entry.state===STATES.DONE).length;
+const total=view.entries.length;
+const notified=s.afterFinish===AFTER_FINISH.NOTIFICATION&&!this.#cancelled&&this.#notify(view,sent,total);
+if(sent===total&&!this.#cancelled&&(s.afterFinish===AFTER_FINISH.NONE||notified)){
+this.#close();
+return;
+}
+this.#setStatus(this.#template(s.texts.summary,{done:String(sent),total:String(total)}));
+this.#updateButtons();
+}
+#notificationsWanted()
+{
+return this.#settings.afterFinish===AFTER_FINISH.NOTIFICATION&&typeof Notification==='function'&&window.isSecureContext;
+}
+#askPermission()
+{
+if(!this.#notificationsWanted()||Notification.permission!=='default'||this.#permissionRequest){
+return;
+}
+let request;
+try{
+request=Promise.resolve(Notification.requestPermission());
+}catch(error){
+request=Promise.resolve();
+}
+this.#permissionRequest=request.catch(()=>null).then(()=>
+{
+this.#permissionRequest=null;
+if(this.#running){
+this.#updateButtons(false);
+}
+});
+}
+#canOfferPermission()
+{
+return this.#settings.afterDrop===AFTER_DROP.UPLOAD&&Boolean(this.#settings.texts.notifyMe)
+&&this.#notificationsWanted()&&Notification.permission==='default'&&!this.#permissionRequest;
+}
+#notify(view,sent,total)
+{
+const texts=this.#settings.texts.notification;
+if(!texts||!this.#notificationsWanted()||Notification.permission!=='granted'){
+return false;
+}
+const done=sent===total;
+const values={done:String(sent),total:String(total),site:this.#settings.site,name:view.entries.find((entry)=>entry.attempted)?.file.name??''};
+const icon=document.querySelector('link[rel~="icon"]')?.href;
+try{
+const notification=new Notification(this.#template(done?texts.titleDone:texts.titleFailed,values),{
+body:this.#template(done?texts.bodyDone:texts.bodyFailed,values),
+lang:this.#language??'',
+...(icon?{icon}:{}),
+});
+notification.addEventListener('click',()=>
+{
+window.focus();
+notification.close();
+});
+return true;
+}catch(error){
+console.warn('Přijímání souborů: oznámení prohlížeče nejde ukázat, zůstane okno se souhrnem.',error);
+return false;
+}
 }
 #beforeUnload=(event)=>
 {

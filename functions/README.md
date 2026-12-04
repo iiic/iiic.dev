@@ -347,11 +347,17 @@ R2)**: **Přijímat soubory přetažením na stránku** (Vypnuto / Jen přihlá�
 Funguje jen s hostingem „GitHub + Cloudflare, web i API na Cloudflare Pages“ – stránky a API musí být na stejné adrese
 (cookie relace, kontrola hlavičky `Origin`, žádný CORS).
 
-Návštěvník přetáhne soubory kamkoli na stránku (jinak je poslat nejde – tlačítko ani `<input type="file">` web nemá),
-v okně uvidí jejich seznam a odeslání potvrdí. Modul `js/modules/file-drop-upload.mjs` (dává ho do stránek export) se pak
-zeptá `GET /api/upload`, jestli web soubory přijme, a pošle je jeden po druhém `POST /api/upload?name=<název>` (tělo =
+Návštěvník přetáhne soubory kamkoli na stránku (jinak je poslat nejde – tlačítko ani `<input type="file">` web nemá)
+a v okně uvidí jejich seznam. Modul `js/modules/file-drop-upload.mjs` (dává ho do stránek export) se pak zeptá
+`GET /api/upload`, jestli web soubory přijme, a pošle je jeden po druhém `POST /api/upload?name=<název>` (tělo =
 soubor, průběh odesílání v okně). `functions/api/upload.js` (logika ve `functions/_lib/upload.js`) soubor proudově uloží
 do R2 – Function ho celý nenačítá do paměti.
+
+Jestli se soubory odešlou hned, nebo až po potvrzení v okně, co návštěvník uvidí po dokončení (nic / okno se souhrnem /
+oznámení prohlížeče) a jestli smí poslat víc souborů najednou, určují další volby v téže sekci WordPressu ([2026-12-04]
+„Po přetažení souborů“, „Po dokončení nahrávání“, „Více souborů najednou“). Export je zapíše jen do nastavení modulu ve
+stránkách – `wrangler.toml` ani API se nemění. API přijímá vždy jeden soubor na požadavek, takže „jen jeden soubor
+najednou“ hlídá jen modul; počet požadavků omezí pravidlo Rate limiting.
 
 **Proč nejvýš 100 MB:** soubor jde přes Pages Function, a tělo požadavku Cloudflare na tarifech Free a Pro pustí nejvýš
 100 MB (Business 200 MB, [limity Workers](https://developers.cloudflare.com/workers/platform/limits/)). Větší soubor
