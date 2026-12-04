@@ -474,7 +474,7 @@ content.push(stateList([[STATES.OK,text('noFailedDeployments',formatNumber(deplo
 return content;
 };
 const SEVERITY=Object.freeze({[STATES.OK]:0,[STATES.INFO]:1,[STATES.WARNING]:2,[STATES.ERROR]:3});
-const OPTIONAL_USES=['github','zone','passkeys','security','other'];
+const OPTIONAL_USES=['github','zone','passkeys','security','uploads','other'];
 const REDEPLOY_SYNCS=['pending','changed','removed'];
 const worstState=function(states)
 {

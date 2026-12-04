@@ -169,6 +169,7 @@ export const VARIABLE_USES = Object.freeze( {
 	LOGIN: 'login', // přihlášení do WordPressu přístupovým klíčem (SSO)
 	PASSKEYS: 'passkeys', // přístupové klíče (WebAuthn)
 	SECURITY: 'security', // [2026-12-04] Content-Security-Policy s nonce pro stránky webu (functions/_lib/csp-nonce.js)
+	UPLOADS: 'uploads', // [2026-12-04] přijímání souborů přetažením na stránku do R2 (functions/_lib/upload.js)
 	OTHER: 'other', // proměnná, kterou šablona nezná
 } );
 
@@ -191,6 +192,11 @@ export const VARIABLES = Object.freeze( [
 	// ve functions/_lib/csp-nonce.js – import by do API nástěnky zbytečně tahal middleware)
 	{ name: 'CSP_NONCE', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.SECURITY, toml: true },
 	{ name: 'CSP_SCRIPT_ATTRIBUTE_HASHES', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.SECURITY, toml: true },
+	// [2026-12-04] zapisuje export jen se zapnutým přijímáním souborů (BUCKET_BINDING, ACCESS_VARIABLE a MAX_BYTES_VARIABLE
+	// ve functions/_lib/upload.js – import by do API nástěnky zbytečně tahal i relace)
+	{ name: 'UPLOADS', kind: VARIABLE_KINDS.BINDING, use: VARIABLE_USES.UPLOADS, toml: true },
+	{ name: 'UPLOAD_ACCESS', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
+	{ name: 'UPLOAD_MAX_BYTES', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
 ] );
 
 /** @type {RegExp} [2026-12-02] vazby a proměnné, které přidává Cloudflare samo (ASSETS = statické soubory webu) – v přehledu nejsou */

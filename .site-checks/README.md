@@ -84,7 +84,7 @@ Chyby zastaví commit i zveřejnění (id kontroly je ve výpisu v hranatých z�
 | `kanonicka-adresa` | `rel="canonical"` a `og:url` musí být celá adresa na doméně webu, nejvýš jeden canonical |
 | `xml` | platnost XML: sitemapa, RSS, XSL, SVG |
 | `json` | platnost JSON: soubory `.json` a `.webmanifest`, `<script type="application/ld+json">`, `importmap`, `speculationrules` |
-| `testy-api` | [2026-11-25] testy API přihlašování přístupovými klíči ve `functions/` (`node --test` se soubory `.site-checks/*.test.mjs`): ověřování odpovědí WebAuthn, podvržené a poškozené odpovědi, token pro přihlášení do WordPressu (`sso-token.test.mjs`). Jen když repozitář má složku `functions/`; bez Node.js upozornění, na GitHubu chyba |
+| `testy-api` | [2026-11-25] testy API přihlašování přístupovými klíči ve `functions/` (`node --test` se soubory `.site-checks/*.test.mjs`): ověřování odpovědí WebAuthn, podvržené a poškozené odpovědi, token pro přihlášení do WordPressu (`sso-token.test.mjs`), [2026-12-04] přijímání souborů do R2 (`file-upload.test.mjs`). Jen když repozitář má složku `functions/`; bez Node.js upozornění, na GitHubu chyba |
 | `html-validate` | HTML linter html-validate: obsah prvků, atributy, přístupnost (odkaz bez textu, `<button>` bez `type`…). Pravidla jsou v `htmlvalidate.mjs` – doporučená sada, vypnutý jen styl zápisu, který vytváří DOMDocument. Zpráva začíná názvem pravidla v hranatých závorkách a končí selektorem prvku (celé `<body>` je na jednom řádku) |
 
 Upozornění (commit nezastaví): `html-validate-upozorneni` (pravidla html-validate nastavená jako `warn`),

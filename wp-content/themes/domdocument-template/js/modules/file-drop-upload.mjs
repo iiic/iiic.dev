@@ -1,0 +1,521 @@
+const DIALOGIC_MODULES=['./dialogic/0.2.0/modules/string/hashCode.mjs','./dialogic/0.2.0/dialogic.mjs'];
+const SETTINGS_ELEMENT_ID='ddt-prijem-souboru-nastaveni';
+const RESPONSE_VERSION=1;
+const LOADED_ATTRIBUTE='data-module-loaded';
+const FAILED_ATTRIBUTE='data-module-failed';
+const ACCESS_SIGNED_IN='signed-in';
+const OVERLAY_TIMEOUT=1000;
+const FALLBACK_CONTENT_TYPE='application/octet-stream';
+const STATES=Object.freeze({
+WAITING:'waiting',
+UPLOADING:'uploading',
+DONE:'done',
+ERROR:'error',
+CANCELLED:'cancelled',
+NOT_SENT:'not-sent',
+});
+const ERRORS=Object.freeze({
+TOO_LARGE:'file-too-large',
+EMPTY:'empty-file',
+FOLDER:'folder',
+NETWORK:'network',
+UNAUTHENTICATED:'unauthenticated',
+DISABLED:'upload-disabled',
+UNKNOWN:'unknown',
+});
+const importVerified=(path)=>new Promise((resolve,reject)=>
+{
+const url=new URL(path,import.meta.url).href;
+const element=[...document.querySelectorAll('script[type="module"][integrity]')].find((script)=>script.src===url);
+const settle=()=>
+{
+if(element.hasAttribute(FAILED_ATTRIBUTE)){
+reject(new Error('Modul neprošel kontrolou integrity (SRI) nebo se nenačetl: '+url));
+}else if(element.hasAttribute(LOADED_ATTRIBUTE)){
+resolve(import(url));
+}else{
+return false;
+}
+return true;
+};
+if(!element){
+reject(new Error('Ve stránce chybí <script type="module" integrity> pro '+url));
+}else if(!settle()){
+element.addEventListener('load',settle,{once:true});
+element.addEventListener('error',settle,{once:true});
+}
+});
+class FileDropUpload
+{
+#settings;
+#Dialogic;
+#overlay;
+#overlayTimer=null;
+#internalDrag=false;
+#maxBytes;
+#view=null;
+#running=false;
+#cancelled=false;
+#request=null;
+#language;
+constructor(settings,Dialogic)
+{
+this.#settings=settings;
+this.#Dialogic=Dialogic;
+this.#maxBytes=Number(settings.maxBytes)||0;
+this.#language=document.documentElement.lang||undefined;
+this.#overlay=this.#createOverlay();
+document.addEventListener('dragstart',()=>
+{
+this.#internalDrag=true;
+document.addEventListener('mousemove',()=>{this.#internalDrag=false;},{once:true,passive:true});
+});
+document.addEventListener('dragend',()=>{this.#internalDrag=false;});
+window.addEventListener('dragenter',(event)=>this.#onDragOver(event));
+window.addEventListener('dragover',(event)=>this.#onDragOver(event));
+window.addEventListener('drop',(event)=>this.#onDrop(event));
+this.#overlay.addEventListener('dragleave',(event)=>
+{
+if(!(event.relatedTarget instanceof Node)||!this.#overlay.contains(event.relatedTarget)){
+this.#hideOverlay();
+}
+});
+}
+#hasFiles(event)
+{
+return!this.#internalDrag&&[...(event.dataTransfer?.types??[])].includes('Files');
+}
+#onDragOver(event)
+{
+if(!this.#hasFiles(event)){
+return;
+}
+event.preventDefault();
+event.dataTransfer.dropEffect='copy';
+this.#overlay.hidden=false;
+clearTimeout(this.#overlayTimer);
+this.#overlayTimer=setTimeout(()=>this.#hideOverlay(),OVERLAY_TIMEOUT);
+}
+#onDrop(event)
+{
+if(!this.#hasFiles(event)){
+return;
+}
+event.preventDefault();
+this.#hideOverlay();
+const files=this.#filesOf(event.dataTransfer);
+if(files.length){
+this.#add(files);
+}
+}
+#hideOverlay()
+{
+clearTimeout(this.#overlayTimer);
+this.#overlayTimer=null;
+this.#overlay.hidden=true;
+}
+#filesOf(dataTransfer)
+{
+const items=[...(dataTransfer.items??[])].filter((item)=>item.kind==='file');
+if(!items.length){
+return[...(dataTransfer.files??[])].map((file)=>({file,folder:false}));
+}
+return items.map((item)=>
+{
+const entry=typeof item.webkitGetAsEntry==='function'?item.webkitGetAsEntry():null;
+return{file:item.getAsFile(),folder:entry?.isDirectory===true};
+}).filter((item)=>item.file instanceof File);
+}
+#createOverlay()
+{
+const s=this.#settings;
+const overlay=this.#create('div');
+overlay.className=s.classes.overlay;
+overlay.hidden=true;
+const hint=this.#create('p');
+this.#fill(hint,s.texts.overlayHint,{size:this.#formatSize(this.#maxBytes)});
+overlay.append(this.#create('p',s.texts.overlay),hint);
+document.body.append(overlay);
+return overlay;
+}
+#add(files)
+{
+const view=this.#view??this.#open();
+for(const{file,folder}of files){
+const entry=this.#createEntry(file);
+view.entries.push(entry);
+view.list.append(entry.item);
+const reason=folder?ERRORS.FOLDER:this.#rejectionOf(file);
+if(reason){
+this.#setError(entry,reason);
+}
+}
+if(this.#running){
+return;
+}
+this.#updateButtons();
+this.#setStatus(this.#waiting().length?'':this.#settings.texts.nothingToSend);
+}
+#rejectionOf(file)
+{
+if(file.size===0){
+return ERRORS.EMPTY;
+}
+return this.#maxBytes>0&&file.size>this.#maxBytes?ERRORS.TOO_LARGE:null;
+}
+#open()
+{
+const s=this.#settings;
+const{scrollX,scrollY}=window;
+const dialog=new this.#Dialogic(s.texts.title,{requireInteraction:true,vibrate:0},s.dialogicSettingsId);
+window.scrollTo({left:scrollX,top:scrollY,behavior:'instant'});
+dialog.classList.add(s.classes.dialog);
+const intro=this.#create('p');
+this.#fill(intro,s.texts.intro,{site:s.site});
+const parts=[intro];
+if(s.access===ACCESS_SIGNED_IN){
+const hint=this.#create('p',s.texts.signedInOnly);
+hint.className=s.classes.hint;
+parts.push(hint);
+}
+const list=this.#create('ul');
+list.className=s.classes.list;
+const notice=this.#create('div');
+const status=this.#create('p');
+status.setAttribute('role','status');
+const buttons=this.#create('p');
+buttons.className=s.classes.buttons;
+parts.push(list,notice,status,buttons);
+const description=document.getElementById(dialog.getAttribute('aria-describedby')??'');
+(description??dialog).append(...parts);
+const view={dialog,list,notice,status,buttons,entries:[]};
+this.#view=view;
+this.#cancelled=false;
+let closed=false;
+dialog.addEventListener('close',()=>
+{
+if(closed){
+return;
+}
+closed=true;
+if(this.#view===view){
+this.#cancel();
+this.#view=null;
+}
+});
+return view;
+}
+#close()
+{
+const dialog=this.#view?.dialog;
+if(!dialog){
+return;
+}
+if(dialog.open){
+dialog.close();
+}else if(dialog.isConnected){
+this.#Dialogic.removeDialogFromList(dialog);
+dialog.remove();
+}
+this.#view=null;
+}
+#createEntry(file)
+{
+const c=this.#settings.classes;
+const item=this.#create('li');
+item.className=c.item;
+const name=this.#create('span',file.name);
+name.className=c.name;
+const size=this.#create('span',this.#formatSize(file.size));
+size.className=c.size;
+const progress=this.#create('progress');
+progress.className=c.progress;
+progress.max=1;
+progress.value=0;
+const state=this.#create('span');
+state.className=c.state;
+item.append(name,' ',size,progress,state);
+const entry={file,item,progress,stateElement:state,state:'',attempted:false};
+this.#setState(entry,STATES.WAITING);
+return entry;
+}
+#updateButtons()
+{
+const view=this.#view;
+if(!view){
+return;
+}
+const t=this.#settings.texts;
+const buttons=[];
+if(this.#running){
+buttons.push(this.#button(t.cancel,()=>this.#cancel()));
+}else if(this.#waiting().length){
+buttons.push(this.#button(t.send,()=>this.#send()),' ',this.#button(t.cancel,()=>this.#close()));
+}else{
+buttons.push(this.#button(t.close,()=>this.#close()));
+}
+view.buttons.replaceChildren(...buttons);
+view.buttons.querySelector('button')?.focus({preventScroll:true});
+}
+#button(text,action)
+{
+const button=this.#create('button',text);
+button.type='button';
+button.addEventListener('click',action);
+return button;
+}
+#setStatus(text)
+{
+if(this.#view){
+this.#view.status.textContent=text;
+}
+}
+#waiting()
+{
+return this.#view?this.#view.entries.filter((entry)=>entry.state===STATES.WAITING):[];
+}
+async #send()
+{
+const view=this.#view;
+const s=this.#settings;
+this.#cancelled=false;
+this.#running=true;
+this.#updateButtons();
+this.#setStatus(s.texts.checking);
+view.notice.replaceChildren();
+const status=await this.#fetchStatus();
+view.status.textContent='';
+if(this.#view!==view||this.#cancelled){
+return this.#finish(view);
+}
+if(!status.ok){
+for(const entry of this.#waiting()){
+status.error===ERRORS.DISABLED?this.#setError(entry,ERRORS.DISABLED):this.#setState(entry,STATES.NOT_SENT);
+}
+this.#setStatus(status.error===ERRORS.DISABLED?'':s.texts.statusFailed);
+return this.#finish(view);
+}
+const data=status.data;
+if(Number.isFinite(data.maxBytes)&&data.maxBytes>0&&(this.#maxBytes===0||data.maxBytes<this.#maxBytes)){
+this.#maxBytes=data.maxBytes;
+for(const entry of this.#waiting()){
+const reason=this.#rejectionOf(entry.file);
+if(reason){
+this.#setError(entry,reason);
+}
+}
+}
+if(data.access===ACCESS_SIGNED_IN&&data.signedIn!==true){
+this.#signInNeeded(view);
+return this.#finish(view);
+}
+if(data.user?.displayName){
+const signedIn=this.#create('p');
+this.#fill(signedIn,s.texts.signedInAs,{name:String(data.user.displayName)});
+view.notice.replaceChildren(signedIn);
+}
+window.addEventListener('beforeunload',this.#beforeUnload);
+while(this.#view===view&&!this.#cancelled){
+const entry=this.#waiting()[0];
+if(!entry){
+break;
+}
+entry.attempted=true;
+const result=await this.#upload(entry);
+if(result===ERRORS.UNAUTHENTICATED){
+this.#signInNeeded(view);
+break;
+}
+}
+window.removeEventListener('beforeunload',this.#beforeUnload);
+return this.#finish(view,true);
+}
+async #fetchStatus()
+{
+try{
+const response=await fetch(this.#settings.endpoint,{headers:{Accept:'application/json'},cache:'no-store',credentials:'same-origin'});
+const data=await response.json().catch(()=>null);
+if(!response.ok||!data||typeof data!=='object'){
+return{ok:false,error:typeof data?.error==='string'?data.error:null};
+}
+if(data.version!==RESPONSE_VERSION){
+console.warn('Přijímání souborů: API odpovídá ve verzi '+data.version+', modul zná '+RESPONSE_VERSION+'.');
+}
+return{ok:true,data};
+}catch(error){
+console.error('Přijímání souborů: API neodpovídá',error);
+return{ok:false,error:null};
+}
+}
+#signInNeeded(view)
+{
+const s=this.#settings;
+const text=this.#create('p',s.texts.signInNeeded);
+const parts=[text];
+if(s.loginUrl){
+const link=this.#create('a',s.texts.signIn);
+link.href=new URL(s.loginUrl,location.href).href;
+const paragraph=this.#create('p');
+paragraph.append(link);
+parts.push(paragraph);
+}
+view.notice.replaceChildren(...parts);
+for(const entry of this.#waiting()){
+this.#setState(entry,STATES.NOT_SENT);
+}
+}
+#upload(entry)
+{
+const s=this.#settings;
+return new Promise((resolve)=>
+{
+const request=new XMLHttpRequest();
+const url=new URL(s.endpoint,location.href);
+url.searchParams.set(s.nameParameter,entry.file.name);
+let result=ERRORS.NETWORK;
+request.open('POST',url.href);
+request.responseType='json';
+request.setRequestHeader('Content-Type',entry.file.type||FALLBACK_CONTENT_TYPE);
+request.setRequestHeader('Accept','application/json');
+request.upload.addEventListener('progress',(event)=>
+{
+if(event.lengthComputable&&event.total>0){
+this.#setProgress(entry,event.loaded/event.total);
+}
+});
+request.addEventListener('load',()=>
+{
+if(request.status===201){
+result=null;
+this.#setProgress(entry,1);
+this.#setState(entry,STATES.DONE);
+return;
+}
+const code=typeof request.response?.error==='string'?request.response.error:null;
+result=code&&s.texts.errors[code]?code:({413:ERRORS.TOO_LARGE,401:ERRORS.UNAUTHENTICATED,404:ERRORS.DISABLED}[request.status]??ERRORS.UNKNOWN);
+if(result===ERRORS.UNAUTHENTICATED){
+this.#setState(entry,STATES.NOT_SENT);
+}else{
+this.#setError(entry,result,request.status);
+}
+});
+request.addEventListener('error',()=>this.#setError(entry,ERRORS.NETWORK));
+request.addEventListener('abort',()=>
+{
+result=STATES.CANCELLED;
+this.#setState(entry,STATES.CANCELLED);
+});
+request.addEventListener('loadend',()=>
+{
+this.#request=null;
+resolve(result);
+});
+this.#request=request;
+this.#setState(entry,STATES.UPLOADING);
+request.send(entry.file);
+});
+}
+#cancel()
+{
+if(!this.#running){
+return;
+}
+this.#cancelled=true;
+this.#request?.abort();
+for(const entry of this.#waiting()){
+this.#setState(entry,STATES.CANCELLED);
+}
+}
+#finish(view,summary=false)
+{
+this.#running=false;
+if(this.#view!==view){
+return;
+}
+if(summary&&view.entries.some((entry)=>entry.attempted)){
+const sent=view.entries.filter((entry)=>entry.state===STATES.DONE).length;
+this.#setStatus(this.#template(this.#settings.texts.summary,{done:String(sent),total:String(view.entries.length)}));
+}
+this.#updateButtons();
+}
+#beforeUnload=(event)=>
+{
+event.preventDefault();
+event.returnValue='';
+};
+#setState(entry,state,text='')
+{
+const c=this.#settings.classes;
+entry.item.classList.remove(c.statePrefix+entry.state);
+entry.state=state;
+entry.item.classList.add(c.statePrefix+state);
+const states=this.#settings.texts.states;
+const key=state===STATES.NOT_SENT?'notSent':state;
+entry.stateElement.textContent=text||this.#template(states[key]??'',{percent:this.#formatPercent(entry.progress.value)});
+entry.progress.hidden=state!==STATES.UPLOADING&&state!==STATES.DONE;
+}
+#setError(entry,code,status=0)
+{
+const errors=this.#settings.texts.errors;
+const template=errors[code]??errors[ERRORS.UNKNOWN];
+this.#setState(entry,STATES.ERROR,this.#template(template,{size:this.#formatSize(this.#maxBytes),status:String(status)}));
+}
+#setProgress(entry,fraction)
+{
+entry.progress.value=Math.min(1,Math.max(0,fraction));
+if(entry.state===STATES.UPLOADING){
+entry.stateElement.textContent=this.#template(this.#settings.texts.states.uploading,{percent:this.#formatPercent(entry.progress.value)});
+}
+}
+#formatSize(bytes)
+{
+for(const[factor,unit]of[[1e9,'gigabyte'],[1e6,'megabyte'],[1e3,'kilobyte']]){
+if(bytes>=factor){
+return new Intl.NumberFormat(this.#language,{style:'unit',unit,unitDisplay:'short',maximumFractionDigits:1}).format(bytes/factor);
+}
+}
+return new Intl.NumberFormat(this.#language,{style:'unit',unit:'byte',unitDisplay:'short'}).format(bytes);
+}
+#formatPercent(fraction)
+{
+return new Intl.NumberFormat(this.#language,{style:'percent',maximumFractionDigits:0}).format(fraction);
+}
+#template(template,values)
+{
+return String(template).replace(/\{(\w+)\}/g,(match,name)=>values[name]??match);
+}
+#fill(element,template,values)
+{
+String(template).split(/(\{\w+\})/).forEach((part)=>
+{
+const name=part.match(/^\{(\w+)\}$/)?.[1];
+if(!name||!(name in values)){
+element.append(part);
+}else if(name==='site'||name==='name'){
+element.append(this.#create('strong',values[name]));
+}else{
+element.append(values[name]);
+}
+});
+}
+#create(name,text='')
+{
+const element=document.createElement(name);
+if(text){
+element.textContent=text;
+}
+return element;
+}
+}
+const settingsElement=document.getElementById(SETTINGS_ELEMENT_ID);
+let settings=null;
+try{
+settings=JSON.parse(settingsElement?.textContent??'null');
+}catch(error){
+console.error('Nastavení přijímání souborů nejde přečíst:',error);
+}
+if(settings){
+Promise.all(DIALOGIC_MODULES.map(importVerified))
+.then((modules)=>new FileDropUpload(settings,modules[1].Dialogic))
+.catch((error)=>console.error('Přijímání souborů přetažením nefunguje (soubor puštěný na stránku otevře prohlížeč):',error));
+}

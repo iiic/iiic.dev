@@ -10,9 +10,15 @@ RP_NAME = "iiic.dev" # název webu v dialogu přístupových klíčů (další p
 WORDPRESS_PUBLIC_KEY = "qt7z3gGfpo1aHGGJQd-4YSs5tjuhefNoT8GGZ9WIqlM" # ověření tokenů widgetu „Cloudflare“ na nástěnce WordPressu (functions/_lib/dashboard.js)
 CSP_NONCE = "enforce" # Content-Security-Policy s nonce pro stránky (functions/_lib/csp-nonce.js)
 CSP_SCRIPT_ATTRIBUTE_HASHES = "sha256-cyUO1k+hAQiQKfd/8W24XDAtnBmAP8d8Xt+dJpcnxgI= sha256-zy0L9B0j/2jI6Vna1R+2wuNg1FoaWW+mjF+zsPiG0qU=" # hashe obsahu atributů on…="…" ze stránek webu ('unsafe-hashes')
+UPLOAD_ACCESS = "anyone" # kdo smí přetažením na stránku posílat soubory do R2 (functions/_lib/upload.js)
+UPLOAD_MAX_BYTES = "100000000" # největší přijatý soubor v bajtech
 
 [[d1_databases]]
 binding = "DB"
 database_name = "ddt-auth"
 database_id = "a99c200d-7c29-4cbb-bf8e-6c3cc4ea996e"
 migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "UPLOADS"
+bucket_name = "ddt-uploads"

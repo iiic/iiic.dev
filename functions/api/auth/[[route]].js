@@ -52,9 +52,8 @@ import {
 	verifyRegistrationResponse,
 } from '../../_lib/webauthn.js';
 import { SsoKeyError, createSsoToken, importSsoPrivateKey } from '../../_lib/sso-token.js';
-
-/** @type {String} */
-const SESSION_COOKIE = '__Host-ddt-session'; // __Host-: jen Secure, Path=/, bez Domain – cookie nejde podvrhnout ze subdomény
+// [2026-12-04] cookie a dotaz na relaci ve sdíleném souboru – relaci čte i přijímání souborů (functions/_lib/upload.js)
+import { SESSION_COOKIE, getSession, readCookie } from '../../_lib/session.js';
 
 /** @type {Number} */
 const SESSION_TTL = 30 * 24 * 60 * 60; // s
@@ -242,46 +241,9 @@ const cleanDisplayName = function ( /** @type {*} */ value )
 };
 
 /** @type {Function} */
-const readCookie = function ( /** @type {Request} */ request, /** @type {String} */ name )
-{
-	for ( const part of ( request.headers.get( 'Cookie' ) ?? '' ).split( ';' ) ) {
-
-		/** @type {Number} */
-		const index = part.indexOf( '=' );
-
-		if ( index > -1 && part.slice( 0, index ).trim() === name ) {
-			return part.slice( index + 1 ).trim();
-		}
-	}
-	return null;
-};
-
-/** @type {Function} */
 const sessionCookie = function ( /** @type {String} */ token, /** @type {Number} */ maxAge = SESSION_TTL )
 {
 	return `${ SESSION_COOKIE }=${ token }; Path=/; Max-Age=${ maxAge }; HttpOnly; Secure; SameSite=Strict`;
-};
-
-/** @type {Function} */
-const getSession = async function ( /** @type {Request} */ request, /** @type {Object} */ env )
-{
-
-	/** @type {String|null} */
-	const token = readCookie( request, SESSION_COOKIE );
-
-	if ( !token || !/^[A-Za-z0-9_-]{43}$/.test( token ) ) {
-		return null;
-	}
-
-	/** @type {String} */
-	const tokenHash = toBase64Url( await sha256( token ) );
-
-	/** @type {Object|null} */
-	const row = await env.DB.prepare(
-		'SELECT s.credential_id, u.id, u.display_name, u.created_at FROM sessions AS s JOIN users AS u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?'
-	).bind( tokenHash, now() ).first();
-
-	return row ? { tokenHash, credentialId: row.credential_id, user: { id: row.id, displayName: row.display_name, createdAt: row.created_at } } : null;
 };
 
 /** @type {Function} */

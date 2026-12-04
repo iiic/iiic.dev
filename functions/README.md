@@ -29,6 +29,9 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `functions/_middleware.js`, `functions/_lib/csp-nonce.js` | [2026-12-04] Content-Security-Policy s nonce pro stránky webu (sekce „Content-Security-Policy s nonce“ níže). `_middleware.js` **vytváří export** jen se zapnutou volbou |
 | `.github/cloudflare-routes.json` | [2026-12-04] kdy se spouští Pages Functions (stránky a API, ne obrázky, styly a skripty) – **vytváří ho export** se zapnutou volbou, workflow ho při nasazení zkopíruje do kořene webu jako `_routes.json` |
 | `.site-checks/csp-nonce.test.mjs` | [2026-12-04] testy middlewaru (nonce u prvků, politika, hlavičky, mezipaměť, co projde beze změny) |
+| `functions/api/upload.js`, `functions/_lib/upload.js` | [2026-12-04] `GET` a `POST /api/upload` – soubory přetažené na stránku do bucketu R2 (sekce „Přijímání souborů do R2“ níže) |
+| `functions/_lib/session.js` | [2026-12-04] relace přihlášení (cookie a dotaz do D1) – sdílí ji API přihlašování a přijímání souborů |
+| `.site-checks/file-upload.test.mjs` | [2026-12-04] testy `/api/upload` (vypnuté přijímání, Origin, velikost, „jen přihlášení“ nad schématem z `migrations/`, uložení do R2, čištění názvu) |
 
 Složky `functions/` a `migrations/` i soubory `.gitignore` a `wrangler.toml` pochází ze šablony
 (`static-export/repository/`, `wrangler.toml` z nastavení), každý export je přepíše – měnit je ve WordPressu.
@@ -50,7 +53,8 @@ Potřeba je účet na Cloudflare (stačí bezplatný tarif) a Node.js 22+. Pří
 5. Na GitHubu v tomto repozitáři: Settings → Secrets and variables → Actions → **Secrets**:
    - `CLOUDFLARE_ACCOUNT_ID` – ID účtu (dash.cloudflare.com, pravý panel přehledu účtu, nebo `npx wrangler whoami`),
    - `CLOUDFLARE_API_TOKEN` – token z My Profile → API Tokens → Create Token → Custom token s oprávněními
-     **Account → Cloudflare Pages → Edit** a **Account → D1 → Edit**.
+     **Account → Cloudflare Pages → Edit** a **Account → D1 → Edit** ([2026-12-04] s přijímáním souborů do R2 navíc
+     **Account → Workers R2 Storage → Edit** – workflow založí bucket, sekce „Přijímání souborů do R2“).
 6. Vlastní doména: v projektu Pages → Custom domains přidat doménu webu (DNS záznam vytvoří Cloudflare, je-li doména
    u něj, jinak CNAME na `<název>.pages.dev`).
 7. Když web poběží celý na Cloudflare Pages (hosting „web i API na Cloudflare Pages“), workflow na GitHub Pages
@@ -135,6 +139,9 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `ZONE_SETTINGS_API_TOKEN` | – | [2026-11-27] **tajná** proměnná: API token Cloudflare **s právem zápisu** pro `/api/zone-settings` (sekce „Nastavení zóny z WordPressu“). Bez něj nástroj ve WordPressu nic neukáže ani nezmění |
 | `CSP_NONCE` | – | [2026-12-04] `report-only` (hlavička `Content-Security-Policy-Report-Only`) nebo `enforce` (`Content-Security-Policy`); jiná hodnota = middleware nic nedělá. **Zapisuje ho export** z volby „Content-Security-Policy s nonce“ (sekce níže) |
 | `CSP_SCRIPT_ATTRIBUTE_HASHES` | – | [2026-12-04] hashe (`sha256-…`, oddělené mezerou, nejvýš 100) obsahu atributů `on…="…"` ze stránek webu pro `'unsafe-hashes'`. **Zapisuje ho export** – spočítá je ze všech stránek |
+| `UPLOAD_ACCESS` | – | [2026-12-04] kdo smí přetažením na stránku posílat soubory do R2: `signed-in` (jen přihlášení přístupovým klíčem) nebo `anyone`; jiná hodnota = přijímání vypnuté. **Zapisuje ho export** (sekce „Přijímání souborů do R2“) |
+| `UPLOAD_MAX_BYTES` | 100000000 | [2026-12-04] největší přijatý soubor v bajtech, nejvýš 100 000 000 (limit těla požadavku Cloudflare). **Zapisuje ho export** |
+| `UPLOADS` | – | [2026-12-04] vazba na bucket R2 (`[[r2_buckets]]` ve `wrangler.toml`) pro přijaté soubory. **Zapisuje ji export** |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
 
@@ -332,6 +339,78 @@ Doporučený postup: nejdřív **Jen hlásit**, pár dní projít stránky s ote
 Lokálně: `npx wrangler@4.168.0 pages dev .` (bez `_routes.json` běží Function pro všechny požadavky, soubory projdou
 beze změny). Testy: `cd .site-checks && node --test csp-nonce.test.mjs`.
 
+## Přijímání souborů do R2 – [2026-12-04]
+
+Volba ve WordPressu: **Nastavení → Standalone template parts & options → Statický web – přijímání souborů (Cloudflare
+R2)**: **Přijímat soubory přetažením na stránku** (Vypnuto / Jen přihlášení přístupovým klíčem / Kdokoli),
+**Cloudflare R2: název bucketu** (prázdné = `ddt-uploads`) a **Největší přijímaný soubor (MB)** (1–100, výchozí 100).
+Funguje jen s hostingem „GitHub + Cloudflare, web i API na Cloudflare Pages“ – stránky a API musí být na stejné adrese
+(cookie relace, kontrola hlavičky `Origin`, žádný CORS).
+
+Návštěvník přetáhne soubory kamkoli na stránku (jinak je poslat nejde – tlačítko ani `<input type="file">` web nemá),
+v okně uvidí jejich seznam a odeslání potvrdí. Modul `js/modules/file-drop-upload.mjs` (dává ho do stránek export) se pak
+zeptá `GET /api/upload`, jestli web soubory přijme, a pošle je jeden po druhém `POST /api/upload?name=<název>` (tělo =
+soubor, průběh odesílání v okně). `functions/api/upload.js` (logika ve `functions/_lib/upload.js`) soubor proudově uloží
+do R2 – Function ho celý nenačítá do paměti.
+
+**Proč nejvýš 100 MB:** soubor jde přes Pages Function, a tělo požadavku Cloudflare na tarifech Free a Pro pustí nejvýš
+100 MB (Business 200 MB, [limity Workers](https://developers.cloudflare.com/workers/platform/limits/)). Větší soubor
+odmítne sám Cloudflare (413) dřív, než Function běží. R2 by jedním požadavkem uložilo až 5 GiB, tak velký soubor by ale
+musel jít do R2 přímo (presigned URL) – to šablona nedělá. 1 MB = 1 000 000 bajtů.
+
+Se zapnutou volbou export zapíše do `wrangler.toml`:
+
+```toml
+[vars]
+UPLOAD_ACCESS = "signed-in"      # nebo "anyone"
+UPLOAD_MAX_BYTES = "100000000"
+
+[[r2_buckets]]
+binding = "UPLOADS"
+bucket_name = "ddt-uploads"
+```
+
+Bez volby nic z toho ve `wrangler.toml` není a `/api/upload` odpoví 404 `upload-disabled`.
+
+**Jednou na Cloudflare:**
+
+1. Zapnout R2 na účtu: dashboard → **R2 Object Storage → Overview** (Cloudflare chce i pro bezplatný objem dokončit
+   objednávku R2). Bezplatně měsíčně 10 GB úložiště, 1 milion operací třídy A (každý přijatý soubor je jedna) a 10 milionů
+   třídy B ([ceník R2](https://developers.cloudflare.com/r2/pricing/)).
+2. Bucket založí workflow při nasazení (krok „Bucket R2 pro přijímané soubory“), když ještě neexistuje. API token
+   `CLOUDFLARE_API_TOKEN` k tomu potřebuje navíc oprávnění **Account → Workers R2 Storage → Edit**. Bez něj bucket
+   založte ručně: `npx wrangler@4.168.0 r2 bucket create ddt-uploads`.
+3. S volbou **Kdokoli**: pravidlo Rate limiting (Security → WAF → Rate limiting rules) pro cestu `/api/upload`, např.
+   10 požadavků za minutu z jedné IP – jinak může kdokoli zaplnit bucket. Tarif Free má jedno pravidlo Rate limiting.
+
+**Kde jsou přijaté soubory:** bucket není veřejný a žádná adresa API soubory nevydává. Najdete je v dashboardu (R2 →
+bucket → Objects), nebo `npx wrangler@4.168.0 r2 object get ddt-uploads/<klíč> --remote --file <soubor>`. Klíč objektu je
+`uploads/<RRRR-MM-DD>/<náhodné ID>/<název souboru>` (datum v UTC) – stejně pojmenované soubory se nepřepíšou. Metadata
+objektu: typ obsahu (z prohlížeče, neplatný = `application/octet-stream`), `originalName`, `uploadedAt` a u přihlášeného
+`userId` a `userName` (účet z D1). IP adresa ani nic dalšího o návštěvníkovi se neukládá. Staré soubory může mazat
+pravidlo životního cyklu bucketu (R2 → bucket → Settings → Object lifecycle rules).
+
+**Ochrana:** POST jen s hlavičkou `Origin` téhož webu, s `Content-Length` (bez ní 411) a velikostí do `UPLOAD_MAX_BYTES`
+(413). S „jen přihlášení“ platná relace (cookie `__Host-ddt-session`, `functions/_lib/session.js` – stejná jako u API
+přihlašování), jinak 401. Název souboru se vyčistí (jen poslední část cesty, bez řídicích znaků a přepínačů směru textu,
+bez teček na začátku, nejvýš 200 znaků s příponou).
+
+| Kód chyby | HTTP | Kdy |
+|---|---|---|
+| `upload-disabled` | 404 | přijímání je vypnuté (`UPLOAD_ACCESS` chybí) |
+| `method-not-allowed` | 405 | jiná metoda než GET, HEAD, POST |
+| `forbidden-origin` | 403 | POST bez `Origin` nebo z jiného webu |
+| `server-misconfigured` | 500 | chybí vazba `UPLOADS` (s „jen přihlášení“ i `DB`) |
+| `length-required` | 411 | bez `Content-Length` |
+| `empty-file` | 400 | prázdný soubor |
+| `file-too-large` | 413 | větší než `UPLOAD_MAX_BYTES` (odpověď má i `maxBytes`) |
+| `unauthenticated` | 401 | „jen přihlášení“ bez platné relace |
+| `storage-failed` | 502 | R2 soubor neuložilo |
+| `server-error` | 500 | jiná nečekaná chyba |
+
+Lokálně: `npx wrangler@4.168.0 pages dev .` (R2 je pak lokální ve složce `.wrangler/`, soubory: `npx wrangler@4.168.0 r2
+object get ddt-uploads/<klíč> --local --file <soubor>`). Testy: `cd .site-checks && node --test file-upload.test.mjs`.
+
 ## Jak to funguje
 
 - Registrace: widget pošle jméno, API vrátí výzvu a volby pro `navigator.credentials.create()` (klíč uložený
@@ -355,6 +434,6 @@ beze změny). Testy: `cd .site-checks && node --test csp-nonce.test.mjs`.
   Rate limiting (Security → WAF) pro `/api/auth/*`, např. 20 požadavků za minutu z jedné IP.
 - Bez atestace: server nezjišťuje, jaký autentizátor klíč vytvořil (pro přihlašování na webu to není potřeba).
 - Na statickém webu přihlášení nic neodemyká – widget zatím ukazuje jen profil. Další funkce pro přihlášené přidávat
-  do API (relaci zjistí `getSession()`) a do widgetu.
+  do API (relaci zjistí `getSession()` z `functions/_lib/session.js` – [2026-12-04] tak to dělá přijímání souborů do R2) a do widgetu.
 - Role a oprávnění jsou jen ve WordPressu, API o nich neví.
 - Změna schématu databáze = nový soubor `migrations/0002_….sql` ve šabloně, hotové migrace neměnit.
