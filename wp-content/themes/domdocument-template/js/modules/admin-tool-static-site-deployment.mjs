@@ -28,6 +28,7 @@ MIXED:'mixed',LEGACY:'legacy',OTHER:'other',NONE:'none',NXDOMAIN:'nxdomain',
 });
 const CLOUDFLARE_PAGES_CACHE_CONTROL=/must-revalidate/i;
 const SCRIPT_ELEMENT_PATTERN=/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+const NONCE_ATTRIBUTE_PATTERN=/\snonce=(?:"[^"]*"|'[^']*'|[^\s"'>]+)/gi;
 const CACHE_BUSTER='ddt-kontrola';
 const INDEX_FILE='index.html';
 const RUNNING_GITHUB_STATES=Object.freeze(['queued','in_progress','waiting','requested','pending']);
@@ -157,7 +158,7 @@ if(!isNormalized(relative)){
 return sha256(body);
 }
 const html=new TextDecoder('utf-8',{ignoreBOM:true}).decode(body);
-return sha256(new TextEncoder().encode(html.replace(SCRIPT_ELEMENT_PATTERN,'')));
+return sha256(new TextEncoder().encode(html.replace(SCRIPT_ELEMENT_PATTERN,'').replace(NONCE_ATTRIBUTE_PATTERN,'')));
 };
 const fileUrl=function(base,relative)
 {

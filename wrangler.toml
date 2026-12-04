@@ -8,6 +8,8 @@ compatibility_date = "2026-11-20"
 [vars]
 RP_NAME = "iiic.dev" # název webu v dialogu přístupových klíčů (další proměnné viz functions/README.md)
 WORDPRESS_PUBLIC_KEY = "qt7z3gGfpo1aHGGJQd-4YSs5tjuhefNoT8GGZ9WIqlM" # ověření tokenů widgetu „Cloudflare“ na nástěnce WordPressu (functions/_lib/dashboard.js)
+CSP_NONCE = "enforce" # Content-Security-Policy s nonce pro stránky (functions/_lib/csp-nonce.js)
+CSP_SCRIPT_ATTRIBUTE_HASHES = "sha256-cyUO1k+hAQiQKfd/8W24XDAtnBmAP8d8Xt+dJpcnxgI= sha256-zy0L9B0j/2jI6Vna1R+2wuNg1FoaWW+mjF+zsPiG0qU=" # hashe obsahu atributů on…="…" ze stránek webu ('unsafe-hashes')
 
 [[d1_databases]]
 binding = "DB"

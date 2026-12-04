@@ -1,6 +1,9 @@
 const SELECT_ID='varsMetaFromPattern';
 const EDITOR_GROUP_ATTRIBUTE='data-editor-patterns-label';
 const UNKNOWN_ATTRIBUTE='data-unknown-pattern';
+const POST_FORMAT_ATTRIBUTE='data-post-format';
+const FORMAT_FIELD='format';
+const STANDARD_FORMAT='standard';
 const BLOCK_EDITOR_STORE='core/block-editor';
 const EDITOR_STORE='core/editor';
 const USER_PATTERN_BLOCK='core/block';
@@ -25,6 +28,7 @@ let knownIds=new Set();
 let lastOrder=null;
 let lastPatterns=null;
 let detected=null;
+let formatChange=null;
 let timer=0;
 select.addEventListener('change',()=>{
 manual=true;
@@ -77,15 +81,34 @@ return;
 detected.clientIds.forEach((clientId)=>knownIds.delete(clientId));
 detected=null;
 select.value='';
+restoreFormat();
 }
 for(const run of newRuns(order)){
 detected=findPattern(run);
 if(detected){
 choose(detected.name);
+applyFormat(detected.name);
 break;
 }
 }
 remember(order);
+}
+function applyFormat(name)
+{
+const format=[...select.options].find((option)=>option.value===name)?.getAttribute(POST_FORMAT_ATTRIBUTE);
+const current=editor().getEditedPostAttribute(FORMAT_FIELD);
+if(!format||current===undefined||(current||STANDARD_FORMAT)!==STANDARD_FORMAT){
+return;
+}
+formatChange={from:current,to:format};
+data.dispatch(EDITOR_STORE).editPost({[FORMAT_FIELD]:format},{undoIgnore:true});
+}
+function restoreFormat()
+{
+if(formatChange&&editor().getEditedPostAttribute(FORMAT_FIELD)===formatChange.to){
+data.dispatch(EDITOR_STORE).editPost({[FORMAT_FIELD]:formatChange.from},{undoIgnore:true});
+}
+formatChange=null;
 }
 function remember(order)
 {

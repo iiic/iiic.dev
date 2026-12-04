@@ -26,6 +26,9 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `.site-checks/zone-settings.test.mjs` | [2026-11-27] testy `/api/zone-settings` (token, povolené volby, zóna projektu, pravidla WAF, bot management, podvržené API Cloudflare) |
 | `functions/api/users.js`, `functions/_lib/users.js` | [2026-12-02] `GET /api/users` – účty z D1 s přístupovými klíči pro stránku Uživatelé → Uživatelé z Cloudflare D1 ve WordPressu (sekce „Účty z D1 ve WordPressu“ níže) |
 | `.site-checks/users-api.test.mjs` | [2026-12-02] testy `/api/users` (token jen pro tuto trasu, CORS, chyby databáze, výpis nad skutečným schématem z `migrations/` v `node:sqlite`, žádné veřejné klíče ani otisky v odpovědi) |
+| `functions/_middleware.js`, `functions/_lib/csp-nonce.js` | [2026-12-04] Content-Security-Policy s nonce pro stránky webu (sekce „Content-Security-Policy s nonce“ níže). `_middleware.js` **vytváří export** jen se zapnutou volbou |
+| `.github/cloudflare-routes.json` | [2026-12-04] kdy se spouští Pages Functions (stránky a API, ne obrázky, styly a skripty) – **vytváří ho export** se zapnutou volbou, workflow ho při nasazení zkopíruje do kořene webu jako `_routes.json` |
+| `.site-checks/csp-nonce.test.mjs` | [2026-12-04] testy middlewaru (nonce u prvků, politika, hlavičky, mezipaměť, co projde beze změny) |
 
 Složky `functions/` a `migrations/` i soubory `.gitignore` a `wrangler.toml` pochází ze šablony
 (`static-export/repository/`, `wrangler.toml` z nastavení), každý export je přepíše – měnit je ve WordPressu.
@@ -130,6 +133,8 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `DASHBOARD_API_TOKEN` | – | [2026-11-27] **tajná** proměnná: API token Cloudflare jen pro čtení pro `/api/dashboard` a `/api/dashboard/traffic` (sekce níže). Bez něj vrací `/api/dashboard` jen nastavení a databázi, `/api/dashboard/traffic` jen chybu |
 | `WORDPRESS_PUBLIC_KEY` | – | [2026-11-27] veřejný klíč Ed25519 WordPressu (base64url), kterým `/api/dashboard` (a [2026-12-02] `/api/users`) ověřuje tokeny. **Zapisuje ho export** do `[vars]` ve `wrangler.toml` |
 | `ZONE_SETTINGS_API_TOKEN` | – | [2026-11-27] **tajná** proměnná: API token Cloudflare **s právem zápisu** pro `/api/zone-settings` (sekce „Nastavení zóny z WordPressu“). Bez něj nástroj ve WordPressu nic neukáže ani nezmění |
+| `CSP_NONCE` | – | [2026-12-04] `report-only` (hlavička `Content-Security-Policy-Report-Only`) nebo `enforce` (`Content-Security-Policy`); jiná hodnota = middleware nic nedělá. **Zapisuje ho export** z volby „Content-Security-Policy s nonce“ (sekce níže) |
+| `CSP_SCRIPT_ATTRIBUTE_HASHES` | – | [2026-12-04] hashe (`sha256-…`, oddělené mezerou, nejvýš 100) obsahu atributů `on…="…"` ze stránek webu pro `'unsafe-hashes'`. **Zapisuje ho export** – spočítá je ze všech stránek |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
 
@@ -265,6 +270,67 @@ z Cloudflare D1** ve WordPressu: seznam účtů z D1 s přístupovými klíči, 
 
 Nastavení: nic navíc – stačí export a nasazení (`WORDPRESS_PUBLIC_KEY` zapisuje export, vazbu `DB` má projekt pro
 přihlašování). Lokálně `npx wrangler@4.168.0 pages dev .` – token s `aud` = lokální adresa.
+
+## Content-Security-Policy s nonce – [2026-12-04]
+
+Volba ve WordPressu: **Nastavení → Standalone template parts & options → Statický export – hosting → „Content-Security-Policy
+s nonce“** (Vypnuto / Jen hlásit / Vynucovat). Funguje jen s hostingem „GitHub + Cloudflare, web i API na Cloudflare
+Pages“ – stránky musí posílat Cloudflare Pages, GitHub Pages hlavičky nastavit neumí.
+
+Se zapnutou volbou export vytvoří:
+
+- `functions/_middleware.js` – pro každou stránku HTML (GET a HEAD) vygeneruje nový náhodný nonce (128 bitů), přidá ho
+  atributem `nonce` ke všem `<script>` (i s `src`, import mapám a speculationrules), `<style>` a `<link>` se stylem nebo
+  přednačtením (`stylesheet`, `preload`, `modulepreload`) a pošle hlavičku s politikou. Logika je
+  ve `functions/_lib/csp-nonce.js` (HTMLRewriter Cloudflare, stránka se upravuje proudově),
+- `.github/cloudflare-routes.json` – workflow ho při nasazení zkopíruje do kořene webu jako `_routes.json`. Function pak
+  běží jen pro stránky a API: složky a soubory bez stránek (`/wp-content/*`, `/css/*`, `/js/*`, `sitemap…`, `robots.txt`…)
+  jsou vynechané, takže se nepočítají do limitu Pages Functions (na tarifu Free 100 000 požadavků denně – každé
+  zobrazení stránky je jeden). Nejvýš 100 pravidel (limit Cloudflare). V repozitáři `_routes.json` není, protože
+  `wrangler pages dev` 4.168.0 s vlastním `_routes.json` nefunguje,
+- ve `wrangler.toml` proměnné `CSP_NONCE` a `CSP_SCRIPT_ATTRIBUTE_HASHES` (tabulka výše).
+
+Bez volby (nebo s jiným hostingem) export middleware ani pravidla nevytvoří a ty z minulého exportu smaže.
+
+Politika („strict CSP“ podle [web.dev](https://web.dev/articles/strict-csp)):
+
+```
+script-src 'nonce-…' 'strict-dynamic' 'unsafe-hashes' 'sha256-…' https: 'unsafe-inline';
+style-src 'self' 'nonce-…'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'self'
+```
+
+- Skripty: jen s nonce a to, co samy načtou (`'strict-dynamic'` – moduly přes `import()`, skript komentářové služby).
+  `https:` a `'unsafe-inline'` jsou jen pro staré prohlížeče, nové je s nonce ignorují.
+- `'unsafe-hashes'` s hashi: šablona má u modulů ověřovaných přes SRI obsluhy `onload` / `onerror` v atributech, na ty
+  nonce nepůsobí. Bez hashů by se nespustily moduly, které na výsledek načtení čekají (ověřeno v Chrome: 4 porušení
+  a nefunkční dialogy).
+- Styly: z vlastního webu, cizí (Google Fonts) a bloky `<style>` jen s nonce. Atributy `style="…"` v obsahu zůstávají
+  povolené.
+- Bez pluginů (`<object>`, `<embed>`) a bez cizího `<base>`.
+
+**Mezipaměť:** u stránek Function odebere podmínky požadavku (`If-None-Match`, `If-Modified-Since`, `Range`) a z odpovědi
+`ETag` a `Last-Modified` – stránka přijde vždy celá s novým nonce (jinak by se po odpovědi 304 potkalo staré tělo
+s novou hlavičkou). Obrázky, styly a skripty se dál ověřují přes `ETag` (304).
+
+**`_headers`** (Nástroje → Cache statického webu): Function stránku nevytváří, jen upraví soubor, který vrátí `next()`.
+Lokálně (`wrangler pages dev` 4.168.0) pravidla z `_headers` u stránek platí – **na Cloudflare neověřeno**. Dokumentace
+Cloudflare říká jen, že `_headers` neplatí pro odpovědi, které Function vytvoří sama. Po prvním nasazení proto zkontrolovat
+hlavičky stránky (`curl -sI https://<doména>/`): `Cache-Control` a další hlavičky z `_headers` vedle
+`Content-Security-Policy`.
+
+**Co politika zablokuje** (s „Vynucovat“; s „Jen hlásit“ prohlížeč jen vypíše porušení do konzole):
+
+- skripty, které do stránky vkládá Cloudflare a nemají nonce: automaticky vložený beacon **Web Analytics**, **Rocket
+  Loader**, **Email Address Obfuscation**. Web Analytics s volbou „Vynucovat“ vypnout automatické vkládání nebo vložit
+  beacon do šablony ručně. Skript detekce botů (JavaScript Detections) si nonce z hlavičky přečte sám,
+- styly `<style>`, které vkládá cizí skript bez nonce (např. některé komentářové služby),
+- obsluhy událostí v atributech, které na stránky přidá JavaScript (ty export nespočítá).
+
+Doporučený postup: nejdřív **Jen hlásit**, pár dní projít stránky s otevřenou konzolí prohlížeče (hlášení
+„Content-Security-Policy-Report-Only“), potom **Vynucovat**.
+
+Lokálně: `npx wrangler@4.168.0 pages dev .` (bez `_routes.json` běží Function pro všechny požadavky, soubory projdou
+beze změny). Testy: `cd .site-checks && node --test csp-nonce.test.mjs`.
 
 ## Jak to funguje
 

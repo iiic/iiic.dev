@@ -172,10 +172,19 @@ jobs:
         run: npx --yes "$WRANGLER" d1 migrations apply DB --remote
 
       - name: Příprava webu ke zveřejnění
+        # [2026-12-04] Content-Security-Policy s nonce (volba ve WordPressu, functions/README.md): export pak vytvoří
+        # functions/_middleware.js a pravidla .github/cloudflare-routes.json, kdy se Pages Functions spouští (stránky a API,
+        # ne obrázky, styly a skripty). Sem se zkopírují do kořene webu jako _routes.json – v repozitáři ho export nemá,
+        # protože vlastní _routes.json rozbije `wrangler pages dev` 4.168.0 (lokální vývoj).
         run: |
           mkdir "$RUNNER_TEMP/site"
           git archive --format=tar HEAD | tar -x -C "$RUNNER_TEMP/site"
-          cd "$RUNNER_TEMP/site" && rm -rf $NASTROJE
+          cd "$RUNNER_TEMP/site"
+          if [ -f .github/cloudflare-routes.json ]; then
+            cp .github/cloudflare-routes.json _routes.json
+            echo "Content-Security-Policy s nonce: _routes.json z .github/cloudflare-routes.json"
+          fi
+          rm -rf $NASTROJE
 
       - name: Nasazení (soubory webu + functions/ z kořene repozitáře)
         # Složka webu v příkazu má přednost před pages_build_output_dir z wrangler.toml; functions/ bere wrangler ze složky,

@@ -1,0 +1,31 @@
+{
+    "version": 1,
+    "description": "Content-Security-Policy s nonce (šablona domdocument-template): Pages Functions jen pro stránky a API. Soubor vytváří export, workflow ho při nasazení zkopíruje do kořene webu jako _routes.json.",
+    "include": [
+        "/*"
+    ],
+    "exclude": [
+        "/.nojekyll",
+        "/.well-known/*",
+        "/7d491dbb72c966e0fb0a5f7550acf34ac44b0458c9878e21eb6fcff76c503dfe.txt",
+        "/comments/*",
+        "/css/*",
+        "/favicon.ico",
+        "/feed/*",
+        "/js/*",
+        "/manifest.webmanifest",
+        "/robots.txt",
+        "/wp-content/*",
+        "/wp-includes/*",
+        "/wp-sitemap-index.xsl",
+        "/wp-sitemap-posts-organization-1.xml",
+        "/wp-sitemap-posts-page-1.xml",
+        "/wp-sitemap-posts-post-1.xml",
+        "/wp-sitemap-taxonomies-category-1.xml",
+        "/wp-sitemap-taxonomies-link_category-1.xml",
+        "/wp-sitemap-taxonomies-post_tag-1.xml",
+        "/wp-sitemap-users-1.xml",
+        "/wp-sitemap.xml",
+        "/wp-sitemap.xsl"
+    ]
+}

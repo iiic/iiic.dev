@@ -168,6 +168,7 @@ export const VARIABLE_USES = Object.freeze( {
 	ZONE: 'zone', // nástroj Nastavení Cloudflare ve WordPressu (functions/_lib/zone-settings.js)
 	LOGIN: 'login', // přihlášení do WordPressu přístupovým klíčem (SSO)
 	PASSKEYS: 'passkeys', // přístupové klíče (WebAuthn)
+	SECURITY: 'security', // [2026-12-04] Content-Security-Policy s nonce pro stránky webu (functions/_lib/csp-nonce.js)
 	OTHER: 'other', // proměnná, kterou šablona nezná
 } );
 
@@ -186,6 +187,10 @@ export const VARIABLES = Object.freeze( [
 	{ name: 'ALLOWED_ORIGINS', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.LOGIN, toml: false },
 	{ name: 'RP_ID', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.PASSKEYS, toml: false },
 	{ name: 'RP_NAME', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.PASSKEYS, toml: true },
+	// [2026-12-04] zapisuje export jen se zapnutou volbou „Content-Security-Policy s nonce“ (MODE_VARIABLE a HASHES_VARIABLE
+	// ve functions/_lib/csp-nonce.js – import by do API nástěnky zbytečně tahal middleware)
+	{ name: 'CSP_NONCE', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.SECURITY, toml: true },
+	{ name: 'CSP_SCRIPT_ATTRIBUTE_HASHES', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.SECURITY, toml: true },
 ] );
 
 /** @type {RegExp} [2026-12-02] vazby a proměnné, které přidává Cloudflare samo (ASSETS = statické soubory webu) – v přehledu nejsou */
