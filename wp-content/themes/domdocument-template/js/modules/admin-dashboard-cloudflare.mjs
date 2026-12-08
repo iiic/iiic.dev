@@ -461,6 +461,24 @@ return parts;
 content.push(note(text('caughtNote')));
 content.push(subheading(text('d1Errors')));
 content.push(stateList(occurrenceItems(errors.d1,(item)=>[code(item.error)],()=>STATES.ERROR)));
+const r2Errors=cloudflare.r2?.errors;
+if(r2Errors&&(settings.r2?.active||r2Errors.items?.length)){
+const buckets=new Set((r2Errors.items??[]).map((item)=>item.bucketName));
+content.push(subheading(text('r2Errors')));
+content.push(stateList(occurrenceItems(r2Errors,
+(item)=>{
+const parts=[code(item.actionType||text('unknown')),' – ',settings.texts.r2Statuses?.[item.actionStatus]??item.actionStatus];
+if(item.bucketName&&(buckets.size>1||item.bucketName!==settings.r2?.bucket)){
+parts.push(', ',...compose('r2BucketName',code(item.bucketName)));
+}
+return parts;
+},
+(item)=>item.actionStatus==='userError'?STATES.WARNING:STATES.ERROR,
+)));
+if(r2Errors.items?.length){
+content.push(note(text('r2ErrorsNote')));
+}
+}
 const deployments=cloudflare.deployments?.items;
 if(Array.isArray(deployments)&&deployments.length){
 const failed=deployments.filter((deployment)=>deployment.status==='failure');
@@ -471,6 +489,97 @@ content.push(stateList([[STATES.ERROR,compose('failedDeployments',formatNumber(f
 content.push(stateList([[STATES.OK,text('noFailedDeployments',formatNumber(deployments.length))]]));
 }
 }
+return content;
+};
+const filesText=function(count,complete=true)
+{
+return complete?plural('r2Files',count):text('r2AtLeast',plural('r2Files',count));
+};
+const bucketItems=function(bucket)
+{
+const r2=settings.r2??{};
+const items=[];
+if(bucket===undefined){
+items.push([STATES.INFO,[text('r2OldApi'),...actionsLink()]]);
+return items;
+}
+if(bucket.error?.code==='not-configured'){
+items.push(r2.active?[STATES.WARNING,[text('r2NoBinding',r2.binding??''),...actionsLink()]]:[STATES.INFO,text('r2Inactive')]);
+return items;
+}
+if(bucket.error){
+items.push([STATES.ERROR,codeText(bucket.error)]);
+return items;
+}
+const name=code(r2.bucket||text('unknown'));
+items.push([STATES.OK,compose('r2Bucket',name,r2.binding??'',filesText(bucket.objects,bucket.complete),formatBytes(bucket.bytes))]);
+if(!bucket.complete){
+items.push([STATES.INFO,text('r2ListPartial')]);
+}else if(bucket.objects===0){
+items.push([STATES.INFO,text('r2Empty')]);
+}else if(bucket.newest){
+items.push([STATES.INFO,[...compose('r2Newest',timeElement(bucket.newest)),' ',text('r2Recent',String(bucket.recentDays??''),filesText(bucket.recent??0))]]);
+}
+if(!r2.active){
+items.push([STATES.INFO,text('r2StillDeployed')]);
+}
+return items;
+};
+const r2Content=function(report)
+{
+const r2=settings.r2??{};
+const limits=settings.limits??{};
+const bucket=report.r2;
+const cloudflare=report.cloudflare??{};
+const account=cloudflare.error?null:cloudflare.r2??null;
+const storage=account?.storage;
+const operations=account?.operations;
+const buckets=Array.isArray(storage?.buckets)?storage.buckets:[];
+if(!r2.active&&(!bucket||bucket.error?.code==='not-configured')&&!buckets.length){
+return null;
+}
+const content=[];
+const items=bucketItems(bucket);
+if(cloudflare.error){
+items.push([STATES.INFO,text('r2AccountNeedsToken')]);
+}else if(account?.error){
+items.push([STATES.WARNING,codeText(account.error)]);
+}else if(operations&&!operations.error&&operations.complete===false){
+items.push([STATES.INFO,text('r2Partial',formatDateTime(operations.since))]);
+}
+if(operations?.otherTypes?.length){
+items.push([STATES.INFO,text('r2OtherTypes',operations.otherTypes.join(', '),plural('times',operations.other??0))]);
+}
+content.push(stateList(items));
+if(account&&!account.error){
+const number=(value)=>formatNumber(value);
+const own=buckets.find((item)=>item.name===r2.bucket);
+const ownOperations=(operations?.buckets??[]).find((item)=>item.name===r2.bucket);
+const others=buckets.filter((item)=>item.name!==r2.bucket).length;
+const storageDetail=[];
+if(own){
+storageDetail.push(text('r2StorageOwn',r2.bucket,formatBytes(own.bytes),filesText(own.objects)));
+}
+if(others){
+storageDetail.push(plural('r2OtherBuckets',others));
+}
+const operationDetail=(key)=>ownOperations?text('r2OperationsOwn',r2.bucket,number(ownOperations[key]??0)):'';
+const monthStart=timeOf(account.monthStart);
+content.push(note(text('r2UsageNote',monthStart?new Intl.DateTimeFormat(settings.locale,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(monthStart)):text('unknown'))));
+content.push(element('ul',[settings.classes.meters],[
+meterRow(text('r2Storage'),storage?.error?null:storage?.bytes??null,limits.r2Storage,formatBytes,storageDetail.join('; '),storage?.error??null),
+meterRow(text('r2ClassA'),operations?.error?null:operations?.classA??null,limits.r2ClassA,number,operationDetail('classA'),operations?.error??null),
+meterRow(text('r2ClassB'),operations?.error?null:operations?.classB??null,limits.r2ClassB,number,operationDetail('classB'),operations?.error??null),
+]));
+}
+const links=[];
+if(settings.links?.r2){
+links.push(' ',externalLink(settings.links.r2,text('r2Dashboard')));
+}
+if(settings.links?.limitsR2){
+links.push(' ',externalLink(settings.links.limitsR2,text('r2Pricing')));
+}
+content.push(note(text('r2Note'),...links));
 return content;
 };
 const SEVERITY=Object.freeze({[STATES.OK]:0,[STATES.INFO]:1,[STATES.WARNING]:2,[STATES.ERROR]:3});
@@ -654,6 +763,25 @@ break;
 case'DASHBOARD_GITHUB_TOKEN':
 githubTokenFindings(check,add);
 break;
+case'UPLOADS':{
+const wanted=settings.r2?.bucket??'';
+if(check?.works){
+add(STATES.OK,text('uploadsWorks'));
+}else if(present&&check?.error){
+add(STATES.ERROR,codeText(check.error));
+}
+if(check?.configuredBucket&&wanted&&check.configuredBucket!==wanted){
+add(STATES.WARNING,[text('uploadsBucketMismatch',check.configuredBucket,wanted),...actionsLink()]);
+}else if(check?.configuredBucket){
+add(wanted?STATES.OK:STATES.INFO,text(wanted?'uploadsBucketMatches':'uploadsBucket',check.configuredBucket));
+}
+if(!present&&settings.r2?.active){
+add(STATES.WARNING,[text('uploadsMissingActive'),...actionsLink()]);
+}else if(present&&settings.r2&&!settings.r2.active){
+add(STATES.INFO,text('uploadsInactive'));
+}
+break;
+}
 case'SSO_PRIVATE_KEY':
 if(check?.state==='invalid'){
 add(loginState(STATES.ERROR),text('ssoInvalid',check.message??''));
@@ -1034,6 +1162,7 @@ variables:variablesContent,
 settings:(report)=>[stateList(settingsItems(report))],
 deployments:deploymentsContent,
 usage:usageContent,
+r2:r2Content,
 errors:errorsContent,
 },
 },

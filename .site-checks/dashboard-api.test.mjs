@@ -16,6 +16,9 @@ import {
 	ERRORS,
 	HttpError,
 	KEY_STATES,
+	R2_CLASSES,
+	R2_DATASETS,
+	RECENT_DAYS,
 	TOKEN_SCOPE,
 	VARIABLES,
 	VARIABLE_KINDS,
@@ -27,9 +30,13 @@ import {
 	githubExpiration,
 	handleDashboardRequest,
 	isoTime,
+	r2ClassOf,
+	readBucket,
 	secretFacts,
 	shapeAnalytics,
+	shapeR2,
 	utcDayStart,
+	utcMonthStart,
 	verifyCloudflareToken,
 	verifyWordpressToken,
 } from '../functions/_lib/dashboard.js';
@@ -81,6 +88,29 @@ const fakeDatabase = ( { failing = false } = {} ) => {
 			}
 			return statements.map( ( item, index ) => ( { results: [ { count: [ 3, 5, 2 ][ index ] } ], meta: { size_after: 61440 } } ) );
 		},
+	};
+};
+
+// [2026-12-08] vazba UPLOADS na bucket R2: list() po stránkách (cursor = index dalšího objektu), pageSize = menší stránky pro test „nejméně“
+const fakeBucket = ( objects, { failing = false, pageSize = 1000 } = {} ) => {
+	const calls = [];
+	return {
+		calls,
+		async list ( options = {} ) {
+			calls.push( options );
+			if ( failing ) {
+				throw new Error( 'list: We encountered an internal error. Please try again.' );
+			}
+			const start = options.cursor ? Number( options.cursor ) : 0;
+			const page = objects.slice( start, start + Math.min( options.limit ?? 1000, pageSize ) );
+			const next = start + page.length;
+			return next < objects.length ? { objects: page, truncated: true, cursor: String( next ), delimitedPrefixes: [] } : { objects: page, truncated: false, delimitedPrefixes: [] };
+		},
+		async head () {},
+		async get () {},
+		async put () {},
+		async delete () {},
+		createMultipartUpload () {},
 	};
 };
 
@@ -199,6 +229,41 @@ const graphqlData = {
 	d1ErrorLast: [ { count: 1, dimensions: { error: 'D1_ERROR: no such table: foo', datetimeMinute: '2026-11-25T12:00:00Z' } } ],
 };
 
+// [2026-12-08] odpověď vlastního dotazu GraphQL pro R2 (readR2Analytics())
+const R2_SETTINGS = Object.fromEntries( Object.values( R2_DATASETS ).map( ( name ) => [ name, { enabled: true, maxDuration: 2_678_400, notOlderThan: 2_678_400 } ] ) );
+const r2GraphqlData = {
+	r2Storage: [
+		{ max: { objectCount: 1, payloadSize: 100, metadataSize: 0 }, dimensions: { bucketName: 'jiny' } },
+		{ max: { objectCount: 12, payloadSize: 3_400_000, metadataSize: 2_000 }, dimensions: { bucketName: 'ddt-uploads' } },
+	],
+	r2Operations: [
+		{ sum: { requests: 40 }, dimensions: { actionType: 'PutObject', bucketName: 'ddt-uploads' } },
+		{ sum: { requests: 9 }, dimensions: { actionType: 'ListObjects', bucketName: 'ddt-uploads' } },
+		{ sum: { requests: 5 }, dimensions: { actionType: 'GetObject', bucketName: 'jiny' } },
+		{ sum: { requests: 2 }, dimensions: { actionType: 'DeleteObject', bucketName: 'ddt-uploads' } },
+		{ sum: { requests: 1 }, dimensions: { actionType: 'NovaOperace', bucketName: 'ddt-uploads' } },
+	],
+	r2ErrorCounts: [
+		{ sum: { requests: 3 }, dimensions: { actionType: 'PutObject', actionStatus: 'userError', bucketName: 'ddt-uploads' } },
+		{ sum: { requests: 1 }, dimensions: { actionType: 'GetObject', actionStatus: 'internalError', bucketName: 'jiny' } },
+	],
+	r2ErrorLast: [
+		{ sum: { requests: 1 }, dimensions: { actionType: 'PutObject', actionStatus: 'userError', bucketName: 'ddt-uploads', datetime: '2026-11-27T09:31:12Z' } },
+		{ sum: { requests: 1 }, dimensions: { actionType: 'PutObject', actionStatus: 'userError', bucketName: 'ddt-uploads', datetime: '2026-11-26T09:31:12Z' } },
+	],
+};
+
+/** @returns {Response|null} odpověď na dotazy GraphQL pro R2 (nastavení tarifu a data), jiný dotaz = null */
+const r2Graphql = ( query, data = r2GraphqlData ) => {
+	if ( query.includes( 'DdtDashboardR2Settings' ) ) {
+		return new Response( JSON.stringify( { data: { viewer: { accounts: [ { settings: R2_SETTINGS } ] } }, errors: null } ) );
+	}
+	if ( query.includes( 'DdtDashboardR2' ) ) {
+		return new Response( JSON.stringify( { data: { viewer: { accounts: [ data ] } }, errors: null } ) );
+	}
+	return null;
+};
+
 test( 's API tokenem: projekt, domény, nasazení, čerpání a chyby; paměť instance', async () => {
 	const { privateKey, publicKey } = await keyPair();
 	const requests = [];
@@ -221,6 +286,12 @@ test( 's API tokenem: projekt, domény, nasazení, čerpání a chyby; paměť i
 			if ( query.includes( 'DdtDashboardSettings' ) ) {
 				return new Response( JSON.stringify( { data: { viewer: { accounts: [ { settings: SETTINGS } ] } }, errors: null } ) );
 			}
+			if ( query.includes( 'DdtDashboardR2' ) ) { // [2026-12-08] R2 má vlastní dotaz – čerpání Pages a D1 ho neobsahuje
+				assert.match( query, new RegExp( `accountTag: "${ ACCOUNT }"` ) );
+				assert.equal( query.includes( DATASETS.D1 ), false );
+				return r2Graphql( query );
+			}
+			assert.equal( query.includes( R2_DATASETS.OPERATIONS ), false );
 			assert.match( query, new RegExp( `accountTag: "${ ACCOUNT }"` ) );
 			assert.match( query, /status_neq: "success"/ );
 			assert.match( query, new RegExp( `databaseId: "${ DATABASE }"` ) );
@@ -250,6 +321,20 @@ test( 's API tokenem: projekt, domény, nasazení, čerpání a chyby; paměť i
 	assert.equal( errors.pagesFunctions.total, 3 );
 	assert.deepEqual( errors.pagesFunctions.items.map( ( item ) => [ item.status, item.count, item.last ] ), [ [ 'exceededResources', 1, '2026-11-27T09:30:00Z' ], [ 'scriptThrewException', 2, '2026-11-27T08:15:00Z' ] ] );
 	assert.deepEqual( errors.d1.items, [ { error: 'D1_ERROR: no such table: foo', count: 4, last: '2026-11-25T12:00:00Z' } ] );
+	// [2026-12-08] R2 celého účtu
+	const r2 = report.cloudflare.r2;
+	assert.equal( r2.monthStart, isoTime( utcMonthStart( Math.floor( Date.now() / 1000 ) ) ) );
+	assert.deepEqual( r2.storage.buckets, [ { name: 'ddt-uploads', objects: 12, bytes: 3_402_000 }, { name: 'jiny', objects: 1, bytes: 100 } ] );
+	assert.deepEqual( [ r2.storage.objects, r2.storage.bytes ], [ 13, 3_402_100 ] );
+	assert.deepEqual( [ r2.operations.classA, r2.operations.classB, r2.operations.free, r2.operations.other, r2.operations.complete ], [ 49, 5, 2, 1, true ] );
+	assert.deepEqual( r2.operations.otherTypes, [ 'NovaOperace' ] );
+	assert.deepEqual( r2.operations.buckets.map( ( bucket ) => [ bucket.name, bucket.classA, bucket.classB ] ), [ [ 'ddt-uploads', 49, 0 ], [ 'jiny', 0, 5 ] ] );
+	assert.equal( r2.errors.total, 4 );
+	assert.deepEqual( r2.errors.items, [
+		{ actionType: 'PutObject', actionStatus: 'userError', bucketName: 'ddt-uploads', count: 3, last: '2026-11-27T09:31:12Z' },
+		{ actionType: 'GetObject', actionStatus: 'internalError', bucketName: 'jiny', count: 1, last: null },
+	] );
+	assert.equal( report.r2.error.code, ERRORS.NOT_CONFIGURED ); // bez vazby UPLOADS (přijímání souborů vypnuté)
 
 	const count = requests.length;
 	const again = await ( await call() ).json();
@@ -265,6 +350,9 @@ test( 's API tokenem: chybějící oprávnění a nedostupná datová sada nezas
 			if ( query.includes( 'DdtDashboardSettings' ) ) {
 				return new Response( JSON.stringify( { data: { viewer: { accounts: [ { settings: { ...SETTINGS, [ DATASETS.WORKERS ]: { enabled: false, maxDuration: 0, notOlderThan: 0 } } } ] } } } ) );
 			}
+			if ( query.includes( 'DdtDashboardR2' ) ) { // [2026-12-08] neznámé pole v dotazu R2 zahodí jen R2, ne čerpání Pages a D1
+				return new Response( JSON.stringify( { data: null, errors: [ { message: 'unknown field "r2Storage"' } ] } ) );
+			}
 			assert.equal( query.includes( DATASETS.WORKERS ), false ); // nedostupná sada se do dotazu nedává
 			return new Response( JSON.stringify( { data: { viewer: { accounts: [ { ...graphqlData, d1Today: null } ] } }, errors: [ { message: 'not authorized for that account', path: [ 'viewer', 'accounts', 0, 'd1Today' ] } ] } ) );
 		}
@@ -278,6 +366,8 @@ test( 's API tokenem: chybějící oprávnění a nedostupná datová sada nezas
 	assert.match( report.cloudflare.usage.d1.error.message, /not authorized/ );
 	assert.equal( report.cloudflare.usage.pagesFunctions.requests, 1200 );
 	assert.equal( report.database.users, 3 );
+	assert.equal( report.cloudflare.r2.error.code, ERRORS.GRAPHQL ); // [2026-12-08]
+	assert.match( report.cloudflare.r2.error.message, /unknown field/ );
 } );
 
 test( 'čerpání: bez chyb, bez databáze a omezený rozsah tarifu', () => {
@@ -380,6 +470,7 @@ test( 'proměnné: nasazené, čekající na nasazení, změněné, odebrané, t
 		RP_ID: 'example.cz',
 		RP_NAME: 'Web',
 		STARA_PROMENNA: 'kratka',
+		UPLOADS: fakeBucket( [ { key: 'uploads/2026-12-08/a-soubor.pdf', size: 10, uploaded: new Date() } ] ), // [2026-12-08]
 	};
 	globalThis.fetch = async ( url, options = {} ) => {
 		const address = String( url );
@@ -413,6 +504,7 @@ test( 'proměnné: nasazené, čekající na nasazení, změněné, odebrané, t
 							NOVA_PROMENNA: { type: 'secret_text', value: '' }, // přidaná po nasazení
 						},
 						d1_databases: { DB: { id: DATABASE } },
+						r2_buckets: { UPLOADS: { name: 'ddt-uploads' } }, // [2026-12-08] vazba R2 má název bucketu, ne ID
 						wrangler_config_hash: 'abc123',
 					},
 					preview: { env_vars: { RP_ID: { type: 'plain_text', value: 'example.cz' } } },
@@ -424,7 +516,7 @@ test( 'proměnné: nasazené, čekající na nasazení, změněné, odebrané, t
 		}
 		if ( path === '/graphql' ) {
 			const query = JSON.parse( options.body ).query;
-			return new Response( JSON.stringify( { data: { viewer: { accounts: [ query.includes( 'DdtDashboardSettings' ) ? { settings: SETTINGS } : graphqlData ] } } } ) );
+			return r2Graphql( query ) ?? new Response( JSON.stringify( { data: { viewer: { accounts: [ query.includes( 'DdtDashboardSettings' ) ? { settings: SETTINGS } : graphqlData ] } } } ) );
 		}
 		return assert.fail( 'nečekaný dotaz ' + address );
 	};
@@ -470,6 +562,12 @@ test( 'proměnné: nasazené, čekající na nasazení, změněné, odebrané, t
 	assert.equal( byName.RP_ID.configured.preview, VARIABLE_KINDS.PLAIN );
 	assert.equal( byName.RP_NAME.sync, VARIABLE_SYNC.DEPLOYED );
 	assert.equal( byName.RP_NAME.runtime.value, 'Web' );
+	// [2026-12-08] vazba UPLOADS: výpis bucketu funguje, název bucketu z nastavení projektu
+	assert.deepEqual( byName.UPLOADS.runtime, { present: true, binding: 'r2' } );
+	assert.deepEqual( byName.UPLOADS.configured, { production: VARIABLE_KINDS.BINDING, preview: null, binding: 'r2' } );
+	assert.deepEqual( byName.UPLOADS.check, { works: true, error: null, configuredBucket: 'ddt-uploads' } );
+	assert.equal( report.r2.objects, 1 );
+	assert.equal( json.includes( 'soubor.pdf' ), false ); // názvy souborů odpověď neobsahuje (WordPress ji ukládá do databáze)
 
 	assert.deepEqual( byName.NOVA_PROMENNA, { name: 'NOVA_PROMENNA', known: false, kind: VARIABLE_KINDS.SECRET, use: 'other', toml: false, runtime: { present: false }, configured: { production: VARIABLE_KINDS.SECRET, preview: null, binding: null }, sync: VARIABLE_SYNC.PENDING, check: null } );
 	assert.deepEqual( byName.STARA_PROMENNA.runtime, { present: true, length: 6, preview: null, fingerprint: null } );
@@ -495,4 +593,91 @@ test( 'proměnné: token bez oprávnění k projektu – přehled jen z běžíc
 	assert.equal( dashboard.configured, null );
 	assert.deepEqual( dashboard.check.permissions, { pagesRead: false, accountAnalyticsRead: false } );
 	assert.equal( report.variables.items.find( ( item ) => item.name === 'DB' ).check.configuredId, null );
+} );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-08] Úložiště R2 (report.r2 přes vazbu UPLOADS, report.cloudflare.r2 z GraphQL)
+
+test( 'R2: třídy operací podle ceníku a začátek měsíce v UTC', () => {
+	assert.equal( r2ClassOf( 'PutObject' ), R2_CLASSES.A );
+	assert.equal( r2ClassOf( 'ListObjects' ), R2_CLASSES.A );
+	assert.equal( r2ClassOf( 'GetObject' ), R2_CLASSES.B );
+	assert.equal( r2ClassOf( 'HeadObject' ), R2_CLASSES.B );
+	assert.equal( r2ClassOf( 'DeleteObject' ), R2_CLASSES.FREE );
+	assert.equal( r2ClassOf( 'NovaOperace' ), R2_CLASSES.OTHER );
+	assert.equal( r2ClassOf( undefined ), R2_CLASSES.OTHER );
+	assert.equal( isoTime( utcMonthStart( Date.UTC( 2026, 11, 8, 13, 5 ) / 1000 ) ), '2026-12-01T00:00:00Z' );
+	assert.equal( isoTime( utcMonthStart( Date.UTC( 2026, 11, 1, 0, 0 ) / 1000 ) ), '2026-12-01T00:00:00Z' );
+	assert.equal( isoTime( utcMonthStart( Date.UTC( 2026, 11, 31, 23, 59, 59 ) / 1000 ) ), '2026-12-01T00:00:00Z' );
+} );
+
+test( 'R2: bucket přes vazbu – počty, velikost, poslední nahrání, paměť instance, chyby a velký bucket', async () => {
+	const time = Date.UTC( 2026, 11, 8, 12 ) / 1000;
+	const day = 86400 * 1000;
+	const bucket = fakeBucket( [
+		{ key: 'uploads/2026-11-01/a-stary.pdf', size: 1000, uploaded: new Date( time * 1000 - 37 * day ) },
+		{ key: 'uploads/2026-12-07/b-novy.png', size: 2500, uploaded: new Date( time * 1000 - day ) },
+		{ key: 'uploads/2026-12-08/c-nejnovejsi.txt', size: 3, uploaded: new Date( time * 1000 - 3600 * 1000 ) },
+	] );
+	const facts = await readBucket( { UPLOADS: bucket }, time );
+	assert.deepEqual( facts, { objects: 3, bytes: 3503, newest: isoTime( time - 3600 ), recent: 2, recentDays: RECENT_DAYS, complete: true, listedAt: isoTime( time ) } );
+	assert.deepEqual( bucket.calls, [ { limit: 1000 } ] );
+	await readBucket( { UPLOADS: bucket }, time + 30 );
+	assert.equal( bucket.calls.length, 1 ); // do minuty z paměti instance (výpis je operace třídy A)
+
+	clearCaches();
+	assert.deepEqual( await readBucket( { UPLOADS: fakeBucket( [] ) }, time ), { objects: 0, bytes: 0, newest: null, recent: 0, recentDays: RECENT_DAYS, complete: true, listedAt: isoTime( time ) } );
+	assert.equal( ( await readBucket( {}, time ) ).error.code, ERRORS.NOT_CONFIGURED );
+	assert.equal( ( await readBucket( { UPLOADS: 'text' }, time ) ).error.code, ERRORS.NOT_CONFIGURED );
+	clearCaches();
+	const failing = await readBucket( { UPLOADS: fakeBucket( [], { failing: true } ) }, time );
+	assert.equal( failing.error.code, ERRORS.BUCKET );
+	assert.match( failing.error.message, /internal error/ );
+
+	clearCaches();
+	const many = Array.from( { length: 11 }, ( item, index ) => ( { key: 'uploads/' + index, size: 1, uploaded: new Date( time * 1000 ) } ) );
+	const large = fakeBucket( many, { pageSize: 2 } );
+	const partial = await readBucket( { UPLOADS: large }, time );
+	assert.deepEqual( [ partial.objects, partial.bytes, partial.complete, partial.newest, partial.recent ], [ 10, 10, false, null, null ] ); // „nejméně“ – nejnovější soubor může být za výpisem
+	assert.deepEqual( large.calls.map( ( call ) => call.cursor ?? null ), [ null, '2', '4', '6', '8' ] );
+} );
+
+test( 'R2: čerpání z GraphQL – omezený rozsah tarifu, nedostupná datová sada, chyba části', () => {
+	const time = Date.UTC( 2026, 11, 20, 12 ) / 1000;
+	const monthStart = utcMonthStart( time );
+	const limited = shapeR2( { data: { viewer: { accounts: [ { ...r2GraphqlData, r2ErrorCounts: [], r2ErrorLast: [] } ] } }, errors: [] }, {
+		settings: {}, time, monthStart, since: { operations: time - 8 * 86400, errors: time - 7 * 86400, storage: time - 86400 },
+	} );
+	assert.deepEqual( [ limited.operations.since, limited.operations.complete ], [ isoTime( time - 8 * 86400 ), false ] ); // tarif nedovolí celý měsíc
+	assert.deepEqual( limited.errors, { days: 7, since: isoTime( time - 7 * 86400 ), total: 0, items: [] } );
+
+	const disabled = shapeR2( { data: { viewer: { accounts: [ { r2Storage: r2GraphqlData.r2Storage } ] } }, errors: [] }, {
+		settings: { [ R2_DATASETS.OPERATIONS ]: { enabled: false } }, time, monthStart, since: { storage: time - 86400 },
+	} );
+	assert.equal( disabled.operations.error.code, ERRORS.DISABLED );
+	assert.equal( disabled.errors.error.code, ERRORS.DISABLED );
+	assert.equal( disabled.storage.bytes, 3_402_100 );
+
+	const failed = shapeR2( { data: { viewer: { accounts: [ { ...r2GraphqlData, r2Storage: null } ] } }, errors: [ { message: 'not authorized', path: [ 'viewer', 'accounts', 0, 'r2Storage' ] } ] }, {
+		settings: R2_SETTINGS, time, monthStart, since: { operations: monthStart, errors: time - 7 * 86400, storage: time - 86400 },
+	} );
+	assert.deepEqual( failed.storage.error, { code: ERRORS.GRAPHQL, message: 'not authorized' } );
+	assert.equal( failed.operations.classA, 49 );
+} );
+
+test( 'R2: celá odpověď s vazbou UPLOADS bez API tokenu a s chybou výpisu', async () => {
+	globalThis.fetch = async () => assert.fail( 'bez DASHBOARD_API_TOKEN se API Cloudflare nevolá' );
+	const report = await buildReport( { DB: fakeDatabase(), UPLOADS: fakeBucket( [ { key: 'uploads/x', size: 42, uploaded: new Date() } ] ) }, { account: ACCOUNT, project: PROJECT, database: DATABASE } );
+	assert.equal( report.r2.objects, 1 );
+	assert.equal( report.r2.bytes, 42 );
+	assert.equal( report.cloudflare.error.code, ERRORS.TOKEN_MISSING ); // R2 celého účtu z GraphQL jen s API tokenem
+	const uploads = report.variables.items.find( ( item ) => item.name === 'UPLOADS' );
+	assert.deepEqual( uploads.check, { works: true, error: null, configuredBucket: null } );
+	assert.equal( uploads.sync, VARIABLE_SYNC.DEPLOYED );
+
+	clearCaches();
+	const failing = await buildReport( { DB: fakeDatabase(), UPLOADS: fakeBucket( [], { failing: true } ) }, { account: '', project: '', database: '' } );
+	const failingUploads = failing.variables.items.find( ( item ) => item.name === 'UPLOADS' );
+	assert.equal( failingUploads.check.works, false );
+	assert.equal( failingUploads.check.error.code, ERRORS.BUCKET );
 } );

@@ -182,6 +182,24 @@ bezplatného tarifu od půlnoci UTC (požadavky Pages Functions a Workers, řád
   (`new URL().origin`), `RP_ID` jestli je doména. Výsledky kontrol tokenů si instance pamatuje 1 minutu. Do `settings`
   přibyl `ssoPublicKey` (veřejná část `SSO_PRIVATE_KEY`, nebo `null`) – WordPress ho porovná s klíčem v nastavení
   přihlášení.
+- [2026-12-08] **Úložiště R2** (přijímání souborů, sekce „Přijímání souborů do R2“ níže) ve dvou částech:
+  - `r2` – bucket přes vazbu `UPLOADS` bez API tokenu (`readBucket()`): počet souborů, velikost, čas posledního
+    nahrání a kolik souborů přibylo za 7 dní. Výpis jde po 1 000 objektech, nejvýš 5 stránek (každá je operace
+    třídy A); u většího bucketu `complete: false` – počty jsou „nejméně“ a poslední nahrání `null` (výpis jde podle
+    klíče, ne podle času). Bez vazby (přijímání vypnuté) `{ error: { code: 'not-configured' } }`, selhaný výpis
+    `bucket`. **Názvy souborů v odpovědi nejsou** – odpověď ukládá WordPress do databáze (a ta jde do gitu).
+    Instance si výsledek pamatuje 1 minutu.
+  - `cloudflare.r2` – R2 celého účtu z GraphQL Analytics API (`readR2Analytics()`, oprávnění Account Analytics → Read):
+    uložený objem po bucketech (`r2StorageAdaptiveGroups`, největší za 24 hodin – Cloudflare účtuje průměr denních
+    maxim), operace od začátku měsíce v UTC podle třídy A / B / zdarma (`r2OperationsAdaptiveGroups`, třídy podle
+    ceníku R2; neznámý typ operace jde do `other` a jeho název do `otherTypes`) a neúspěšné operace za 7 dní
+    (`actionStatus_neq: "success"` – `userError` / `internalError`, počet a poslední výskyt). Bezplatný objem R2 je
+    měsíční: 10 GB-měsíc, 1 milion operací třídy A a 10 milionů třídy B. **Vlastní dotaz GraphQL** (ne součást
+    dotazu na Pages a D1): chyba ověření schématu zahodí celý dotaz, takže neznámé pole by jinak vzalo i čerpání Pages
+    a D1. Rozsah bere z uzlu `settings` (vlastní dotaz `DdtDashboardR2Settings`; když selže, zkusí 31 dní).
+  - V `variables` má vazba `UPLOADS` kontrolu `{ works, error, configuredBucket }` – jestli výpis přes vazbu prošel
+    a název bucketu z nastavení projektu (`deployment_configs.production.r2_buckets.UPLOADS.name`); widget ho porovná
+    s bucketem v nastavení WordPressu.
 
 `GET /api/dashboard/traffic` (`functions/api/dashboard/traffic.js`, logika `functions/_lib/dashboard-traffic.js`) dává
 widgetu **Cloudflare – provoz zóny** HTTP provoz zóny vlastní domény projektu: požadavky, přenesená data a podíl z cache

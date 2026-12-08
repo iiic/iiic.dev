@@ -25,7 +25,13 @@
 *     usage        čerpání od půlnoci UTC (tehdy se denní limity bezplatného tarifu nulují): požadavky Pages Functions
 *                  a Workers, řádky D1 čtené a zapsané, velikost databází,
 *     errors       chyby za posledních ERROR_DAYS dní (nebo kolik dovolí tarif): Pages Functions podle stavu, D1 podle
-*                  textu chyby – počet a poslední výskyt.
+*                  textu chyby – počet a poslední výskyt,
+*     r2           [2026-12-08] úložiště R2 celého účtu (readR2Analytics(), vlastní dotaz GraphQL): uložený objem po bucketech
+*                  (největší za 24 hodin), operace třídy A a B od začátku měsíce v UTC (bezplatný objem R2 je měsíční)
+*                  a neúspěšné operace za ERROR_DAYS dní.
+*   r2          [2026-12-08] bucket přijímaných souborů přes vazbu UPLOADS (bez API tokenu, readBucket()): počet souborů,
+*               velikost, poslední nahrání a kolik souborů přibylo za RECENT_DAYS dní. Názvy souborů v odpovědi nejsou –
+*               odpověď ukládá WordPress do databáze (a ta jde do gitu); soubory jsou v administraci Cloudflare.
 * Část, která selže (chybí oprávnění tokenu, projekt neexistuje…), má místo dat { error: { code, message } } – ostatní
 * části se vrátí i tak.
 *
@@ -96,6 +102,7 @@ export const ERRORS = Object.freeze( { // kódy chyb – stejné klíče má mod
 	GRAPHQL: 'graphql',
 	DISABLED: 'disabled', // datová sada GraphQL na tomto účtu není
 	DATABASE: 'database', // dotaz do D1 přes vazbu selhal
+	BUCKET: 'bucket', // [2026-12-08] výpis bucketu R2 přes vazbu UPLOADS selhal
 	TIMEOUT: 'timeout',
 	NO_ZONE: 'no-zone', // [2026-11-27] /api/dashboard/traffic: projekt nemá vlastní doménu v zóně Cloudflare (functions/_lib/dashboard-traffic.js)
 	ZONE_ACCESS: 'zone-access', // token nemá přístup k zóně (oprávnění Zone → Analytics → Read)
@@ -114,6 +121,16 @@ export const DATASETS = Object.freeze( {
 	D1: 'd1AnalyticsAdaptiveGroups',
 	D1_STORAGE: 'd1StorageAdaptiveGroups',
 	D1_QUERIES: 'd1QueriesAdaptiveGroups',
+} );
+
+/**
+* @type {Object<String, String>} [2026-12-08] datové sady GraphQL Analytics API pro R2 (účet) – mají vlastní dotaz
+* (readR2Analytics()), aby chyba v nich nezastavila čerpání Pages a D1. Pole podle developers.cloudflare.com/r2/platform/
+* metrics-analytics/ (ověřeno 8. 12. 2026).
+*/
+export const R2_DATASETS = Object.freeze( {
+	OPERATIONS: 'r2OperationsAdaptiveGroups',
+	STORAGE: 'r2StorageAdaptiveGroups',
 } );
 
 /** @type {Object<String, String>} stav SSO_PRIVATE_KEY v settings */
@@ -671,23 +688,29 @@ export const domainSummary = function ( /** @type {*} */ domain )
 	};
 };
 
-/** @type {Map<String, Object>} ID účtu → { expires, settings } */
+/** @type {Map<String, Object>} ID účtu a název dotazu → { expires, settings } */
 const datasetSettingsCache = new Map();
 
-/** @returns {Promise<Object>} datová sada → { enabled, maxDuration, notOlderThan } (s) podle tarifu účtu */
-const getDatasetSettings = async function ( /** @type {String} */ token, /** @type {String} */ account, /** @type {Number} */ time )
+/**
+* @returns {Promise<Object>} datová sada → { enabled, maxDuration, notOlderThan } (s) podle tarifu účtu; [2026-12-08] datasets
+* a queryName kvůli R2 (vlastní dotaz – getR2DatasetSettings()), výchozí = DATASETS
+*/
+const getDatasetSettings = async function ( /** @type {String} */ token, /** @type {String} */ account, /** @type {Number} */ time, /** @type {String[]} */ datasets = Object.values( DATASETS ), /** @type {String} */ queryName = 'DdtDashboardSettings' )
 {
 
+	/** @type {String} */
+	const cacheKey = account + '\n' + queryName;
+
 	/** @type {Object|undefined} */
-	const cached = datasetSettingsCache.get( account );
+	const cached = datasetSettingsCache.get( cacheKey );
 
 	if ( cached && cached.expires > time ) {
 		return cached.settings;
 	}
 
-	const { data, errors } = await graphql( token, `query DdtDashboardSettings {
+	const { data, errors } = await graphql( token, `query ${ queryName } {
 		viewer { accounts(filter: { accountTag: ${ JSON.stringify( account ) } }) { settings {
-			${ Object.values( DATASETS ).map( ( /** @type {String} */ name ) => `${ name } { enabled maxDuration notOlderThan }` ).join( '\n' ) }
+			${ datasets.map( ( /** @type {String} */ name ) => `${ name } { enabled maxDuration notOlderThan }` ).join( '\n' ) }
 		} } }
 	}` );
 
@@ -697,7 +720,7 @@ const getDatasetSettings = async function ( /** @type {String} */ token, /** @ty
 	if ( !settings ) {
 		throw new SectionError( ERRORS.GRAPHQL, shortText( errors[ 0 ]?.message || 'Token nemá přístup k údajům účtu (oprávnění Account Analytics → Read pro tento účet).' ) );
 	}
-	datasetSettingsCache.set( account, { expires: time + SETTINGS_CACHE_SECONDS, settings } );
+	datasetSettingsCache.set( cacheKey, { expires: time + SETTINGS_CACHE_SECONDS, settings } );
 	return settings;
 };
 
@@ -802,6 +825,70 @@ export const readAnalytics = async function ( /** @type {String} */ token, /** @
 };
 
 /**
+* [2026-12-08] Řádky části dotazu GraphQL podle aliasu (vyčleněné ze shapeAnalytics() – používá je i shapeR2()). Chyba části
+* má v path alias (viewer, accounts, 0, alias); odpověď bez účtu bere první chybu.
+*
+* @returns {Object} { rows } nebo { error }
+*/
+const aliasRows = function ( /** @type {Object} */ result, /** @type {String} */ alias )
+{
+
+	/** @type {Object|null} */
+	const account = result.data?.viewer?.accounts?.[ 0 ] ?? null;
+
+	/** @type {Object|null} */
+	const error = result.errors.find( ( /** @type {Object} */ item ) => Array.isArray( item?.path ) && item.path.includes( alias ) )
+		?? ( !account && result.errors.length ? result.errors[ 0 ] : null );
+
+	if ( error || !Array.isArray( account?.[ alias ] ) ) {
+		return { error: { code: ERRORS.GRAPHQL, message: shortText( error?.message || 'GraphQL API nevrátilo data.' ) } };
+	}
+	return { rows: account[ alias ] };
+};
+
+/**
+* Počty podle klíče a poslední výskyt (řádky last jsou seřazené od nejnovějšího). [2026-12-08] Vyčleněné ze shapeAnalytics()
+* kvůli R2; lastOf = čas řádku (výchozí dimenze datetimeMinute, R2 má datetime).
+*
+* @returns {Object} { total, items: [{ …describe(), count, last }] } – od posledního výskytu
+*/
+const occurrences = function ( /** @type {Object[]} */ counts, /** @type {Object[]} */ last, /** @type {Function} */ keyOf, /** @type {Function} */ countOf, /** @type {Function} */ describe, /** @type {Function} */ lastOf = ( /** @type {Object} */ row ) => row?.dimensions?.datetimeMinute )
+{
+
+	/** @type {Map<String, Object>} */
+	const items = new Map();
+
+	for ( const row of counts ) {
+
+		/** @type {String} */
+		const key = keyOf( row );
+
+		/** @type {Object} */
+		const item = items.get( key ) ?? { ...describe( row ), count: 0, last: null };
+
+		item.count += countOf( row );
+		items.set( key, item );
+	}
+	for ( const row of last ) {
+
+		/** @type {Object|undefined} */
+		const item = items.get( keyOf( row ) );
+
+		if ( item && item.last === null ) {
+			item.last = stringOf( lastOf( row ) ) || null;
+		}
+	}
+
+	/** @type {Object[]} */
+	const list = [ ...items.values() ].filter( ( item ) => item.count > 0 ).sort( ( a, b ) => String( b.last ?? '' ).localeCompare( String( a.last ?? '' ) ) || b.count - a.count );
+
+	return {
+		total: list.reduce( ( total, item ) => total + item.count, 0 ),
+		items: list,
+	};
+};
+
+/**
 * Odpověď GraphQL → { usage, errors } pro nástěnku. Vyčleněné kvůli testům.
 *
 * @returns {Object}
@@ -810,26 +897,12 @@ export const shapeAnalytics = function ( /** @type {Object} */ result, /** @type
 {
 	const { settings, claims, time, dayStart, errorSince } = context;
 
-	/** @type {Object} */
-	const account = result.data?.viewer?.accounts?.[ 0 ] ?? null;
-
-	/** @type {Function} chyba části dotazu podle aliasu (path: viewer, accounts, 0, alias) */
-	const errorOf = ( /** @type {String} */ alias ) => result.errors.find( ( /** @type {Object} */ error ) => Array.isArray( error?.path ) && error.path.includes( alias ) )
-		?? ( !account && result.errors.length ? result.errors[ 0 ] : null );
-
 	/** @type {Function} řádky aliasu, nebo { error } */
 	const rowsOf = ( /** @type {String} */ alias, /** @type {String} */ dataset ) => {
 		if ( settings[ dataset ]?.enabled !== true ) {
 			return { error: { code: ERRORS.DISABLED, message: `Datová sada ${ dataset } není na tomto účtu dostupná.` } };
 		}
-
-		/** @type {Object|null} */
-		const error = errorOf( alias );
-
-		if ( error || !Array.isArray( account?.[ alias ] ) ) {
-			return { error: { code: ERRORS.GRAPHQL, message: shortText( error?.message || 'GraphQL API nevrátilo data.' ) } };
-		}
-		return { rows: account[ alias ] };
+		return aliasRows( result, alias ); // [2026-12-08] dříve errorOf() přímo tady
 	};
 
 	/** @type {Function} požadavky a chyby podle skriptu */
@@ -905,44 +978,8 @@ export const shapeAnalytics = function ( /** @type {Object} */ result, /** @type
 		}
 	}
 
-	/** @type {Function} počty podle klíče a poslední výskyt (řádky last jsou seřazené od nejnovější minuty) */
-	const occurrences = ( /** @type {Object[]} */ counts, /** @type {Object[]} */ last, /** @type {Function} */ keyOf, /** @type {Function} */ countOf, /** @type {Function} */ describe ) => {
-
-		/** @type {Map<String, Object>} */
-		const items = new Map();
-
-		for ( const row of counts ) {
-
-			/** @type {String} */
-			const key = keyOf( row );
-
-			/** @type {Object} */
-			const item = items.get( key ) ?? { ...describe( row ), count: 0, last: null };
-
-			item.count += countOf( row );
-			items.set( key, item );
-		}
-		for ( const row of last ) {
-
-			/** @type {Object|undefined} */
-			const item = items.get( keyOf( row ) );
-
-			if ( item && item.last === null ) {
-				item.last = stringOf( row?.dimensions?.datetimeMinute ) || null;
-			}
-		}
-
-		/** @type {Object[]} */
-		const list = [ ...items.values() ].filter( ( item ) => item.count > 0 ).sort( ( a, b ) => String( b.last ?? '' ).localeCompare( String( a.last ?? '' ) ) || b.count - a.count );
-
-		return {
-			total: list.reduce( ( total, item ) => total + item.count, 0 ),
-			items: list,
-		};
-	};
-
 	/** @type {Object} */
-	const errors = { days: ERROR_DAYS };
+	const errors = { days: ERROR_DAYS }; // [2026-12-08] occurrences() je teď mimo funkci (používá ji i shapeR2())
 
 	{
 		const counts = rowsOf( 'pagesErrorCounts', DATASETS.PAGES );
@@ -977,6 +1014,329 @@ export const shapeAnalytics = function ( /** @type {Object} */ result, /** @type
 		};
 	}
 	return { usage, errors };
+};
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-08] Úložiště R2 – přijímání souborů přetažením na stránku (functions/_lib/upload.js). Bucket přes vazbu UPLOADS
+// (bez API tokenu) a R2 celého účtu z GraphQL Analytics API (s DASHBOARD_API_TOKEN, oprávnění Account Analytics → Read).
+
+/** @type {String} vazba na bucket R2 – BUCKET_BINDING ve functions/_lib/upload.js (import by do API nástěnky zbytečně tahal i relace) */
+export const R2_BINDING = 'UPLOADS';
+
+/** @type {Number} stránek výpisu bucketu přes vazbu (po BUCKET_LIST_LIMIT objektech) – každá je operace třídy A; víc souborů = „nejméně“ */
+export const BUCKET_LIST_PAGES = 5;
+
+/** @type {Number} objektů na stránku výpisu (nejvíc, co R2 dovolí) */
+const BUCKET_LIST_LIMIT = 1000;
+
+/** @type {Number} dní, za které se počítají nově nahrané soubory */
+export const RECENT_DAYS = 7;
+
+/** @type {Number} s – nejširší rozsah jednoho dotazu na datové sady R2 (31 dní, developers.cloudflare.com/r2/platform/metrics-analytics/) */
+export const R2_MAX_RANGE = 31 * 86400;
+
+/** @type {Object<String, String>} třída operace R2 podle účtování (bezplatně měsíčně: 1 milion třídy A, 10 milionů třídy B) */
+export const R2_CLASSES = Object.freeze( {
+	A: 'classA',
+	B: 'classB',
+	FREE: 'free', // mazání – nepočítá se
+	OTHER: 'other', // operace, kterou ceník nezná (Cloudflare přidal novou) – modul ji vypíše zvlášť
+} );
+
+/** @type {Map<String, String>} actionType → třída (developers.cloudflare.com/r2/pricing/, ověřeno 8. 12. 2026) */
+const R2_OPERATION_CLASSES = new Map( [
+	...[ 'ListBuckets', 'PutBucket', 'ListObjects', 'PutObject', 'CopyObject', 'CompleteMultipartUpload', 'CreateMultipartUpload',
+		'LifecycleStorageTierTransition', 'ListMultipartUploads', 'UploadPart', 'UploadPartCopy', 'ListParts', 'PutBucketEncryption',
+		'PutBucketCors', 'PutBucketLifecycleConfiguration' ].map( ( name ) => [ name, R2_CLASSES.A ] ),
+	...[ 'HeadBucket', 'HeadObject', 'GetObject', 'UsageSummary', 'GetBucketEncryption', 'GetBucketLocation', 'GetBucketCors',
+		'GetBucketLifecycleConfiguration' ].map( ( name ) => [ name, R2_CLASSES.B ] ),
+	...[ 'DeleteObject', 'DeleteBucket', 'AbortMultipartUpload' ].map( ( name ) => [ name, R2_CLASSES.FREE ] ),
+] );
+
+/** @returns {String} třída operace R2 (R2_CLASSES) */
+export const r2ClassOf = function ( /** @type {*} */ actionType )
+{
+	return R2_OPERATION_CLASSES.get( stringOf( actionType ) ) ?? R2_CLASSES.OTHER;
+};
+
+/** @returns {Number} začátek měsíce v UTC (s) – bezplatný objem R2 je měsíční */
+export const utcMonthStart = function ( /** @type {Number} */ time )
+{
+
+	/** @type {Date} */
+	const date = new Date( time * 1000 );
+
+	return Date.UTC( date.getUTCFullYear(), date.getUTCMonth(), 1 ) / 1000;
+};
+
+/** @type {Map<String, Object>} vazba → { expires, cachedAt, result } – výpis bucketu (CACHE_SECONDS; výpis je placená operace třídy A) */
+const bucketCache = new Map();
+
+/**
+* Bucket přijímaných souborů přes vazbu UPLOADS: počet souborů, velikost, poslední nahrání a soubory za RECENT_DAYS dní.
+* Vypíše nejvýš BUCKET_LIST_PAGES stránek – u většího bucketu complete: false a počty „nejméně“ (poslední nahrání
+* a nové soubory pak nejdou říct: výpis jde podle klíče, ne podle času). Názvy souborů se nevracejí.
+*
+* @returns {Promise<Object>} { objects, bytes, newest, recent, recentDays, complete, listedAt } nebo { error }
+*/
+export const readBucket = async function ( /** @type {Object} */ env, /** @type {Number} */ time = now() )
+{
+
+	/** @type {*} */
+	const bucket = env?.[ R2_BINDING ];
+
+	if ( !bucket || typeof bucket.list !== 'function' ) {
+		return { error: { code: ERRORS.NOT_CONFIGURED, message: `Běžící nasazení nemá vazbu ${ R2_BINDING } na bucket R2 – přijímání souborů je ve WordPressu vypnuté, nebo export se zapnutým přijímáním ještě není nasazený.` } };
+	}
+
+	/** @type {Object|undefined} */
+	const cached = bucketCache.get( R2_BINDING );
+
+	if ( cached && cached.expires > time ) {
+		return cached.result;
+	}
+	try {
+
+		/** @type {Number} ms */
+		const recentSince = ( time - RECENT_DAYS * 86400 ) * 1000;
+
+		let objects = 0;
+		let bytes = 0;
+		let newest = 0;
+		let recent = 0;
+		let pages = 0;
+
+		/** @type {String|null} */
+		let cursor = null;
+
+		do {
+
+			/** @type {*} */
+			const page = await bucket.list( cursor ? { limit: BUCKET_LIST_LIMIT, cursor } : { limit: BUCKET_LIST_LIMIT } );
+
+			for ( const object of Array.isArray( page?.objects ) ? page.objects : [] ) {
+
+				/** @type {Number} */
+				const uploaded = object?.uploaded instanceof Date ? object.uploaded.getTime() : Date.parse( stringOf( object?.uploaded ) );
+
+				objects++;
+				bytes += numberOf( object?.size );
+				if ( Number.isFinite( uploaded ) ) {
+					newest = Math.max( newest, uploaded );
+					recent += uploaded >= recentSince ? 1 : 0;
+				}
+			}
+			pages++;
+			cursor = page?.truncated === true && typeof page.cursor === 'string' && page.cursor !== '' ? page.cursor : null;
+		} while ( cursor !== null && pages < BUCKET_LIST_PAGES );
+
+		/** @type {Boolean} */
+		const complete = cursor === null;
+
+		/** @type {Object} */
+		const result = {
+			objects,
+			bytes,
+			newest: complete && newest > 0 ? isoTime( Math.floor( newest / 1000 ) ) : null,
+			recent: complete ? recent : null,
+			recentDays: RECENT_DAYS,
+			complete,
+			listedAt: isoTime( time ),
+		};
+
+		bucketCache.set( R2_BINDING, { expires: time + CACHE_SECONDS, result } );
+		return result;
+	} catch ( error ) {
+		return { error: { code: ERRORS.BUCKET, message: shortText( error?.message ?? error ) } };
+	}
+};
+
+/** @returns {Promise<Object>} co tarif u datových sad R2 dovolí; když to nejde zjistit, {} (dotaz zkusí rozsah R2_MAX_RANGE) */
+const getR2DatasetSettings = async function ( /** @type {String} */ token, /** @type {String} */ account, /** @type {Number} */ time )
+{
+	try {
+		return await getDatasetSettings( token, account, time, Object.values( R2_DATASETS ), 'DdtDashboardR2Settings' );
+	} catch ( error ) {
+		if ( !( error instanceof SectionError ) ) {
+			throw error;
+		}
+		return {};
+	}
+};
+
+/**
+* R2 celého účtu z GraphQL Analytics API – vlastní dotaz, aby neznámé pole nebo chybějící datová sada nezastavily čerpání
+* Pages a D1 (chyba ověření schématu GraphQL zahodí celý dotaz).
+*
+* @returns {Promise<Object>} shapeR2()
+*/
+export const readR2Analytics = async function ( /** @type {String} */ token, /** @type {Object} */ claims, /** @type {Number} */ time = now() )
+{
+
+	/** @type {Object} */
+	const settings = await getR2DatasetSettings( token, claims.account, time );
+
+	/** @type {Number} */
+	const monthStart = utcMonthStart( time );
+
+	/** @type {String} */
+	const nowIso = JSON.stringify( isoTime( time ) );
+
+	/** @type {Function} sada, o které tarif neví nic, se zkusí */
+	const enabled = ( /** @type {String} */ dataset ) => settings[ dataset ]?.enabled !== false;
+
+	/** @type {Function} od kdy smí dotaz na datovou sadu sahat (s) */
+	const sinceFor = ( /** @type {String} */ dataset, /** @type {Number} */ wanted ) => time - reachOf( settings[ dataset ], Math.min( wanted, R2_MAX_RANGE ) );
+
+	/** @type {Object<String, String>} alias → část dotazu */
+	const parts = {};
+
+	/** @type {Object<String, Number>} */
+	const since = {};
+
+	if ( enabled( R2_DATASETS.OPERATIONS ) ) {
+		since.operations = Math.max( monthStart, sinceFor( R2_DATASETS.OPERATIONS, time - monthStart ) );
+		since.errors = sinceFor( R2_DATASETS.OPERATIONS, ERROR_DAYS * 86400 );
+
+		/** @type {String} */
+		const errorFilter = `{ datetime_geq: ${ JSON.stringify( isoTime( since.errors ) ) }, datetime_leq: ${ nowIso }, actionStatus_neq: "success" }`;
+
+		parts.r2Operations = `${ R2_DATASETS.OPERATIONS }(limit: ${ GROUP_LIMIT }, filter: { datetime_geq: ${ JSON.stringify( isoTime( since.operations ) ) }, datetime_leq: ${ nowIso } }) { sum { requests } dimensions { actionType bucketName } }`;
+		parts.r2ErrorCounts = `${ R2_DATASETS.OPERATIONS }(limit: ${ GROUP_LIMIT }, filter: ${ errorFilter }) { sum { requests } dimensions { actionType actionStatus bucketName } }`;
+		parts.r2ErrorLast = `${ R2_DATASETS.OPERATIONS }(limit: ${ LAST_OCCURRENCE_LIMIT }, filter: ${ errorFilter }, orderBy: [datetime_DESC]) { sum { requests } dimensions { actionType actionStatus bucketName datetime } }`;
+	}
+	if ( enabled( R2_DATASETS.STORAGE ) ) {
+		since.storage = sinceFor( R2_DATASETS.STORAGE, 86400 ); // největší objem za 24 hodin (GB-měsíc = průměr denních maxim)
+		parts.r2Storage = `${ R2_DATASETS.STORAGE }(limit: ${ GROUP_LIMIT }, filter: { datetime_geq: ${ JSON.stringify( isoTime( since.storage ) ) }, datetime_leq: ${ nowIso } }) { max { objectCount payloadSize metadataSize } dimensions { bucketName } }`;
+	}
+
+	/** @type {Object} */
+	let result = { data: null, errors: [] };
+
+	if ( Object.keys( parts ).length ) {
+		result = await graphql( token, `query DdtDashboardR2 {
+			viewer { accounts(filter: { accountTag: ${ JSON.stringify( claims.account ) } }) {
+				${ Object.entries( parts ).map( ( [ alias, part ] ) => `${ alias }: ${ part }` ).join( '\n' ) }
+			} }
+		}` );
+	}
+	return shapeR2( result, { settings, time, monthStart, since } );
+};
+
+/**
+* Odpověď GraphQL pro R2 → { monthStart, storage, operations, errors } (každá část data, nebo { error }). Vyčleněné kvůli testům.
+*
+* @returns {Object}
+*/
+export const shapeR2 = function ( /** @type {Object} */ result, /** @type {Object} */ context )
+{
+	const { settings, time, monthStart, since } = context;
+
+	/** @type {Function} řádky aliasu, nebo { error } */
+	const rowsOf = ( /** @type {String} */ alias, /** @type {String} */ dataset ) => settings[ dataset ]?.enabled === false
+		? { error: { code: ERRORS.DISABLED, message: `Datová sada ${ dataset } není na tomto účtu dostupná.` } }
+		: aliasRows( result, alias );
+
+	/** @type {Object} */
+	const r2 = { monthStart: isoTime( monthStart ) };
+
+	// uložený objem po bucketech
+	{
+		const { rows, error } = rowsOf( 'r2Storage', R2_DATASETS.STORAGE );
+
+		if ( error ) {
+			r2.storage = { error };
+		} else {
+
+			/** @type {Object[]} */
+			const buckets = rows.map( ( row ) => ( {
+				name: shortText( row?.dimensions?.bucketName ),
+				objects: numberOf( row?.max?.objectCount ),
+				bytes: numberOf( row?.max?.payloadSize ) + numberOf( row?.max?.metadataSize ),
+			} ) ).sort( ( a, b ) => b.bytes - a.bytes || a.name.localeCompare( b.name ) );
+
+			r2.storage = {
+				since: isoTime( since.storage ?? time ),
+				objects: buckets.reduce( ( total, bucket ) => total + bucket.objects, 0 ),
+				bytes: buckets.reduce( ( total, bucket ) => total + bucket.bytes, 0 ),
+				buckets,
+			};
+		}
+	}
+
+	// operace od začátku měsíce podle třídy, účet celkem a po bucketech
+	{
+		const { rows, error } = rowsOf( 'r2Operations', R2_DATASETS.OPERATIONS );
+
+		if ( error ) {
+			r2.operations = { error };
+		} else {
+
+			/** @type {Function} */
+			const empty = () => ( { [ R2_CLASSES.A ]: 0, [ R2_CLASSES.B ]: 0, [ R2_CLASSES.FREE ]: 0, [ R2_CLASSES.OTHER ]: 0 } );
+
+			/** @type {Object} */
+			const totals = empty();
+
+			/** @type {Map<String, Object>} */
+			const buckets = new Map();
+
+			/** @type {Set<String>} */
+			const otherTypes = new Set();
+
+			for ( const row of rows ) {
+
+				/** @type {String} */
+				const type = r2ClassOf( row?.dimensions?.actionType );
+
+				/** @type {String} */
+				const name = shortText( row?.dimensions?.bucketName );
+
+				/** @type {Number} */
+				const requests = numberOf( row?.sum?.requests );
+
+				/** @type {Object} */
+				const bucket = buckets.get( name ) ?? { name, ...empty() };
+
+				totals[ type ] += requests;
+				bucket[ type ] += requests;
+				buckets.set( name, bucket );
+				if ( type === R2_CLASSES.OTHER && requests > 0 ) {
+					otherTypes.add( shortText( row?.dimensions?.actionType ) );
+				}
+			}
+			r2.operations = {
+				since: isoTime( since.operations ?? monthStart ),
+				complete: ( since.operations ?? monthStart ) <= monthStart, // tarif dovolí celý měsíc
+				...totals,
+				otherTypes: [ ...otherTypes ].sort(),
+				buckets: [ ...buckets.values() ].sort( ( a, b ) => b[ R2_CLASSES.A ] + b[ R2_CLASSES.B ] - a[ R2_CLASSES.A ] - a[ R2_CLASSES.B ] || a.name.localeCompare( b.name ) ),
+			};
+		}
+	}
+
+	// neúspěšné operace za ERROR_DAYS dní (userError = chyba požadavku, internalError = chyba R2)
+	{
+		const counts = rowsOf( 'r2ErrorCounts', R2_DATASETS.OPERATIONS );
+		const last = rowsOf( 'r2ErrorLast', R2_DATASETS.OPERATIONS );
+
+		/** @type {Function} */
+		const keyOf = ( /** @type {Object} */ row ) => [ row?.dimensions?.actionType, row?.dimensions?.actionStatus, row?.dimensions?.bucketName ].map( stringOf ).join( '\n' );
+
+		r2.errors = counts.error ? { error: counts.error } : {
+			days: ERROR_DAYS,
+			since: isoTime( since.errors ?? time ),
+			...occurrences(
+				counts.rows,
+				last.rows ?? [],
+				keyOf,
+				( row ) => numberOf( row?.sum?.requests ),
+				( row ) => ( { actionType: shortText( row?.dimensions?.actionType ), actionStatus: shortText( row?.dimensions?.actionStatus ), bucketName: shortText( row?.dimensions?.bucketName ) } ),
+				( row ) => row?.dimensions?.datetime,
+			),
+		};
+	}
+	return r2;
 };
 
 // -----------------------------------------------------------------------------------------------------------------------------
@@ -1087,6 +1447,9 @@ export const projectConfig = function ( /** @type {*} */ project )
 		for ( const [ key, binding ] of Object.entries( CONFIG_BINDINGS ) ) {
 			for ( const [ name, entry ] of Object.entries( mapOf( config[ key ] ) ) ) {
 				entries[ name ] = { type: VARIABLE_KINDS.BINDING, binding, id: stringOf( entry?.id ) || null };
+				if ( binding === 'r2' ) {
+					entries[ name ].bucket = shortText( entry?.name ) || null; // [2026-12-08] vazba R2 má místo ID název bucketu ({ name, jurisdiction })
+				}
 			}
 		}
 		environments[ environment ] = {
@@ -1326,9 +1689,15 @@ const isPermissionError = function ( /** @type {Object} */ error )
 */
 const variableCheck = function ( /** @type {String} */ name, /** @type {*} */ value, /** @type {Object} */ context )
 {
-	const { claims, settings, database, cloudflare, tokens, production } = context;
+	const { claims, settings, database, bucket, cloudflare, tokens, production } = context;
 
 	switch ( name ) {
+		case R2_BINDING: // [2026-12-08] bucket přijímaných souborů – název porovná modul nástěnky s nastavením WordPressu
+			return {
+				works: Boolean( bucket ) && !bucket.error, // výpis přes vazbu prošel (readBucket())
+				error: bucket?.error && bucket.error.code !== ERRORS.NOT_CONFIGURED ? bucket.error : null,
+				configuredBucket: production?.entries?.[ R2_BINDING ]?.type === VARIABLE_KINDS.BINDING ? production.entries[ R2_BINDING ].bucket ?? null : null,
+			};
 		case 'DB': {
 
 			/** @type {String|null} */
@@ -1392,7 +1761,7 @@ const variableCheck = function ( /** @type {String} */ name, /** @type {*} */ va
 */
 export const readVariables = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {Object} */ context )
 {
-	const { config = null, tokens = {}, cloudflare = null, settings, database = null } = context;
+	const { config = null, tokens = {}, cloudflare = null, settings, database = null, bucket = null } = context; // [2026-12-08] + bucket (readBucket())
 
 	/** @type {Object|null} nastavení produkce (běžící nasazení na <projekt>.pages.dev je produkční) */
 	const production = config && !config.error ? config.production : null;
@@ -1465,7 +1834,7 @@ export const readVariables = async function ( /** @type {Object} */ env, /** @ty
 				binding: configured?.binding ?? null,
 			},
 			sync,
-			check: variableCheck( definition.name, value, { claims, settings, database, cloudflare, tokens, production } ),
+			check: variableCheck( definition.name, value, { claims, settings, database, bucket, cloudflare, tokens, production } ),
 		} );
 	}
 	return {
@@ -1491,7 +1860,7 @@ const reportCache = new Map();
 */
 export const buildReport = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {Number} */ time = now() )
 {
-	const [ settings, database ] = await Promise.all( [ readSettings( env ), readDatabase( env, time ) ] );
+	const [ settings, database, bucket ] = await Promise.all( [ readSettings( env ), readDatabase( env, time ), readBucket( env, time ) ] ); // [2026-12-08] + bucket R2
 
 	/** @type {Object} */
 	const report = {
@@ -1500,13 +1869,14 @@ export const buildReport = async function ( /** @type {Object} */ env, /** @type
 		target: { account: claims.account, project: claims.project, database: claims.database },
 		settings,
 		database,
+		r2: bucket, // [2026-12-08]
 	};
 
 	// [2026-12-02] údaje z API Cloudflare a ověření tokenů souběžně, z obojího pak přehled proměnných
 	const [ { cloudflare, config }, tokens ] = await Promise.all( [ readCloudflare( env, claims, time ), checkTokens( env, claims, time ) ] );
 
 	report.cloudflare = cloudflare;
-	report.variables = await section( () => readVariables( env, claims, { config, tokens, cloudflare, settings, database } ) );
+	report.variables = await section( () => readVariables( env, claims, { config, tokens, cloudflare, settings, database, bucket } ) );
 	return report;
 };
 
@@ -1549,7 +1919,7 @@ const readCloudflare = async function ( /** @type {Object} */ env, /** @type {Ob
 	/** @type {Object|null} [2026-12-02] proměnné a vazby z nastavení projektu (ze stejné odpovědi jako projekt) */
 	let config = null;
 
-	const [ project, domains, deployments, analytics ] = await Promise.all( [
+	const [ project, domains, deployments, analytics, r2 ] = await Promise.all( [
 		claims.project === '' ? notConfigured : section( async () => {
 
 			/** @type {*} */
@@ -1573,6 +1943,7 @@ const readCloudflare = async function ( /** @type {Object} */ env, /** @type {Ob
 			return { items: Array.isArray( list ) ? list.map( deploymentSummary ).filter( Boolean ).slice( 0, DEPLOYMENTS_LIMIT ) : [] };
 		} ),
 		section( () => readAnalytics( token, claims, time ) ),
+		section( () => readR2Analytics( token, claims, time ) ), // [2026-12-08] vlastní dotaz GraphQL
 	] );
 
 	/** @type {Object} */
@@ -1582,6 +1953,7 @@ const readCloudflare = async function ( /** @type {Object} */ env, /** @type {Ob
 		deployments,
 		usage: analytics.error ? { error: analytics.error } : analytics.usage,
 		errors: analytics.error ? { error: analytics.error } : analytics.errors,
+		r2, // [2026-12-08]
 	};
 
 	if ( project.error ) {
@@ -1597,6 +1969,7 @@ export const clearCaches = function ()
 	reportCache.clear();
 	datasetSettingsCache.clear();
 	tokenCheckCache.clear(); // [2026-12-02]
+	bucketCache.clear(); // [2026-12-08]
 };
 
 /**
