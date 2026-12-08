@@ -10,13 +10,30 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <atom:link href="https://iiic.dev/category/clanky/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/</link>
 <description>Web tech, pluginy, scripty, knihovny, pure JS, opensource</description>
-<lastBuildDate>Fri, 27 Nov 2026 19:57:23 +0000</lastBuildDate>
+<lastBuildDate>Sun, 06 Dec 2026 18:15:25 +0000</lastBuildDate>
 <language>cs</language>
 <sy:updatePeriod>
 	hourly	</sy:updatePeriod>
 <sy:updateFrequency>
 	1	</sy:updateFrequency>
 <generator>https://wordpress.org/?v=7.1.5</generator>
+<item>
+<title>Doomscrolling může být hrozbou veřejnému zdraví</title>
+<link>https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</link>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Fri, 27 Nov 2026 08:06:23 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<category><![CDATA[doomscrolling]]></category>
+<category><![CDATA[Medicína]]></category>
+<category><![CDATA[psychologie]]></category>
+<category><![CDATA[science]]></category>
+<category><![CDATA[sociální sítě]]></category>
+<category><![CDATA[věda]]></category>
+<category><![CDATA[Zdraví]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=431</guid>
+<description><![CDATA[TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…]]></description>
+<content:encoded><![CDATA[<div class="wp-block-friendly-sites-source"><p class="wp-block-friendly-sites-source__text">Tento článek vyšel na webu <a href="https://vedator.org/" rel="external">Vědátor</a>. Autor: loukota. Celý text najdete na jiném serveru: <strong>vedator.org</strong>.</p><p class="wp-block-friendly-sites-source__action"><a class="wp-block-friendly-sites-source__link wp-element-button" href="https://vedator.org/2026/11/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/" rel="external">Přejít na článek na vedator.org</a></p></div>]]></content:encoded>
+</item>
 <item>
 <title>StyleSwitch – a light / dark mode switch for WP or pure JS</title>
 <link>https://iiic.dev/style-switch/</link>
@@ -450,6 +467,97 @@ body {
 <p class="wp-block-paragraph">The <strong>StyleSwitch</strong> library by ic is published under the <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> license. The WordPress plugin is dual-licensed, GPL-2.0-or-later OR CC-BY-SA-4.0: you may use, modify and distribute it under the terms of either of the two licenses, and it bundles the library without changes. The example styles of the library are based on <a href="https://andybrewer.github.io/mvp/">MVP.css</a>.</p>
 ]]></content:encoded>
 <wfw:commentRss>https://iiic.dev/style-switch/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
+<title>tabGroups – automatically organize Firefox tabs by day</title>
+<link>https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/</link>
+<comments>https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Tue, 06 Oct 2026 10:27:12 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=525</guid>
+<description><![CDATA[tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15 [&#8230;]]]></description>
+<content:encoded><![CDATA[
+<p class="wp-block-paragraph"><strong>tabGroups</strong> is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them.</p>
+
+
+
+<div class="wp-block-buttons is-layout-flex wp-block-buttons-is-layout-flex">
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://addons.mozilla.org/cs/firefox/addon/tabgroups/">Get tabGroups for Firefox</a></div>
+
+
+
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://github.com/iiic/tabGroups">Source code on GitHub</a></div>
+</div>
+
+
+
+<h2 class="wp-block-heading">At a glance</h2>
+
+
+
+<figure class="wp-block-table"><table class="has-fixed-layout"><tbody><tr><th scope="row">Latest version</th><td>1.0.5 (15 November 2026)</td></tr><tr><th scope="row">Browser</th><td>Firefox 109 or later</td></tr><tr><th scope="row">Installation</th><td><a href="https://addons.mozilla.org/cs/firefox/addon/tabgroups/">Mozilla Add-ons</a></td></tr><tr><th scope="row">Source code</th><td><a href="https://github.com/iiic/tabGroups">GitHub repository</a></td></tr><tr><th scope="row">Issues and suggestions</th><td><a href="https://github.com/iiic/tabGroups/issues/new/choose">GitHub issue tracker</a></td></tr><tr><th scope="row">Data collection</th><td>Mozilla Add-ons lists no data collection for the extension.</td></tr></tbody></table></figure>
+
+
+
+<h2 class="wp-block-heading">How it works</h2>
+
+
+
+<p class="wp-block-paragraph">Tabs that are not already in a custom group are organized into nine time-based groups, from today and yesterday through to last year. The groups advance after midnight, so tabs move along with time instead of accumulating in one long, unstructured strip.</p>
+
+
+
+<ul class="wp-block-list">
+<li><strong>Sort by creation time</strong> to keep a tab with the day it was opened.</li>
+
+
+
+<li><strong>Sort by last use</strong> to bring a tab into today&#8217;s group when you return to it.</li>
+
+
+
+<li><strong>Choose how groups behave</strong> by setting their names, colors and whether they start collapsed.</li>
+
+
+
+<li><strong>Control tab dragging</strong> to decide whether tabs can be moved manually between the automatically managed groups.</li>
+</ul>
+
+
+
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="334" height="384" src="https://iiic.dev/wp-content/uploads/2026/12/popup.png" alt="The tabGroups popup showing time-based groups and controls for regrouping and settings." class="wp-image-529"/><figcaption class="wp-element-caption">The popup summarizes the groups and offers shortcuts for regrouping, settings and identifying managed tabs.</figcaption></figure>
+
+
+
+<h2 class="wp-block-heading">Bookmarks and permissions</h2>
+
+
+
+<p class="wp-block-paragraph">An optional advanced setting can create groups from bookmarks or bookmark domains. This feature is off unless you choose to use it; enabling it asks for the additional bookmarks and tabs permissions. The extension does not need bookmark access for its time-based grouping.</p>
+
+
+
+<h2 class="wp-block-heading">Installation and settings</h2>
+
+
+
+<p class="wp-block-paragraph">Install tabGroups from the <a href="https://addons.mozilla.org/cs/firefox/addon/tabgroups/">Firefox Add-ons listing</a>. After installation, open the extension&#8217;s settings to choose the sorting method and adjust the groups. You can also configure a prefix for group names, which helps distinguish them from groups you create yourself.</p>
+
+
+
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="816" height="922" src="https://iiic.dev/wp-content/uploads/2026/12/options.png" alt="The tabGroups settings page with the sorting mode, group names and colors, and bookmark-based groups." class="wp-image-528"/><figcaption class="wp-element-caption">Settings for automatic tab groups, including the selected sorting rule, group colors and bookmark options.</figcaption></figure>
+
+
+
+<h2 class="wp-block-heading">Development</h2>
+
+
+
+<p class="wp-block-paragraph">tabGroups is developed openly on <a href="https://github.com/iiic/tabGroups">GitHub</a>. The repository includes the extension source, tests and development instructions. Report a bug or suggest an improvement through the <a href="https://github.com/iiic/tabGroups/issues/new/choose">issue tracker</a>.</p>
+]]></content:encoded>
+<wfw:commentRss>https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/feed/index.xml</wfw:commentRss>
 <slash:comments>0</slash:comments>
 </item>
 <item>
@@ -983,45 +1091,6 @@ closingButton.addEventListener( <span class="hljs-string">'click'</span>, ( <spa
 <p>Není to sice tak elegantní, jako možnost přijít na ten zlobivý kus software a úplně ho odebrat, ale i jeho vypnutí mi bude muset stačit. Snad mě nebude budit ze sna, že tam někde ta mrcha je a číhá na svůj čas <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f600.png" alt="😀" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
 ]]></content:encoded>
 <wfw:commentRss>https://iiic.dev/svoboda-pro-port-80-na-windows-10/feed/index.xml</wfw:commentRss>
-<slash:comments>0</slash:comments>
-</item>
-<item>
-<title>Neznámá must-have aplikace pro Android?</title>
-<link>https://iiic.dev/neznama-must-have-aplikace-pro-android/</link>
-<comments>https://iiic.dev/neznama-must-have-aplikace-pro-android/#respond</comments>
-<dc:creator><![CDATA[ic]]></dc:creator>
-<pubDate>Wed, 07 May 2014 18:27:00 +0000</pubDate>
-<category><![CDATA[Články]]></category>
-<guid isPermaLink="false">https://iiic.dev/?p=272</guid>
-<description><![CDATA[Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! 🙂 A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k [&#8230;]]]></description>
-<content:encoded><![CDATA[<p><strong>Jak se nazývá opak zkracovače odkazů?</strong></p>
-<p>Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f642.png" alt="🙂" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-<p>A nebo vám ji představím já.</p>
-<h2>Prodlužovač zkrácených adres</h2>
-<p>Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. <strong>A teď hlavně k čemu je to dobré?</strong> Především v situacích, kdy máte více aplikací namísto mobilního webu. Což je trend, který jak víme je velmi na vzestupu… mobilní aplikace budou na všechno. I když by to měl být jen webview stejně ho uživatelé chtějí.</p>
-<h2>Problém s aplikacemi</h2>
-<p> No a potíž je v tom, že i když pracujete s webem (což je velice často), máte na jeho procházeníní speciální Androidí aplikaci. Pro příklad takovýchto webů s aplikacemi jmenujme třeba Wikipedii, Youtube, Vimeo, Gmail, Twitter a mnoho dalších. Prostě všechno, co má jak web, tak mobilní aplikaci. A konkrétně se může stát toto: <strong>někdo napíše tweet s odkazem na video z Youtube</strong>. Jak víme, tak Twitter všechny odkazy automaticky zkracuje svým <code>t.co</code> zkracovačem. No a při otvírání na mobilním zařízení s Androidem to pak probíhá takto: <strong>v Twitter aplikaci si u příslušného tweetu <span >tapnu</span> na odkaz, ten následně spustí <span >defaultní</span> internetový prohlížeč, v něm se převede zkrácený odkaz na jeho původní variantu a znovu se přepne na jinou aplikaci, konkrétně Youtube, kde se video přehraje.</strong> No a kam tím mířím je už doufám jasné. Z Twitteru jdu na Youtube, ale přes prostředníka, kterým je prohlížeč.</p>
-<h2>Prohlížeč není dobrý prostředník</h2>
-<p>Prohlížeč ale není v tomto ten nejlepší prostředník. Vůbec pokud by to šlo bez něj, čistě jen Twitter a hned Youtube bylo by to nejlepší, jenže nejde. Twitter prostě odkazy zkrátí a Youtube aplikace pak neví, že tento odkaz je pro ni, potřebuje nějakého prostředníka, která zkrácený odkaz převede na původní. Prohlížeč to zvládne… ale za jakou cenu! <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f642.png" alt="🙂" class="wp-smiley" style="height: 1em; max-height: 1em;" /> Ne nic dramatického, ale prostě prohlížeč na na jednoduchý úkol rozložení zkráceného odkazu na původní tvar prostě moc. Spouští se velice dlouho, je to pochopitelné, má složité vykreslovací jádro, které ovšem tady vůbec není potřeba. Navíc v něm můžete mí pluginy a v záložkách otevřené další stránky, které se tímto začnou znovu načítat a možní i vykreslovat, záleží na použitém prohlížeči.</p>
-<h2>Co něco menšího se stejným účelem?</h2>
-<p>Pro úkol jako je rozložení zkráceného odkazu by ovšem mohlo sloužit i něco mnohem menšího a jednoduššího. Přeci jen není třeba nic vykreslovat, zobrazovat ani načítat X megabajtovou aplikaci. A takové aplikace v play store jsou. Dokonce několik, říkejme jim třeba &#8222;prodlužovače zkrácených adres&#8220;.</p>
-<h2>Co můžu od prodlužovače zkrácených adres očekávat?</h2>
-<p>No ideálně to, že rozpozná, zkrácený odkaz a dokáže ho převést. To rozpoznání je důležité, protože taková aplikace se pak dá nastavit jako výchozí pro tuto činnost a tak se nebude ptát otravným dotazem ve které aplikaci chce uživatel tento odkaz zpracovat (kterým prohlížečem ho otevřít). No a ostatních (nezkrácených) odkazů si tak vůbec nevšímá a neruší tak plynulost používání mobilního zařízení.</p>
-<p> Dalším faktorem pro volbu prodlužovače je počet zkracovačů se kterými umí pracovat. Čím více tím samozřejmě lépe. Například naše hezké české <a href="https://web.archive.org/web/20150218084719/http://jdem.cz/">jdem.cz</a> ale pokud vím neumí žádný z nich. I tak se kolem 20-ky nejznámějších najde v každém z nich.</p>
-<p><strong>Malá a nenároční aplikace.</strong> Takový prodlužovač by sám měl být jen v řádech několika málo kB a neměl by vůbec být zavedený v paměti Androidího zařízení. (Tohle je možné, aplikaci jde spustit až na základě odkazu a po tom, odvede svou práci se může zase vypnout). Díky tomu nemusí vyžadovat žádné speciální oprávnění.</p>
-<p><strong>Neměl by zdržovat.</strong> Tedy, že pokud se nepodaří zkrácený odkaz v nějakém čase rozložit (výpadek internetu, či výpadek služby pro zkracování odkazů) tak by měl nabídnout nějaké možnosti řešení. Třeba klasicky možnost otevřít takový odkaz v prohlížeči. Ten sice taky asi nebude vědět co s ním, ale hledání v googlu dokáže zachránit všechno.</p>
-<p><strong>Cache.</strong> Může se stát, že některé z odkazů budu otevírat vícekrát (zajímavé video, ukážu ho ještě té a tomu …). Takže můj prodlužovač by mohl na tohle mít nějakou cache, aby nebylo třeba znovu interakci se službou zkracovače. No a z těch to dat by mohl dělat třeba i nějakou statistiku, ale to už je jen velmi okrajová funkce, kterou stejně většina uživatelů asi nikdy nevyužije, takže to třeba nechme stranou.</p>
-<h2>Jak to bude vypadat s prodlužovačem?</h2>
-<p>Modelová situace průchod z Twitteru na Youtube teď bude vypadat takto: <strong>v Twitter aplikaci si u příslušného tweetu <span >tapnu</span> na odkaz, ten následně spustí prodlužovač zkrácených adres (který se podle zkráceného odkazu spustí jako výchozí aplikace pro daný typ odkazu), v něm se převede zkrácený odkaz na jeho původní variantu a znovu se přepne na jinou aplikaci, konkrétně Youtube, kde se video přehraje.</strong> Na první pohled žádný velký rozdíl, ale je tam… tímto ušetříte několik sekund, podle rychlosti vašeho zařízení. Na starších strojích, nebo zařízeních s pomalým uložištěm (nešvar levnějších Androidů) třeba i desítky sekund. A stejně tak ušetříte i datové přenosy, nespouští se prohlížeč = nenačítají se ostatní karty a pluginy, které by komunikovaly s Internetem.</p>
-<h2>Který konkrétně?</h2>
-<p> Jak už jsem zmiňoval, těchto aplikací je plno. Jediná nepříjemnost je, že se pletou se zkracovači adres. A někdy narazíte na aplikaci, která se stará jak o zkracování tak o prodlužování odkazů. Pokud ovšem často nepotřebujete zkracovat adresy v mobilním zařízení, tak to bude zbytečná funkce. Osobně jsem si oblíbil <a href="https://web.archive.org/web/20150218084719/https://play.google.com/store/apps/details?id=com.teaandtoys.unshorten">Unshorten</a> a jako alternativu bych jmenoval třeba <a href="https://web.archive.org/web/20150218084719/https://play.google.com/store/apps/details?id=net.studiofly.android.yuzu">URL Expandroid</a></p>
-<h3>Pokračujte:</h3>
-<ol>
-<li><a href="https://web.archive.org/web/20150218084719/https://play.google.com/store/apps/details?id=com.teaandtoys.unshorten">Unshorten &#8211; aplikace pro android</a></li>
-<li><a href="https://web.archive.org/web/20150218084719/https://play.google.com/store/apps/details?id=net.studiofly.android.yuzu">URL Expandroid &#8211; aplikace pro android</a></li>
-</ol>
-]]></content:encoded>
-<wfw:commentRss>https://iiic.dev/neznama-must-have-aplikace-pro-android/feed/index.xml</wfw:commentRss>
 <slash:comments>0</slash:comments>
 </item>
 </channel>

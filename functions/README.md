@@ -23,7 +23,7 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `functions/api/dashboard/github.js`, `functions/_lib/dashboard-github.js` | [2026-11-27] `GET /api/dashboard/github` – provoz repozitáře na GitHubu (tajná proměnná `DASHBOARD_GITHUB_TOKEN`) pro stránku Analytická data |
 | `.site-checks/dashboard-referrers.test.mjs`, `.site-checks/dashboard-github.test.mjs` | [2026-11-27] testy obou tras (podvržené API Cloudflare a GitHubu) |
 | `functions/api/zone-settings.js`, `functions/_lib/zone-settings.js` | [2026-11-27] `GET` a `POST /api/zone-settings` – stav a změny voleb zóny Cloudflare pro nástroj „Nastavení Cloudflare“ ve WordPressu (sekce „Nastavení zóny z WordPressu“ níže) |
-| `.site-checks/zone-settings.test.mjs` | [2026-11-27] testy `/api/zone-settings` (token, povolené volby, zóna projektu, pravidla WAF, bot management, podvržené API Cloudflare) |
+| `.site-checks/zone-settings.test.mjs` | [2026-11-27] testy `/api/zone-settings` (token, povolené volby, zóna projektu, pravidla WAF, bot management, podvržené API Cloudflare; [2026-12-08] bezpečnostní hlavičky) |
 | `functions/api/users.js`, `functions/_lib/users.js` | [2026-12-02] `GET /api/users` – účty z D1 s přístupovými klíči pro stránku Uživatelé → Uživatelé z Cloudflare D1 ve WordPressu (sekce „Účty z D1 ve WordPressu“ níže) |
 | `.site-checks/users-api.test.mjs` | [2026-12-02] testy `/api/users` (token jen pro tuto trasu, CORS, chyby databáze, výpis nad skutečným schématem z `migrations/` v `node:sqlite`, žádné veřejné klíče ani otisky v odpovědi) |
 | `functions/_middleware.js`, `functions/_lib/csp-nonce.js` | [2026-12-04] Content-Security-Policy s nonce pro stránky webu (sekce „Content-Security-Policy s nonce“ níže). `_middleware.js` **vytváří export** jen se zapnutou volbou |
@@ -237,7 +237,8 @@ Lokálně: `npx wrangler@4.168.0 pages dev .` – `/api/dashboard` přijme jen t
 
 `GET /api/zone-settings` a `POST /api/zone-settings` (`functions/api/zone-settings.js`, logika
 `functions/_lib/zone-settings.js`) používá nástroj **Nástroje → Nastavení Cloudflare** ve WordPressu: stav a přepínání
-voleb zóny vlastní domény projektu ([2026-12-04] i omezení počtu požadavků na API a přesměrování `.pages.dev`) –
+voleb zóny vlastní domény projektu ([2026-12-04] i omezení počtu požadavků na API a přesměrování `.pages.dev`,
+[2026-12-08] bezpečnostní hlavičky `Strict-Transport-Security`, `frame-ancestors` a `Permissions-Policy`) –
 režim Pod útokem, kontrola integrity prohlížeče, platnost ověření, Bot Fight Mode,
 blokování AI robotů, AI Labyrinth, vlastní pravidla WAF proti pingbackům (`ddt-block-pingback-verification`: User-Agent
 „verifying pingback from“, `ddt-block-xmlrpc`: `/xmlrpc.php` a `/wp-trackback.php`), vývojový režim, Always Online,
@@ -262,6 +263,20 @@ SSL/TLS jen čte.
   `http_request_redirect` účtu (`ref` `ddt-pages-dev-redirect`). Cesty `ADMIN_API_PATHS` (API nástrojů WordPressu,
   které volají `.pages.dev`) výraz vynechá – **nové `functions/api/…` pro WordPress do seznamu přidat**, test to hlídá.
   Cílovou doménu dává token WordPressu (`site`), funkce ji přijme jen jako vlastní doménu projektu.
+- [2026-12-08] **Bezpečnostní hlavičky** – hodnota volby = hodnota hlavičky, vypnuto = `off`, pravidla upravená
+  v administraci Cloudflare = `custom` (jen stav, změnit na `custom` nejde). Stejná pravidla hodnot jako PHP
+  (`parseHsts()`, `parseFrameAncestors()`, `parsePermissionsPolicy()`) – při změně upravit obě strany.
+  - `strict_transport_security`: volba zóny `security_header` (`max-age=N[; includeSubDomains][; preload]`, doby jen
+    z `HSTS_MAX_AGES`, `preload` jen s rokem a `includeSubDomains`). PATCH pošle celý objekt
+    `strict_transport_security` – `nosniff` zůstane, vypnutí nechá dobu a příznaky (`enabled: false`).
+  - `frame_ancestors` a `permissions_policy`: pravidla fáze `http_response_headers_transform` zóny (`ref`
+    `ddt-header-frame-ancestors` a `ddt-header-permissions-policy`, výraz `true` = celá zóna, akce `rewrite`).
+    `frame-ancestors` přidá **samostatnou** hlavičku `Content-Security-Policy: frame-ancestors …` (operace `add`, CSP
+    webu s nonce z `_middleware.js` zůstane, prohlížeč dodrží obě), `Permissions-Policy` hlavičku nastaví (`set`).
+    První zapnutí pravidlo založí (sada fáze se vytvoří, jen když zóna žádnou nemá), změna přepíše celé pravidlo,
+    vypnutí = `enabled: false`. Pravidlo jiné než z nástroje (jiný výraz, operace, víc hlaviček) = `custom`; cizí
+    pravidla se stejnou hlavičkou funkce jen vypíše (`others`).
+  - Pravidla zóny platí pro vlastní doménu webu, **ne** pro `<projekt>.pages.dev`.
 
 Nastavení (jednou):
 
@@ -269,7 +284,9 @@ Nastavení (jednou):
    měnit nastavení) s oprávněními **Account → Cloudflare Pages → Read**, **Zone → Zone → Read** (nepovinné – název
    a tarif zóny), **Zone → Zone Settings → Edit**, **Zone → Zone WAF → Edit**, **Zone → Bot Management → Edit**,
    **Zone → Cache Purge → Purge**; [2026-12-04] pro přesměrování `.pages.dev` navíc **Account → Account Filter Lists →
-   Edit** a **Account → Bulk URL Redirects → Edit**. Account Resources = váš účet, Zone Resources = jen zóna domény webu.
+   Edit** a **Account → Bulk URL Redirects → Edit**; [2026-12-08] pro hlavičky `frame-ancestors` a `Permissions-Policy`
+   **Zone → Transform Rules → Edit** (HSTS stačí Zone Settings; kdyby Cloudflare hlásil chybu oprávnění i tak, přidat
+   **Account → Account Rulesets → Read**). Account Resources = váš účet, Zone Resources = jen zóna domény webu.
 2. `npx wrangler@4.168.0 pages secret put ZONE_SETTINGS_API_TOKEN --project-name <projekt>` a nové nasazení.
 3. Ve WordPressu vyplněné ID účtu a projekt (jako pro nástěnku).
 

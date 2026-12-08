@@ -8,6 +8,7 @@ NOTICE:'data-zone-settings-notice',
 ROW:'data-zone-setting',
 GROUP_LINK:'data-zone-settings-link',
 LOG:'data-zone-settings-log',
+WIDE:'data-zone-setting-wide',
 });
 const CONTROLS=Object.freeze({
 TOGGLE:'toggle',
@@ -16,7 +17,16 @@ SELECT:'select',
 ACTION:'action',
 READ_ONLY:'read-only',
 RATE_LIMIT:'rate-limit',
+HSTS:'hsts',
+FRAME_ANCESTORS:'frame-ancestors',
+PERMISSIONS_POLICY:'permissions-policy',
 });
+const HEADER_CONTROLS=Object.freeze([CONTROLS.HSTS,CONTROLS.FRAME_ANCESTORS,CONTROLS.PERMISSIONS_POLICY]);
+const FORM_ATTRIBUTE='data-setting-form';
+const HSTS_PATTERN=/^max-age=(0|[1-9]\d{0,8})(; includeSubDomains)?(; preload)?$/;
+const HEADER_CUSTOM='custom';
+const ALWAYS_USE_HTTPS_SETTING='always_use_https';
+const SPACES=/[\t\n\v\f\r ]+/g;
 const REDIRECT_SETTING='pages_dev_redirect';
 const RATE_LIMIT_ALL_PATHS='api';
 const RATE_LIMIT_PATTERN=/^([a-z]+(?:,[a-z]+)*);([1-9]\d{0,5});(\d{1,5});(\d{1,5})$/;
@@ -136,6 +146,76 @@ return rateLimitLabel(definition,value)??value;
 }
 return label??value;
 };
+const hstsConfig=function(options,value)
+{
+const match=HSTS_PATTERN.exec(String(value??''));
+if(!match||!options){
+return null;
+}
+const config={maxAge:Number(match[1]),includeSubdomains:Boolean(match[2]),preload:Boolean(match[3])};
+const allowed=options.maxAges.some(([seconds])=>Number(seconds)===config.maxAge)&&(!config.preload||(config.includeSubdomains&&config.maxAge>=options.preloadMinAge));
+return allowed?config:null;
+};
+const hstsValue=(options,config)=>options.maxAge+config.maxAge+(config.includeSubdomains?options.subdomains:'')+(config.preload?options.preload:'');
+const parseFrameAncestors=function(options,input)
+{
+const value=String(input??'').replace(SPACES,' ').replace(/^ | $/g,'');
+if(value===options.none){
+return{value};
+}
+if(value===''){
+return{error:text('frameAncestorsEmpty')};
+}
+if(value.length>options.maxLength){
+return{error:text('headerTooLong',formatNumber(options.maxLength))};
+}
+const pattern=new RegExp('^(?:'+options.sourceRegex+')$','i');
+const seen=new Set();
+for(const source of value.split(' ')){
+const key=source.toLowerCase();
+if(key===options.none){
+return{error:text('frameAncestorsNone')};
+}
+if(!pattern.test(source)){
+return{error:text('frameAncestorsBadSource',source)};
+}
+if(seen.has(key)){
+return{error:text('frameAncestorsDuplicate',source)};
+}
+seen.add(key);
+}
+return{value};
+};
+const normalizePermissions=(options,input)=>String(input??'').split(',')
+.map((member)=>member.replace(/^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g,'').replace(/\([\t\n\v\f\r ]+/g,'(').replace(/[\t\n\v\f\r ]+\)/g,')').replace(SPACES,' '))
+.filter((member)=>member!=='')
+.join(options.separator);
+const parsePermissions=function(options,input)
+{
+const value=normalizePermissions(options,input);
+if(value===''){
+return{error:text('permissionsEmpty')};
+}
+if(value.length>options.maxLength){
+return{error:text('headerTooLong',formatNumber(options.maxLength))};
+}
+const pattern=new RegExp('^'+options.memberRegex+'$');
+const members=[];
+for(const member of value.split(options.separator)){
+const match=pattern.exec(member);
+if(!match){
+return{error:text('permissionsBadMember',member)};
+}
+if(members.some(([feature])=>feature===match[1])){
+return{error:text('permissionsDuplicate',match[1])};
+}
+members.push([match[1],member.slice(match[1].length+1)]);
+}
+return{value,members};
+};
+const blockedFeatures=(options,members)=>options.used
+.filter(([feature])=>members.some(([name,allowlist])=>name===feature&&allowlist!=='*'&&!allowlist.slice(1,-1).split(' ').includes('self')))
+.map(([,label])=>label);
 const ajax=async function(fields,errorKey)
 {
 let response;
@@ -228,7 +308,7 @@ confirmButton.value=CONFIRM_VALUE;
 const cancelButton=element('button',[settings.classes.button],[text('cancel')]);
 cancelButton.type='submit';
 cancelButton.value='';
-form.append(element('p',[],[message]),element('p',[settings.classes.dialogButtons],[confirmButton,cancelButton]));
+form.append(...[message].flat().map((paragraph)=>element('p',[],[paragraph])),element('p',[settings.classes.dialogButtons],[confirmButton,cancelButton]));
 const{scrollX,scrollY}=window;
 const dialog=new Dialogic(title,{requireInteraction:true,silent:true,vibrate:0},settings.dialogicSettingsId);
 if(window.scrollX!==scrollX||window.scrollY!==scrollY){
@@ -264,6 +344,8 @@ class ZoneSettingsTool{
 #report=null;
 #zoneId='';
 #busy=false;
+#forms=new WeakMap();
+#detailsOpen=new Map();
 constructor(root)
 {
 this.#root=root;
@@ -273,11 +355,15 @@ this.#find(ATTRIBUTES.RELOAD)?.addEventListener('click',()=>this.load());
 root.addEventListener('click',(event)=>
 {
 const button=event.target instanceof Element?event.target.closest('button[data-value]'):null;
-const row=button?.closest('['+ATTRIBUTES.ROW+']');
+const row=button?.closest('['+ATTRIBUTES.ROW+'], ['+ATTRIBUTES.WIDE+']');
 if(button&&row&&!this.#busy){
-const id=row.getAttribute(ATTRIBUTES.ROW);
+const id=row.getAttribute(ATTRIBUTES.ROW)??row.getAttribute(ATTRIBUTES.WIDE);
 if(settings.definitions[id]?.control===CONTROLS.RATE_LIMIT&&button.dataset.value===''){
 this.#applyRateLimitForm(row,id);
+return;
+}
+if(HEADER_CONTROLS.includes(settings.definitions[id]?.control)&&button.dataset.value===''){
+this.#applyHeaderForm(row,id);
 return;
 }
 const select=row.querySelector('select');
@@ -291,7 +377,7 @@ if(rateLimitForm&&event.target.value===RATE_LIMIT_ALL_PATHS){
 this.#syncRateLimitPaths(rateLimitForm);
 return;
 }
-if(event.target instanceof HTMLSelectElement&&event.target.closest('['+ATTRIBUTES.ROW+']')&&!event.target.closest('['+RATE_LIMIT_FORM_ATTRIBUTE+']')){
+if(event.target instanceof HTMLSelectElement&&event.target.closest('['+ATTRIBUTES.ROW+']')&&!event.target.closest('['+RATE_LIMIT_FORM_ATTRIBUTE+'], ['+FORM_ATTRIBUTE+']')){
 const apply=event.target.parentElement.querySelector('button');
 if(apply){
 apply.dataset.disabled=String(event.target.value===event.target.dataset.current);
@@ -321,7 +407,7 @@ this.#notices[area]?.append(element('div',[settings.classes.notice,type,settings
 {
 this.#busy=busy;
 for(const control of this.#root.querySelectorAll('button, select, input')){
-if(control.hasAttribute(ATTRIBUTES.RELOAD)||control.closest('['+ATTRIBUTES.ROW+']')||control.closest('['+ATTRIBUTES.ZONE+']')){
+if(control.hasAttribute(ATTRIBUTES.RELOAD)||control.closest('['+ATTRIBUTES.ROW+'], ['+ATTRIBUTES.WIDE+']')||control.closest('['+ATTRIBUTES.ZONE+']')){
 control.disabled=busy||(control.dataset.disabled==='true');
 }
 }
@@ -463,6 +549,11 @@ const controlCell=row.cells[2];
 const prefix=settings.classes.statePrefix;
 stateCell.className=settings.classes.state;
 controlCell.replaceChildren();
+const wide=this.#wideRow(id);
+if(wide){
+wide.hidden=true;
+wide.cells[0]?.replaceChildren();
+}
 if(!state){
 stateCell.replaceChildren('—');
 return;
@@ -472,11 +563,16 @@ stateCell.classList.add(prefix+VALUE_STATES.UNKNOWN);
 stateCell.replaceChildren(text('unavailable',codeText(state.error.code,state.error.message)));
 if(id===REDIRECT_SETTING){
 stateCell.append(element('p',[settings.classes.description],[text('redirectPermission')]));
+}else if([CONTROLS.FRAME_ANCESTORS,CONTROLS.PERMISSIONS_POLICY].includes(definition.control)){
+stateCell.append(element('p',[settings.classes.description],[text('headerPermission')]));
 }
 return;
 }
 const value=String(state.value??'');
 const details=[];
+const notes=[];
+const header=HEADER_CONTROLS.includes(definition.control);
+const hsts=definition.control===CONTROLS.HSTS?hstsConfig(definition.hsts,value):null;
 let label=valueLabel(definition,value);
 let valueState=VALUE_STATES.OFF;
 if(definition.control===CONTROLS.ACTION){
@@ -485,10 +581,13 @@ label='—';
 if(value!==definition.onValue){
 label=text('underAttackOff',valueLabel(definition,value));
 }
+}else if(header&&value!==definition.offValue&&value!==HEADER_CUSTOM){
+label=this.#headerCode(definition,value);
 }
 if(definition.attention.includes(value)){
 valueState=VALUE_STATES.ATTENTION;
-}else if(value===definition.onValue||(definition.control===CONTROLS.SELECT&&value!=='')||definition.control===CONTROLS.READ_ONLY||(definition.control===CONTROLS.RATE_LIMIT&&value!==definition.offValue)){
+}else if(value===definition.onValue||(definition.control===CONTROLS.SELECT&&value!=='')||definition.control===CONTROLS.READ_ONLY||(definition.control===CONTROLS.RATE_LIMIT&&value!==definition.offValue)
+||(header&&value!==definition.offValue&&hsts?.maxAge!==0)){
 valueState=VALUE_STATES.ON;
 }
 if(definition.control!==CONTROLS.ACTION){
@@ -503,8 +602,25 @@ details.push(text('recommended',valueLabel(definition,definition.recommended)));
 if(state.exists===false&&id!==REDIRECT_SETTING){
 details.push(text('ruleMissing'));
 }
-if(state.customized){
+if(state.customized&&header){
+details.push(text('headerCustomized',state.raw??'—'));
+}else if(state.customized){
 details.push(text(definition.control===CONTROLS.RATE_LIMIT?'rateLimitCustomized':'ruleCustomized'));
+}
+if(hsts){
+details.push(hsts.maxAge===0?text('hstsZero'):text('hstsDuration',definition.hsts.maxAges.find(([seconds])=>Number(seconds)===hsts.maxAge)?.[1]??hsts.maxAge+' s'));
+if(hsts.maxAge>0&&zone?.values?.[ALWAYS_USE_HTTPS_SETTING]?.value===settings.definitions[ALWAYS_USE_HTTPS_SETTING]?.offValue){
+notes.push(text('hstsNoRedirect'));
+}
+}
+if(definition.control===CONTROLS.HSTS&&state.nosniff){
+notes.push(text('hstsNosniff'));
+}
+if(definition.control===CONTROLS.PERMISSIONS_POLICY&&value!==definition.offValue&&value!==HEADER_CUSTOM){
+details.push(text('permissionsCount',parsePermissions(definition.permissionsPolicy,value).members?.length??'?'));
+}
+if(header&&state.others?.length){
+notes.push(text('headerOthers',state.others.map((other)=>text('headerOther',other.description||other.id,other.operation)+(other.enabled?'':' – '+text('rateLimitOtherDisabled'))).join('; ')));
 }
 if(id===REDIRECT_SETTING){
 if(state.target&&value===definition.onValue){
@@ -523,7 +639,7 @@ if(!Number.isNaN(modified.getTime())){
 details.push(text('modifiedOn',formatTime(modified)));
 }
 }
-stateCell.replaceChildren(element('strong',[],[label]),...(details.length?[element('p',[settings.classes.description],[details.join(' · ')])]:[]));
+stateCell.replaceChildren(element('strong',[],[label]),...(details.length?[element('p',[settings.classes.description],[details.join(' · ')])]:[]),...notes.map((note)=>element('p',[settings.classes.description],[note])));
 if(definition.control===CONTROLS.READ_ONLY){
 controlCell.append(element('p',[settings.classes.description],[text('readOnly')]));
 return;
@@ -585,7 +701,290 @@ break;
 case CONTROLS.RATE_LIMIT:
 this.#renderRateLimitForm(controlCell,definition,state,value,button,zone);
 break;
+case CONTROLS.HSTS:
+this.#renderHstsForm(controlCell,id,definition,state,value,button);
+break;
+case CONTROLS.FRAME_ANCESTORS:
+this.#renderFrameAncestorsForm(controlCell,id,definition,state,value,button);
+break;
+case CONTROLS.PERMISSIONS_POLICY:
+controlCell.append(element('p',[settings.classes.description],[text('permissionsBelow')]));
+this.#renderPermissionsForm(wide,id,definition,state,value,button);
+break;
 }
+}
+#wideRow(id)
+{
+return[...this.#root.querySelectorAll('tr['+ATTRIBUTES.WIDE+']')].find((row)=>row.getAttribute(ATTRIBUTES.WIDE)===id)??null;
+}
+#headerCode(definition,value)
+{
+return element('code',[],[definition.header+': '+definition.headerPrefix+value]);
+}
+#headerForm(id,definition,value,button,{fields,compose,sync=null,after=null})
+{
+const form=element('div',[settings.classes.settingForm],fields);
+form.setAttribute(FORM_ATTRIBUTE,id);
+const preview=element('p',[settings.classes.headerPreview]);
+const notes=element('div');
+const apply=button(text('apply'),'',text('applyLabel',definition.label),true);
+const actions=element('p',[],[apply]);
+if(value!==definition.offValue){
+actions.append(' ',button(text('turnOff'),definition.offValue,text('turnOffLabel',definition.label)));
+}
+form.append(preview,notes,actions);
+const update=()=>
+{
+sync?.();
+const result=compose();
+if(result.error!==undefined){
+preview.dataset.invalid='';
+preview.replaceChildren(text('headerInvalid',result.error));
+}else{
+delete preview.dataset.invalid;
+preview.replaceChildren(text('headerPreview'),' ',this.#headerCode(definition,result.value));
+}
+notes.replaceChildren(...(after?.(result)??[]));
+apply.dataset.disabled=String(result.value===value);
+apply.disabled=this.#busy||apply.dataset.disabled==='true';
+};
+form.addEventListener('input',update);
+form.addEventListener('change',update);
+this.#forms.set(form,compose);
+update();
+return form;
+}
+#checkbox(field,key,checked)
+{
+const input=element('input');
+input.type='checkbox';
+input.dataset.field=field;
+input.checked=checked;
+input.disabled=this.#busy;
+return[input,element('div',[],[element('label',[],[input,' ',text(key)])])];
+}
+#renderHstsForm(cell,id,definition,state,value,button)
+{
+const options=definition.hsts;
+const fromZone=state.config?.maxAge>0?hstsConfig(options,hstsValue(options,state.config)):null;
+const initial=hstsConfig(options,value)??fromZone??hstsConfig(options,options.default);
+const idPrefix=ROOT_ID+'-hsts-';
+const maxAge=element('select');
+maxAge.id=idPrefix+'max-age';
+maxAge.dataset.field='maxAge';
+maxAge.disabled=this.#busy;
+for(const[seconds,ageLabel]of options.maxAges){
+const option=element('option',[],[ageLabel]);
+option.value=seconds;
+option.selected=Number(seconds)===initial?.maxAge;
+maxAge.append(option);
+}
+const maxAgeLabel=element('label',[],[text('hstsMaxAge')]);
+maxAgeLabel.htmlFor=maxAge.id;
+const[subdomains,subdomainsRow]=this.#checkbox('subdomains','hstsSubdomains',initial?.includeSubdomains??false);
+const[preload,preloadRow]=this.#checkbox('preload','hstsPreload',initial?.preload??false);
+const hint=element('p',[settings.classes.description],[text('hstsPreloadHint')]);
+hint.id=idPrefix+'preload-hint';
+preload.setAttribute('aria-describedby',hint.id);
+cell.append(this.#headerForm(id,definition,value,button,{
+fields:[element('p',[],[maxAgeLabel,' ',maxAge]),subdomainsRow,preloadRow,hint],
+sync:()=>
+{
+const allowed=subdomains.checked&&Number(maxAge.value)>=options.preloadMinAge;
+if(!allowed){
+preload.checked=false;
+}
+preload.dataset.disabled=String(!allowed);
+preload.disabled=this.#busy||!allowed;
+hint.hidden=allowed;
+},
+compose:()=>
+{
+const composed=hstsValue(options,{maxAge:Number(maxAge.value),includeSubdomains:subdomains.checked,preload:preload.checked});
+return hstsConfig(options,composed)?{value:composed}:{error:composed};
+},
+}));
+}
+#renderFrameAncestorsForm(cell,id,definition,state,value,button)
+{
+const options=definition.frameAncestors;
+const current=parseFrameAncestors(options,value).value??state.config??options.default;
+const name=ROOT_ID+'-frame-ancestors';
+const preset=options.presets.some(([choice])=>choice===current);
+const radio=(choice,checked)=>
+{
+const input=element('input');
+input.type='radio';
+input.name=name;
+input.value=choice;
+input.checked=checked;
+input.disabled=this.#busy;
+return input;
+};
+const fieldset=element('fieldset',[],[element('legend',[],[text('frameAncestorsLegend')])]);
+for(const[choice,choiceLabel]of options.presets){
+fieldset.append(element('div',[],[element('label',[],[radio(choice,choice===current),' ',choiceLabel])]));
+}
+const customRadio=radio('',!preset);
+const custom=element('input',[settings.classes.regularText]);
+custom.type='text';
+custom.id=name+'-custom';
+custom.dataset.field='custom';
+custom.value=preset?'':current;
+custom.spellcheck=false;
+custom.autocomplete='off';
+custom.disabled=this.#busy;
+custom.setAttribute('aria-label',text('frameAncestorsCustomLabel'));
+const hint=element('p',[settings.classes.description],[text('frameAncestorsHint')]);
+hint.id=name+'-hint';
+custom.setAttribute('aria-describedby',hint.id);
+custom.addEventListener('input',()=>
+{
+customRadio.checked=true;
+});
+fieldset.append(element('div',[],[element('label',[],[customRadio,' ',text('frameAncestorsCustom')]),' ',custom]),hint);
+cell.append(this.#headerForm(id,definition,value,button,{
+fields:[fieldset],
+compose:()=>
+{
+const checked=fieldset.querySelector('input[type="radio"]:checked');
+return parseFrameAncestors(options,checked&&checked.value!==''?checked.value:custom.value);
+},
+}));
+}
+#renderPermissionsForm(wide,id,definition,state,value,button)
+{
+const cell=wide?.cells[0];
+if(!cell){
+return;
+}
+const options=definition.permissionsPolicy;
+const allowlists=options.allowlists.map(([choice])=>choice).filter((choice)=>choice!=='');
+const initial=parsePermissions(options,value).members??(state.config?parsePermissions(options,state.config).members:null)??Object.entries(options.recommended);
+const idPrefix=ROOT_ID+'-permissions-';
+const selects=new Map();
+const summary=element('summary');
+const details=element('details',[],[summary]);
+details.open=this.#detailsOpen.get(id)??!state.exists;
+this.#detailsOpen.set(id,details.open);
+details.addEventListener('toggle',()=>this.#detailsOpen.set(id,details.open));
+for(const group of options.groups){
+const fieldset=element('fieldset',[settings.classes.permissions],[element('legend',[],[group.title])]);
+for(const[feature,featureLabel]of group.features){
+const select=element('select');
+select.id=idPrefix+feature;
+select.dataset.feature=feature;
+select.disabled=this.#busy;
+for(const[choice,choiceLabel]of options.allowlists){
+const option=element('option',[],[choiceLabel]);
+option.value=choice;
+select.append(option);
+}
+const label=element('label',[],[text('permissionsFeature',featureLabel,feature)]);
+label.htmlFor=select.id;
+fieldset.append(label,select);
+selects.set(feature,select);
+}
+details.append(fieldset);
+}
+const extra=element('input',[settings.classes.largeText]);
+extra.type='text';
+extra.id=idPrefix+'extra';
+extra.dataset.field='extra';
+extra.spellcheck=false;
+extra.autocomplete='off';
+extra.disabled=this.#busy;
+const extraLabel=element('label',[],[text('permissionsExtra')]);
+extraLabel.htmlFor=extra.id;
+const extraHint=element('p',[settings.classes.description],[text('permissionsExtraHint')]);
+extraHint.id=idPrefix+'extra-hint';
+extra.setAttribute('aria-describedby',extraHint.id);
+details.append(element('p',[],[extraLabel,element('br'),extra]),extraHint);
+const fill=(members)=>
+{
+const rest=[];
+for(const select of selects.values()){
+select.value='';
+}
+for(const[feature,allowlist]of members){
+const select=selects.get(feature);
+if(select&&select.value===''&&allowlists.includes(allowlist)){
+select.value=allowlist;
+}else{
+rest.push(feature+'='+allowlist);
+}
+}
+extra.value=rest.join(options.separator);
+};
+fill(initial);
+const recommended=element('button',[settings.classes.button],[text('permissionsRecommended')]);
+recommended.type='button';
+recommended.disabled=this.#busy;
+recommended.setAttribute('aria-label',text('permissionsRecommendedLabel'));
+const form=this.#headerForm(id,definition,value,button,{
+fields:[details,element('p',[],[recommended])],
+compose:()=>parsePermissions(options,[...[...selects].filter(([,select])=>select.value!=='').map(([feature,select])=>feature+'='+select.value),extra.value].join(',')),
+after:(result)=>
+{
+summary.replaceChildren(text('permissionsSummary',result.members?.length??[...selects.values()].filter((select)=>select.value!=='').length));
+const blocked=result.members?blockedFeatures(options,result.members):[];
+return blocked.length?[element('p',[settings.classes.description],[text('permissionsBlocked',blocked.join(', '))])]:[];
+},
+});
+recommended.addEventListener('click',()=>
+{
+if(!this.#busy){
+fill(Object.entries(options.recommended));
+form.dispatchEvent(new Event('change'));
+}
+});
+cell.replaceChildren(form);
+wide.hidden=false;
+}
+#applyHeaderForm(row,id)
+{
+const form=row.querySelector('['+FORM_ATTRIBUTE+']');
+const compose=form?this.#forms.get(form):null;
+if(!compose){
+return;
+}
+const result=compose();
+if(result.error!==undefined){
+this.#setNotice('change',settings.classes.noticeError,parts('headerInvalid',result.error));
+return;
+}
+this.change(id,result.value);
+}
+#headerConfirm(id,definition,value,zone)
+{
+const currentValue=String(zone?.values?.[id]?.value??'');
+const messages=[];
+if(definition.control===CONTROLS.HSTS){
+const next=hstsConfig(definition.hsts,value);
+const current=hstsConfig(definition.hsts,currentValue);
+const active=Boolean(current&&current.maxAge>0);
+if(next&&next.maxAge>0){
+if(!active){
+messages.push(text('hstsConfirmEnable'));
+}
+if(next.includeSubdomains&&!(active&&current.includeSubdomains)){
+messages.push(text('hstsConfirmSubdomains'));
+}
+if(next.preload&&!(active&&current.preload)){
+messages.push(text('hstsConfirmPreload'));
+}
+}
+}else if(definition.control===CONTROLS.PERMISSIONS_POLICY){
+const options=definition.permissionsPolicy;
+const next=parsePermissions(options,value).members;
+const current=currentValue!==definition.offValue?parsePermissions(options,currentValue).members??[]:[];
+const before=blockedFeatures(options,current);
+const blocked=next?blockedFeatures(options,next).filter((label)=>!before.includes(label)):[];
+if(blocked.length){
+messages.push(text('permissionsConfirm',blocked.join(', ')));
+}
+}
+return messages.length?messages:null;
 }
 #renderRedirectControl(cell,definition,state,value,button)
 {
@@ -714,11 +1113,18 @@ const zone=this.#zone();
 if(!definition||!zone||this.#busy){
 return;
 }
-const confirmText=replace?text('rateLimitReplaceConfirm',replace.name,replace.expression):definition.confirm?.[value];
+let confirmText=replace?text('rateLimitReplaceConfirm',replace.name,replace.expression):definition.confirm?.[value];
+if(!confirmText&&HEADER_CONTROLS.includes(definition.control)&&value!==definition.offValue){
+confirmText=this.#headerConfirm(id,definition,value,zone);
+}
 if(confirmText){
 let confirmed=false;
 try{
-const actionLabel=definition.control===CONTROLS.ACTION?text('purge'):([CONTROLS.SELECT,CONTROLS.RATE_LIMIT].includes(definition.control)?text('apply'):text('turnOn'));
+const actionLabel=definition.control===CONTROLS.ACTION
+?text('purge')
+:(definition.offValue!==null&&value===definition.offValue
+?text('turnOff')
+:([CONTROLS.SELECT,CONTROLS.RATE_LIMIT,...HEADER_CONTROLS].includes(definition.control)?text('apply'):text('turnOn')));
 confirmed=await confirmDialog(text('confirmTitle',definition.label),confirmText,actionLabel);
 }catch(error){
 console.error(error);

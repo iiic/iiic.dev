@@ -39,6 +39,15 @@
 *   ADMIN_API_PATHS: nástroje WordPressu volají API na .pages.dev (funguje i s režimem Pod útokem) a předběžný dotaz CORS
 *   přesměrování nenásleduje. Token potřebuje navíc oprávnění účtu Account Filter Lists a Bulk URL Redirects (Edit).
 *
+* [2026-12-08] Bezpečnostní hlavičky pro celou zónu (skupina „Bezpečnostní hlavičky“ v nástroji):
+* - strict_transport_security: volba zóny security_header (HSTS v SSL/TLS → Edge Certificates), hodnota volby = hodnota
+*   hlavičky (max-age=…; includeSubDomains; preload, parseHsts()). Změna pošle i ostatní pole (nosniff) se stávající hodnotou.
+* - frame_ancestors a permissions_policy: pravidla HEADER_RULES ve fázi HEADERS_PHASE zóny (Transform Rules → Response
+*   Header), hodnota volby = hodnota hlavičky (u frame-ancestors seznam zdrojů za názvem direktivy). frame-ancestors je
+*   vlastní politika Content-Security-Policy přidaná operací add – prohlížeč platí ji i politiku webu (nonce
+*   z functions/_middleware.js), operace set by politiku webu přepsala. Výraz pravidla je true = všechny požadavky zóny.
+*   Token potřebuje navíc oprávnění zóny Transform Rules (Edit).
+*
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
 * statického webu – upravovat ho ve šabloně.
 */
@@ -76,6 +85,9 @@ export const RATE_LIMIT_PHASE = 'http_ratelimit';
 /** @type {String} [2026-12-04] fáze Bulk Redirects – vstupní sada pravidel účtu */
 export const REDIRECT_PHASE = 'http_request_redirect';
 
+/** @type {String} [2026-12-08] fáze úprav hlaviček odpovědi (Transform Rules → Response Header) zóny */
+export const HEADERS_PHASE = 'http_response_headers_transform';
+
 /** @type {String} */
 export const ON = 'on';
 
@@ -106,6 +118,8 @@ export const KINDS = Object.freeze( {
 	PURGE: 'purge', // POST /zones/{zóna}/purge_cache { purge_everything } – oprávnění Cache Purge
 	RATE_LIMIT: 'rate-limit', // [2026-12-04] pravidlo RATE_LIMIT_RULE ve fázi RATE_LIMIT_PHASE zóny – oprávnění Zone WAF
 	PAGES_REDIRECT: 'pages-redirect', // [2026-12-04] Bulk Redirects účtu (PAGES_REDIRECT) – oprávnění Account Filter Lists a Bulk URL Redirects
+	HSTS: 'hsts', // [2026-12-08] volba zóny HSTS_SETTING (objekt strict_transport_security) – oprávnění Zone Settings
+	RESPONSE_HEADER: 'response-header', // [2026-12-08] pravidlo HEADER_RULES ve fázi HEADERS_PHASE zóny – oprávnění Transform Rules
 } );
 
 /**
@@ -210,6 +224,228 @@ export const PAGES_DEV_SUFFIX = '.pages.dev';
 /** @type {Object} [2026-12-04] čekání na zápis do seznamu přesměrování (asynchronní operace API) – v testech se mění */
 export const OPERATION_POLL = { attempts: 12, delay: 500 };
 
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-08] Bezpečnostní hlavičky: HSTS (volba zóny) a pravidla Transform Rules pro frame-ancestors a Permissions-Policy.
+// Stejná pravidla hodnot má WordPress (\VARS\CLOUDFLARE_SETTINGS::HSTS_…, FRAME_SOURCE_REGEX, PERMISSIONS_MEMBER_REGEX).
+
+/** @type {String} volba zóny s HSTS (value.strict_transport_security = { enabled, max_age, include_subdomains, preload, nosniff }) */
+export const HSTS_SETTING = 'security_header';
+
+/** @type {Number[]} s – doby max-age, které nabízí administrace Cloudflare (0 = prohlížeče HSTS zapomenou, 1–6 a 12 měsíců) */
+export const HSTS_MAX_AGES = Object.freeze( [ 0, 2592000, 5184000, 7776000, 10368000, 12960000, 15552000, 31536000 ] );
+
+/** @type {Number} s – nejkratší max-age pro preload (podmínka seznamu hstspreload.org, jinak preload nejde) */
+export const HSTS_PRELOAD_MIN_AGE = 31536000;
+
+/** @type {RegExp} hodnota volby strict_transport_security = hodnota hlavičky */
+const HSTS_PATTERN = /^max-age=(0|[1-9]\d{0,8})(; includeSubDomains)?(; preload)?$/;
+
+/** @type {Number} znaků hodnoty hlavičky z pravidla (frame-ancestors bez názvu direktivy, Permissions-Policy) */
+export const HEADER_VALUE_MAX_LENGTH = 1024;
+
+/** @type {String} hodnota volby pro pravidlo upravené v administraci Cloudflare (výraz, operace, jiné hlavičky, hodnota mimo pravidla) */
+export const HEADER_CUSTOM = 'custom';
+
+/** @type {String} výraz pravidel hlaviček – všechny požadavky zóny („All incoming requests“) */
+export const HEADER_RULE_EXPRESSION = 'true';
+
+/**
+* Jeden zdroj direktivy frame-ancestors: 'self', schéma (https:) nebo adresa ([schéma://]hostitel[:port][/cesta], hostitel
+* s tečkou, *.doména, * nebo localhost). 'none' smí být jen samo (parseFrameAncestors()). Holé self, none nebo off by byly
+* názvy hostitelů bez tečky – ty pravidlo odmítne. \VARS\CLOUDFLARE_SETTINGS::FRAME_SOURCE_REGEX
+*
+* @type {RegExp}
+*/
+const FRAME_SOURCE_PATTERN = /^(?:'self'|[a-z][a-z0-9+-]*:|(?:[a-z][a-z0-9+-]*:\/\/)?(?:\*|localhost|(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::(?:\d{1,5}|\*))?(?:\/[A-Za-z0-9._~!$&()*+=:@%\/-]*)?)$/i;
+
+/**
+* Jedna položka Permissions-Policy: funkce=* nebo funkce=(…) se self a původy v uvozovkách, oddělenými jednou mezerou;
+* () = nikdo. \VARS\CLOUDFLARE_SETTINGS::PERMISSIONS_MEMBER_REGEX
+*
+* @type {RegExp}
+*/
+const PERMISSIONS_MEMBER_PATTERN = /^([a-z][a-z0-9-]*)=(?:\*|\((?:(?:self|"https?:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?")(?: (?:self|"https?:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?"))*)?\))$/;
+
+/** @returns {?Object} hodnota volby strict_transport_security → { maxAge, includeSubdomains, preload }, nebo null (jen doby HSTS_MAX_AGES, preload jen s includeSubDomains a aspoň rokem) */
+export const parseHsts = function ( /** @type {*} */ value )
+{
+
+	/** @type {RegExpExecArray|null} */
+	const match = HSTS_PATTERN.exec( stringOf( value ) );
+
+	if ( !match ) {
+		return null;
+	}
+
+	/** @type {Object} */
+	const config = { maxAge: Number( match[ 1 ] ), includeSubdomains: Boolean( match[ 2 ] ), preload: Boolean( match[ 3 ] ) };
+
+	return HSTS_MAX_AGES.includes( config.maxAge ) && ( !config.preload || ( config.includeSubdomains && config.maxAge >= HSTS_PRELOAD_MIN_AGE ) ) ? config : null;
+};
+
+/** @returns {String} nastavení → hodnota hlavičky Strict-Transport-Security */
+export const hstsValue = ( /** @type {Object} */ config ) => `max-age=${ config.maxAge }${ config.includeSubdomains ? '; includeSubDomains' : '' }${ config.preload ? '; preload' : '' }`;
+
+/** @returns {Object} objekt strict_transport_security z API → { maxAge, includeSubdomains, preload } (i u vypnutého – formulář ho předvyplní) */
+export const hstsConfigOf = ( /** @type {*} */ sts ) => ( {
+	maxAge: Number.isInteger( sts?.max_age ) && sts.max_age >= 0 ? sts.max_age : 0,
+	includeSubdomains: sts?.include_subdomains === true,
+	preload: sts?.preload === true,
+} );
+
+/** @returns {String} objekt strict_transport_security z API → hodnota volby (OFF = Cloudflare hlavičku neposílá) */
+export const hstsValueOf = ( /** @type {*} */ sts ) => sts?.enabled === true ? hstsValue( hstsConfigOf( sts ) ) : OFF;
+
+/** @returns {?String} seznam zdrojů frame-ancestors (oddělených jednou mezerou, bez opakování) → týž text, nebo null */
+export const parseFrameAncestors = function ( /** @type {*} */ value )
+{
+
+	/** @type {String} */
+	const text = stringOf( value );
+
+	if ( text === '\'none\'' ) {
+		return text;
+	}
+	if ( text === '' || text.length > HEADER_VALUE_MAX_LENGTH ) {
+		return null;
+	}
+
+	/** @type {String[]} */
+	const sources = text.split( ' ' );
+
+	return sources.every( ( source ) => FRAME_SOURCE_PATTERN.test( source ) ) && new Set( sources.map( ( source ) => source.toLowerCase() ) ).size === sources.length ? text : null;
+};
+
+/** @returns {?String} hodnota Permissions-Policy (položky oddělené „, “, každá funkce jednou) → týž text, nebo null */
+export const parsePermissionsPolicy = function ( /** @type {*} */ value )
+{
+
+	/** @type {String} */
+	const text = stringOf( value );
+
+	if ( text === '' || text.length > HEADER_VALUE_MAX_LENGTH ) {
+		return null;
+	}
+
+	/** @type {String[]} */
+	const features = [];
+
+	for ( const member of text.split( ', ' ) ) {
+
+		/** @type {RegExpExecArray|null} */
+		const match = PERMISSIONS_MEMBER_PATTERN.exec( member );
+
+		if ( !match ) {
+			return null;
+		}
+		features.push( match[ 1 ] );
+	}
+	return new Set( features ).size === features.length ? text : null;
+};
+
+/**
+* Pravidla hlaviček, která nástroj spravuje (klíč = volba v SETTINGS): hlavička, operace (add přidá další hlavičku stejného
+* názvu, set ji nahradí), text před hodnotou volby a kontrola hodnoty. Pravidlo nástroj pozná podle ref, při prvním
+* zapnutí ho založí, úprava přepíše celé pravidlo, vypnutí ho jen vypne (v zóně zůstane).
+*
+* @type {Object<String, Object>}
+*/
+export const HEADER_RULES = Object.freeze( {
+	frame_ancestors: Object.freeze( {
+		ref: 'ddt-header-frame-ancestors',
+		description: 'DDT: hlavička Content-Security-Policy frame-ancestors – Nástroje → Nastavení Cloudflare ve WordPressu',
+		header: 'Content-Security-Policy',
+		operation: 'add', // vlastní politika vedle politiky webu (nonce) – set by ji přepsal
+		prefix: 'frame-ancestors ',
+		parse: parseFrameAncestors,
+	} ),
+	permissions_policy: Object.freeze( {
+		ref: 'ddt-header-permissions-policy',
+		description: 'DDT: hlavička Permissions-Policy – Nástroje → Nastavení Cloudflare ve WordPressu',
+		header: 'Permissions-Policy',
+		operation: 'set',
+		prefix: '',
+		parse: parsePermissionsPolicy,
+	} ),
+} );
+
+/** @returns {Object} pravidlo hlavičky pro hodnotu volby (tělo POST / PATCH) */
+export const headerRule = function ( /** @type {String} */ id, /** @type {String} */ value )
+{
+
+	/** @type {Object} */
+	const definition = HEADER_RULES[ id ];
+
+	return {
+		ref: definition.ref,
+		description: definition.description,
+		expression: HEADER_RULE_EXPRESSION,
+		action: 'rewrite',
+		action_parameters: { headers: { [ definition.header ]: { operation: definition.operation, value: definition.prefix + value } } },
+		enabled: true,
+	};
+};
+
+/** @returns {?Object} úprava hlavičky name v pravidle ({ operation, value }), název bez ohledu na velikost písmen */
+const headerChangeOf = function ( /** @type {*} */ rule, /** @type {String} */ name )
+{
+
+	/** @type {*} */
+	const headers = rule?.action_parameters?.headers;
+
+	if ( !headers || typeof headers !== 'object' ) {
+		return null;
+	}
+
+	/** @type {String|undefined} */
+	const key = Object.keys( headers ).find( ( header ) => header.toLowerCase() === name.toLowerCase() );
+
+	return key !== undefined && headers[ key ] && typeof headers[ key ] === 'object' ? headers[ key ] : null;
+};
+
+/**
+* Pravidlo nástroje ze zóny → stav volby: value (OFF = není nebo je vypnuté, HEADER_CUSTOM = upravené v administraci
+* Cloudflare), config (hodnota hlavičky podle pravidel nástroje, i u vypnutého – formulář ji předvyplní), raw (hodnota
+* hlavičky v pravidle, jak je).
+*
+* @returns {Object} { value, config, raw, customized }
+*/
+export const headerStateOf = function ( /** @type {String} */ id, /** @type {*} */ rule )
+{
+	if ( !rule ) {
+		return { value: OFF, config: null, raw: null, customized: false };
+	}
+
+	/** @type {Object} */
+	const definition = HEADER_RULES[ id ];
+
+	/** @type {?Object} */
+	const change = headerChangeOf( rule, definition.header );
+
+	/** @type {?String} */
+	const raw = typeof change?.value === 'string' ? change.value : null;
+
+	/** @type {?String} */
+	const config = raw !== null && raw.startsWith( definition.prefix ) ? definition.parse( raw.slice( definition.prefix.length ) ) : null;
+
+	/** @type {Boolean} */
+	const customized = rule.action !== 'rewrite'
+		|| rule.expression !== HEADER_RULE_EXPRESSION
+		|| Object.keys( rule.action_parameters?.headers ?? {} ).length !== 1
+		|| change?.operation !== definition.operation
+		|| config === null;
+
+	return { value: rule.enabled === false ? OFF : ( customized ? HEADER_CUSTOM : config ), config, raw, customized };
+};
+
+/** @returns {Object} cizí pravidlo zóny, které mění stejnou hlavičku (pro informaci v nástroji) */
+const foreignHeaderRule = ( /** @type {Object} */ rule, /** @type {String} */ name ) => ( {
+	id: stringOf( rule?.id ),
+	description: shortText( rule?.description ),
+	operation: stringOf( headerChangeOf( rule, name )?.operation ),
+	enabled: rule?.enabled !== false,
+} );
+
 /**
 * Volby, které nástroj čte a mění: id → { kind, values (povolené hodnoty změny – prázdné = jen ke čtení), field (bot
 * management), number (hodnota je v API číslo), boolean (v API true / false, tady on / off) }. Stejný seznam s popisky má
@@ -236,6 +472,9 @@ export const SETTINGS = Object.freeze( {
 	always_use_https: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
 	automatic_https_rewrites: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
 	min_tls_version: Object.freeze( { kind: KINDS.ZONE_SETTING, values: Object.freeze( [ '1.0', '1.1', '1.2', '1.3' ] ) } ),
+	strict_transport_security: Object.freeze( { kind: KINDS.HSTS, values: Object.freeze( [ OFF ] ) } ), // [2026-12-08] + každá hodnota, kterou přijme parseHsts()
+	frame_ancestors: Object.freeze( { kind: KINDS.RESPONSE_HEADER, values: Object.freeze( [ OFF ] ) } ), // [2026-12-08] + každá hodnota, kterou přijme parseFrameAncestors()
+	permissions_policy: Object.freeze( { kind: KINDS.RESPONSE_HEADER, values: Object.freeze( [ OFF ] ) } ), // [2026-12-08] + každá hodnota, kterou přijme parsePermissionsPolicy()
 	email_obfuscation: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
 	rocket_loader: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
 	hotlink_protection: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
@@ -627,6 +866,9 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 	/** @type {Object} [2026-12-04] pravidla rate limiting zóny, tarif zóny (plan.legacy_id) a přesměrování .pages.dev (stav účtu, stejný pro všechny zóny) */
 	const { rateLimits = { id: '', rules: [] }, plan = null, redirect = null, site = '', project = '' } = parts;
 
+	/** @type {Object} [2026-12-08] pravidla úprav hlaviček odpovědi zóny (fáze HEADERS_PHASE) */
+	const { headers = { id: '', rules: [] } } = parts;
+
 	/** @type {Map<String, Object>} */
 	const settingsById = new Map( ( Array.isArray( settings?.items ) ? settings.items : [] ).map( ( item ) => [ stringOf( item?.id ), item ] ) );
 
@@ -722,6 +964,60 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 				};
 				break;
 			}
+			case KINDS.HSTS: { // [2026-12-08]
+				if ( settings.error ) {
+					values[ id ] = { error: settings.error };
+					break;
+				}
+
+				/** @type {*} */
+				const item = settingsById.get( HSTS_SETTING );
+
+				/** @type {*} */
+				const sts = item?.value?.strict_transport_security;
+
+				if ( !sts || typeof sts !== 'object' ) {
+					values[ id ] = unavailable( HSTS_SETTING );
+					break;
+				}
+				values[ id ] = {
+					value: hstsValueOf( sts ),
+					editable: item.editable !== false,
+					modifiedOn: stringOf( item.modified_on ) || null,
+					timeRemaining: null,
+					config: hstsConfigOf( sts ), // i u vypnutého – formulář ho předvyplní
+					nosniff: sts.nosniff === true, // X-Content-Type-Options: nosniff – stejná volba zóny, změna ho zachová
+				};
+				break;
+			}
+			case KINDS.RESPONSE_HEADER: { // [2026-12-08]
+				if ( headers.error ) {
+					values[ id ] = { error: headers.error };
+					break;
+				}
+
+				/** @type {Object} */
+				const definition = HEADER_RULES[ id ];
+
+				/** @type {Object|undefined} */
+				const rule = headers.rules.find( ( item ) => item?.ref === definition.ref );
+
+				/** @type {Object} */
+				const state = headerStateOf( id, rule );
+
+				values[ id ] = {
+					value: state.value,
+					editable: true,
+					modifiedOn: stringOf( rule?.last_updated ) || null,
+					timeRemaining: null,
+					exists: Boolean( rule ),
+					customized: state.customized,
+					config: state.config,
+					raw: state.customized && state.raw !== null ? shortText( state.raw ) : null, // hodnota upraveného pravidla – nástroj ji ukáže
+					others: headers.rules.filter( ( item ) => item?.ref !== definition.ref && headerChangeOf( item, definition.header ) !== null ).map( ( item ) => foreignHeaderRule( item, definition.header ) ),
+				};
+				break;
+			}
 		}
 	}
 	return values;
@@ -733,7 +1029,7 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 */
 const readZone = async function ( /** @type {String} */ token, /** @type {Object} */ zone, /** @type {?Object} */ redirect = null, /** @type {Object} */ claims = {} )
 {
-	const [ details, settings, bots, rules, rateLimits ] = await Promise.all( [
+	const [ details, settings, bots, rules, rateLimits, headers ] = await Promise.all( [
 		section( async () => {
 
 			/** @type {*} */
@@ -745,13 +1041,14 @@ const readZone = async function ( /** @type {String} */ token, /** @type {Object
 		section( async () => ( { config: await cloudflareApi( token, `/zones/${ zone.id }/bot_management` ) } ) ),
 		section( () => readCustomRules( token, zone.id ) ),
 		section( () => readRuleset( token, `/zones/${ zone.id }`, RATE_LIMIT_PHASE ) ), // [2026-12-04]
+		section( () => readRuleset( token, `/zones/${ zone.id }`, HEADERS_PHASE ) ), // [2026-12-08] pravidla hlaviček
 	] );
 
 	return {
 		id: zone.id,
 		domains: zone.domains,
 		...( details.error ? { name: null, status: null, paused: false, plan: null, planId: null, detailsError: details.error } : details ),
-		values: shapeValues( { settings, bots, rules, rateLimits, plan: details.error ? null : details.planId, redirect, site: stringOf( claims.site ), project: stringOf( claims.project ) } ),
+		values: shapeValues( { settings, bots, rules, rateLimits, headers, plan: details.error ? null : details.planId, redirect, site: stringOf( claims.site ), project: stringOf( claims.project ) } ),
 		customRules: rules.error ? { error: rules.error } : { total: rules.rules.length }, // bezplatný tarif: 5 pravidel na zónu
 	};
 };
@@ -850,7 +1147,13 @@ export const changeOf = function ( /** @type {Object} */ payload )
 	};
 };
 
-/** @returns {Boolean} [2026-12-04] změna je povolená: volba ze SETTINGS a hodnota z jejích values (api_rate_limit i každá platná podle parseRateLimit()); replace jen u zapnutí rate limiting */
+/**
+* [2026-12-04] Změna je povolená: volba ze SETTINGS a hodnota z jejích values (api_rate_limit i každá platná podle
+* parseRateLimit()); replace jen u zapnutí rate limiting. [2026-12-08] Hlavičky: i každá hodnota podle parseHsts(),
+* resp. kontroly pravidla v HEADER_RULES (jen v přesném tvaru, jak ho skládá WordPress).
+*
+* @returns {Boolean}
+*/
 export const isAllowedChange = function ( /** @type {Object} */ change )
 {
 	if ( !hasSetting( change.setting ) ) {
@@ -861,7 +1164,10 @@ export const isAllowedChange = function ( /** @type {Object} */ change )
 	const definition = SETTINGS[ change.setting ];
 
 	/** @type {Boolean} */
-	const valueAllowed = definition.values.includes( change.value ) || ( definition.kind === KINDS.RATE_LIMIT && parseRateLimit( change.value ) !== null );
+	const valueAllowed = definition.values.includes( change.value )
+		|| ( definition.kind === KINDS.RATE_LIMIT && parseRateLimit( change.value ) !== null )
+		|| ( definition.kind === KINDS.HSTS && parseHsts( change.value ) !== null )
+		|| ( definition.kind === KINDS.RESPONSE_HEADER && HEADER_RULES[ change.setting ].parse( change.value ) === change.value );
 
 	return valueAllowed && ( change.replace === undefined || ( definition.kind === KINDS.RATE_LIMIT && change.value !== OFF ) );
 };
@@ -1003,6 +1309,87 @@ const applyPagesRedirect = async function ( /** @type {String} */ token, /** @ty
 };
 
 /**
+* [2026-12-08] HSTS: PATCH volby security_header s celým objektem strict_transport_security – ostatní pole (nosniff) se
+* stávající hodnotou. Vypnutí jen vypne posílání hlavičky (max-age a příznaky zůstanou pro další zapnutí).
+*
+* @returns {Promise<Object>} { before, after, modifiedOn }
+*/
+const applyHsts = async function ( /** @type {String} */ token, /** @type {String} */ zone, /** @type {String} */ value )
+{
+
+	/** @type {String} */
+	const path = `/zones/${ zone }/settings/${ HSTS_SETTING }`;
+
+	/** @type {*} */
+	const current = await cloudflareApi( token, path );
+
+	/** @type {*} */
+	const sts = current?.value?.strict_transport_security;
+
+	/** @type {?Object} */
+	const config = value === OFF ? null : parseHsts( value );
+
+	/** @type {Object} */
+	const kept = hstsConfigOf( sts );
+
+	/** @type {Object} */
+	const wanted = {
+		enabled: config !== null,
+		max_age: ( config ?? kept ).maxAge,
+		include_subdomains: ( config ?? kept ).includeSubdomains,
+		preload: ( config ?? kept ).preload,
+		nosniff: sts?.nosniff === true,
+	};
+
+	/** @type {*} */
+	const updated = await cloudflareApi( token, path, jsonRequest( 'PATCH', { value: { strict_transport_security: wanted } } ) );
+
+	return {
+		before: hstsValueOf( sts ),
+		after: hstsValueOf( updated?.value?.strict_transport_security ?? wanted ),
+		modifiedOn: stringOf( updated?.modified_on ) || null,
+	};
+};
+
+/**
+* [2026-12-08] Hlavička z HEADER_RULES: zapnutí / změna hodnoty založí pravidlo (na konec sady fáze, nebo novou sadu) nebo
+* přepíše celé existující (i upravené v administraci Cloudflare), vypnutí ho jen vypne.
+*
+* @returns {Promise<Object>} { before, after, created }
+*/
+const applyHeaderRule = async function ( /** @type {String} */ token, /** @type {String} */ zone, /** @type {String} */ id, /** @type {String} */ value )
+{
+
+	/** @type {String} */
+	const base = `/zones/${ zone }`;
+
+	/** @type {Object} */
+	const ruleset = await readRuleset( token, base, HEADERS_PHASE );
+
+	/** @type {Object|undefined} */
+	const existing = ruleset.rules.find( ( item ) => item?.ref === HEADER_RULES[ id ].ref );
+
+	/** @type {String} */
+	const before = headerStateOf( id, existing ).value;
+
+	/** @type {Function} */
+	const rulePath = ( /** @type {*} */ ruleId ) => `${ base }/rulesets/${ ruleset.id }/rules/${ stringOf( ruleId ) }`;
+
+	if ( value === OFF ) {
+		if ( existing && existing.enabled !== false ) {
+			await cloudflareApi( token, rulePath( existing.id ), jsonRequest( 'PATCH', ruleBody( existing, { enabled: false } ) ) );
+		}
+		return { before, after: OFF, created: false };
+	}
+	if ( existing ) {
+		await cloudflareApi( token, rulePath( existing.id ), jsonRequest( 'PATCH', headerRule( id, value ) ) );
+		return { before, after: value, created: false };
+	}
+	await addRule( token, base, HEADERS_PHASE, ruleset.id, headerRule( id, value ) );
+	return { before, after: value, created: true };
+};
+
+/**
 * Provede změnu jedné volby (už ověřené) a vrátí hodnotu před ní a po ní. [2026-12-04] replace = ID cizího pravidla rate
 * limiting k nahrazení, claims = údaje tokenu (účet, projekt a site pro přesměrování .pages.dev).
 *
@@ -1113,6 +1500,10 @@ export const applySetting = async function ( /** @type {String} */ token, /** @t
 			return { ...result, ...await applyRateLimit( token, zone, value, replace ) };
 		case KINDS.PAGES_REDIRECT: // [2026-12-04]
 			return { ...result, ...await applyPagesRedirect( token, claims, value ) };
+		case KINDS.HSTS: // [2026-12-08]
+			return { ...result, ...await applyHsts( token, zone, value ) };
+		case KINDS.RESPONSE_HEADER: // [2026-12-08]
+			return { ...result, ...await applyHeaderRule( token, zone, id, value ) };
 	}
 	throw new HttpError( 400, ZONE_ERRORS.NOT_ALLOWED, `Volbu ${ id } nástroj neumí změnit.` );
 };

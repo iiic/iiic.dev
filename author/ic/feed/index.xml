@@ -10,7 +10,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <atom:link href="https://iiic.dev/author/ic/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/</link>
 <description>Web tech, pluginy, scripty, knihovny, pure JS, opensource</description>
-<lastBuildDate>Sun, 06 Dec 2026 16:03:27 +0000</lastBuildDate>
+<lastBuildDate>Sun, 06 Dec 2026 18:24:20 +0000</lastBuildDate>
 <language>cs</language>
 <sy:updatePeriod>
 	hourly	</sy:updatePeriod>
@@ -18,11 +18,114 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 	1	</sy:updateFrequency>
 <generator>https://wordpress.org/?v=7.1.5</generator>
 <item>
+<title>Image Info – inspect images and their metadata in Firefox</title>
+<link>https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/</link>
+<comments>https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Sun, 06 Dec 2026 18:24:20 +0000</pubDate>
+<category><![CDATA[Nezařazené]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=543</guid>
+<description><![CDATA[Image Info is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images, [&#8230;]]]></description>
+<content:encoded><![CDATA[
+<p class="wp-block-paragraph"><strong>Image Info</strong> is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images, so it does not download every image again just to inspect it.</p>
+
+
+<div class="wp-block-buttons is-layout-flex wp-block-buttons-is-layout-flex">
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://addons.mozilla.org/cs/firefox/addon/image-info-extension/">Get Image Info for Firefox</a></div>
+
+
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://github.com/iiic/imageInfo">View source on GitHub</a></div>
+
+
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://github.com/iiic/imageInfo#readme">Read the documentation</a></div>
+</div>
+
+<div class="wp-block-image">
+<figure class="aligncenter size-full"><img decoding="async" width="128" height="128" src="https://iiic.dev/wp-content/uploads/2026/12/image-info-icon.png" alt="Image Info Firefox extension icon" class="wp-image-544"/><figcaption class="wp-element-caption">The Image Info icon from its official Mozilla Add-ons listing. The project does not publish product screenshots.</figcaption></figure>
+</div>
+
+<h2 class="wp-block-heading">At a glance</h2>
+
+
+<figure class="wp-block-table"><table class="has-fixed-layout"><tbody>
+<tr><th scope="row">Current version</th><td>1.0.0, according to the Mozilla Add-ons listing</td></tr>
+<tr><th scope="row">Platform</th><td>Firefox 109 and newer</td></tr>
+<tr><th scope="row">Developer</th><td>ic</td></tr>
+<tr><th scope="row">License</th><td>CC BY-SA 4.0</td></tr>
+<tr><th scope="row">Install</th><td><a href="https://addons.mozilla.org/cs/firefox/addon/image-info-extension/">Mozilla Add-ons</a></td></tr>
+<tr><th scope="row">Source and documentation</th><td><a href="https://github.com/iiic/imageInfo">GitHub repository and README</a></td></tr>
+</tbody></table></figure>
+
+
+<h2 class="wp-block-heading">What Image Info can show</h2>
+
+
+<ul class="wp-block-list">
+<li><strong>Where an image is used:</strong> image elements, picture sources, CSS backgrounds, icons, SVG images, video posters and preloads, including rendered and natural dimensions and whether an image is hidden or outside the visible area.</li>
+<li><strong>How it loaded:</strong> loading status, cache use, protocol, IP address, loading time, transferred and decoded size, redirects and available HTTP response headers.</li>
+<li><strong>File details and metadata:</strong> format, dimensions, colors, animation frames and color profile, plus available EXIF, XMP and IPTC fields such as camera or lens, capture date, author, copyright and GPS coordinates.</li>
+<li><strong>Useful warning badges:</strong> potential tracking pixels, mixed content, oversized or large images, missing alternative text or dimensions, mismatched file types and embedded thumbnails.</li>
+<li><strong>Image actions and filters:</strong> search and sort the listing, ignore small images, hide images no longer on the page, save an image from the browser, download it, load missing information, view its thumbnail, remove it from the document or keep a record.</li>
+</ul>
+
+
+<h2 class="wp-block-heading">Getting started</h2>
+
+
+<p class="wp-block-paragraph">Install the extension from Mozilla Add-ons and open its toolbar button to inspect the current tab. The same image list is available in the Image Info sidebar (View → Sidebar → Image Info). Use Refresh to examine the page again; the sidebar can also be configured to follow tabs automatically.</p>
+
+
+<p class="wp-block-paragraph">On first use, the welcome page explains the permissions and lets you grant them. Reload a page after granting access: Image Info cannot show response headers for images that loaded before header recording was enabled. Optional settings can also enable reading metadata from images of other origins as they load, which requires additional permissions and is off by default.</p>
+
+
+<h2 class="wp-block-heading">Permissions and privacy</h2>
+
+
+<figure class="wp-block-table"><table class="has-fixed-layout"><thead><tr><th>Permission</th><th>When requested</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>storage</code></td><td>At installation</td><td>Save settings and local records.</td></tr>
+<tr><td><code>activeTab</code></td><td>At installation</td><td>Access the active tab&#8217;s address.</td></tr>
+<tr><td><code>&lt;all_urls&gt;</code> and <code>scripting</code></td><td>On request</td><td>List page images and read image data available in the browser cache.</td></tr>
+<tr><td><code>webRequest</code></td><td>On request</td><td>Record image response headers.</td></tr>
+<tr><td><code>webRequestBlocking</code> and <code>webRequestFilterResponse</code></td><td>On request; off by default</td><td>Read metadata from images of other origins while they load.</td></tr>
+<tr><td><code>notifications</code></td><td>On request; off by default</td><td>Show alerts for configured notices and serial-number matches.</td></tr>
+</tbody></table></figure>
+
+
+<p class="wp-block-paragraph">The Mozilla listing declares no data collection, and the project says that the extension sends nothing off the device. Some actions—<em>Load information</em>, <em>Download</em> and <em>Thumbnail</em>—can request the image again from its original server. Image metadata can contain sensitive details such as GPS coordinates, dates or camera and lens serial numbers. The extension also has a local “Permanently recorded images” list; by default, images with camera or lens serial numbers are recorded automatically. Review the settings before using it on private photos or sharing its results.</p>
+
+
+<h2 class="wp-block-heading">Frequently asked questions</h2>
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Does it download every image to inspect it?</summary>
+<p class="wp-block-paragraph">No. It reads what the browser already has, including cached, data: and blob: images. The separate Load information, Download and Thumbnail actions may fetch an image again.</p>
+</details>
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Can it display GPS coordinates?</summary>
+<p class="wp-block-paragraph">Yes, when GPS data is present in the image metadata. The README notes that coordinates can link to OpenStreetMap. Treat location and device identifiers as sensitive information.</p>
+</details>
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Does it work with AnalyticExtension?</summary>
+<p class="wp-block-paragraph">Image Info works on its own. If AnalyticExtension is also installed and its settings allow modules from other extensions, Image Info can provide its module there too; its recording and records remain with Image Info.</p>
+</details>
+
+
+<h2 class="wp-block-heading">Support and license</h2>
+
+
+<p class="wp-block-paragraph">For the source, setup details and project notes, visit the <a href="https://github.com/iiic/imageInfo">GitHub repository</a>. The Mozilla listing links to <a href="https://github.com/iiic/imageInfo/pulls">GitHub pull requests</a> for support; the listed support email is <a href="mailto:ic.czech+imageInfo@gmail.com">ic.czech+imageInfo@gmail.com</a>. The project is distributed under the <a href="https://github.com/iiic/imageInfo/blob/main/LICENSE">Creative Commons Attribution-ShareAlike 4.0 license</a>.</p>
+]]></content:encoded>
+<wfw:commentRss>https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
+<item>
 <title>Doomscrolling může být hrozbou veřejnému zdraví</title>
 <link>https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</link>
 <dc:creator><![CDATA[ic]]></dc:creator>
 <pubDate>Fri, 27 Nov 2026 08:06:23 +0000</pubDate>
-<category><![CDATA[Nezařazené]]></category>
+<category><![CDATA[Články]]></category>
 <category><![CDATA[doomscrolling]]></category>
 <category><![CDATA[Medicína]]></category>
 <category><![CDATA[psychologie]]></category>
@@ -150,7 +253,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 
 
 
-<figure class="wp-block-image size-full"><img decoding="async" width="1680" height="1388" src="https://iiic.dev/wp-content/uploads/2026/11/style-switch-help-page.png" alt="The StyleSwitch help page in the WordPress administration with its contents and the section How it works" class="wp-image-308"/><figcaption class="wp-element-caption">The help page for beginners, opened by the link Help at the plugin on the Plugins screen.</figcaption></figure>
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="1680" height="1388" src="https://iiic.dev/wp-content/uploads/2026/11/style-switch-help-page.png" alt="The StyleSwitch help page in the WordPress administration with its contents and the section How it works" class="wp-image-308"/><figcaption class="wp-element-caption">The help page for beginners, opened by the link Help at the plugin on the Plugins screen.</figcaption></figure>
 
 
 
@@ -475,15 +578,17 @@ body {
 <comments>https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/#respond</comments>
 <dc:creator><![CDATA[ic]]></dc:creator>
 <pubDate>Tue, 06 Oct 2026 10:27:12 +0000</pubDate>
-<category><![CDATA[Nezařazené]]></category>
+<category><![CDATA[Články]]></category>
 <guid isPermaLink="false">https://iiic.dev/?p=525</guid>
 <description><![CDATA[tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15 [&#8230;]]]></description>
 <content:encoded><![CDATA[
 <p class="wp-block-paragraph"><strong>tabGroups</strong> is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them.</p>
 
 
+
 <div class="wp-block-buttons is-layout-flex wp-block-buttons-is-layout-flex">
 <div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://addons.mozilla.org/cs/firefox/addon/tabgroups/">Get tabGroups for Firefox</a></div>
+
 
 
 <div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://github.com/iiic/tabGroups">Source code on GitHub</a></div>
@@ -491,36 +596,33 @@ body {
 
 
 
-<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="986" height="46" src="https://iiic.dev/wp-content/uploads/2026/12/snapshot.png" alt="Firefox tabs arranged into time-based groups in the browser tab strip." class="wp-image-530"/><figcaption class="wp-element-caption">Example of tabs arranged in automatic day-based groups.</figcaption></figure>
-
-
 <h2 class="wp-block-heading">At a glance</h2>
 
 
-<figure class="wp-block-table"><table class="has-fixed-layout"><tbody>
-<tr><th scope="row">Latest version</th><td>1.0.5 (15 November 2026)</td></tr>
-<tr><th scope="row">Browser</th><td>Firefox 109 or later</td></tr>
-<tr><th scope="row">Installation</th><td><a href="https://addons.mozilla.org/cs/firefox/addon/tabgroups/">Mozilla Add-ons</a></td></tr>
-<tr><th scope="row">Source code</th><td><a href="https://github.com/iiic/tabGroups">GitHub repository</a></td></tr>
-<tr><th scope="row">Issues and suggestions</th><td><a href="https://github.com/iiic/tabGroups/issues/new/choose">GitHub issue tracker</a></td></tr>
-<tr><th scope="row">Data collection</th><td>Mozilla Add-ons lists no data collection for the extension.</td></tr>
-</tbody></table></figure>
+
+<figure class="wp-block-table"><table class="has-fixed-layout"><tbody><tr><th scope="row">Latest version</th><td>1.0.5 (15 November 2026)</td></tr><tr><th scope="row">Browser</th><td>Firefox 109 or later</td></tr><tr><th scope="row">Installation</th><td><a href="https://addons.mozilla.org/cs/firefox/addon/tabgroups/">Mozilla Add-ons</a></td></tr><tr><th scope="row">Source code</th><td><a href="https://github.com/iiic/tabGroups">GitHub repository</a></td></tr><tr><th scope="row">Issues and suggestions</th><td><a href="https://github.com/iiic/tabGroups/issues/new/choose">GitHub issue tracker</a></td></tr><tr><th scope="row">Data collection</th><td>Mozilla Add-ons lists no data collection for the extension.</td></tr></tbody></table></figure>
+
 
 
 <h2 class="wp-block-heading">How it works</h2>
 
 
+
 <p class="wp-block-paragraph">Tabs that are not already in a custom group are organized into nine time-based groups, from today and yesterday through to last year. The groups advance after midnight, so tabs move along with time instead of accumulating in one long, unstructured strip.</p>
+
 
 
 <ul class="wp-block-list">
 <li><strong>Sort by creation time</strong> to keep a tab with the day it was opened.</li>
 
 
+
 <li><strong>Sort by last use</strong> to bring a tab into today&#8217;s group when you return to it.</li>
 
 
+
 <li><strong>Choose how groups behave</strong> by setting their names, colors and whether they start collapsed.</li>
+
 
 
 <li><strong>Control tab dragging</strong> to decide whether tabs can be moved manually between the automatically managed groups.</li>
@@ -531,13 +633,17 @@ body {
 <figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="334" height="384" src="https://iiic.dev/wp-content/uploads/2026/12/popup.png" alt="The tabGroups popup showing time-based groups and controls for regrouping and settings." class="wp-image-529"/><figcaption class="wp-element-caption">The popup summarizes the groups and offers shortcuts for regrouping, settings and identifying managed tabs.</figcaption></figure>
 
 
+
 <h2 class="wp-block-heading">Bookmarks and permissions</h2>
+
 
 
 <p class="wp-block-paragraph">An optional advanced setting can create groups from bookmarks or bookmark domains. This feature is off unless you choose to use it; enabling it asks for the additional bookmarks and tabs permissions. The extension does not need bookmark access for its time-based grouping.</p>
 
 
+
 <h2 class="wp-block-heading">Installation and settings</h2>
+
 
 
 <p class="wp-block-paragraph">Install tabGroups from the <a href="https://addons.mozilla.org/cs/firefox/addon/tabgroups/">Firefox Add-ons listing</a>. After installation, open the extension&#8217;s settings to choose the sorting method and adjust the groups. You can also configure a prefix for group names, which helps distinguish them from groups you create yourself.</p>
@@ -547,7 +653,9 @@ body {
 <figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="816" height="922" src="https://iiic.dev/wp-content/uploads/2026/12/options.png" alt="The tabGroups settings page with the sorting mode, group names and colors, and bookmark-based groups." class="wp-image-528"/><figcaption class="wp-element-caption">Settings for automatic tab groups, including the selected sorting rule, group colors and bookmark options.</figcaption></figure>
 
 
+
 <h2 class="wp-block-heading">Development</h2>
+
 
 
 <p class="wp-block-paragraph">tabGroups is developed openly on <a href="https://github.com/iiic/tabGroups">GitHub</a>. The repository includes the extension source, tests and development instructions. Report a bug or suggest an improvement through the <a href="https://github.com/iiic/tabGroups/issues/new/choose">issue tracker</a>.</p>
@@ -1058,34 +1166,6 @@ closingButton.addEventListener( <span class="hljs-string">'click'</span>, ( <spa
 <p>Repositář na Githubu <a href="https://github.com/iiic/dialogic-polyfill">https://github.com/iiic/dialogic-polyfill</a></p>
 ]]></content:encoded>
 <wfw:commentRss>https://iiic.dev/javascript-dialog-stylovani-a-polyfill/feed/index.xml</wfw:commentRss>
-<slash:comments>0</slash:comments>
-</item>
-<item>
-<title>Svoboda pro port 80 (na Windows 10)</title>
-<link>https://iiic.dev/svoboda-pro-port-80-na-windows-10/</link>
-<comments>https://iiic.dev/svoboda-pro-port-80-na-windows-10/#respond</comments>
-<dc:creator><![CDATA[ic]]></dc:creator>
-<pubDate>Sun, 12 May 2019 18:27:00 +0000</pubDate>
-<category><![CDATA[Články]]></category>
-<guid isPermaLink="false">https://iiic.dev/?p=273</guid>
-<description><![CDATA[Anabáze o portu 80 ve Windows 10. Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně … Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají [&#8230;]]]></description>
-<content:encoded><![CDATA[<p><strong>Anabáze o portu 80 ve Windows 10.</strong></p>
-<p>Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně …</p>
-<p>Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají často zbytečně obsáhlé a šílené grafické prostředí tvořené pomocí webview nejsou nic nezvyklého.</p>
-<p><strong>Nejlepší vodítko?</strong> V Hlavičce té 404-ky je <code>server: Microsoft-HTTPAPI/2.0</code> . <strong>To by měl být IIS!</strong></p>
-<p>Průzkum portů pomocí <code>netstat -anb</code> moc nepomohla, ta totiž zjistila, že na portu 80 je &#8222;system&#8220; s PID 4 . Takže průzkum Služeb windows. Tam jsem se chvíli bavil odhadováním, jaká služba by to asi mohla být. Ale nic jako ostatními <a href="https://social.technet.microsoft.com/Forums/ie/en-US/bcc1f713-1fc9-42c9-8b9e-0a172d34c1c6/microsofthttpapi20-listening-on-port-80-in-new-windows-10-installation-why?forum=win10itpronetworking">na netu</a> doporučované &#8222;Web Deployment Agent Service&#8220; ani &#8222;World Wide Web Publishing Service&#8220;, ani &#8222;SQL Server Reporting Services&#8220; tam nemám. Jenže vůbec názvy služeb jsou přeložené do češtiny, takže trocha improvizace a zkoušení vypínání všeho co má v názvu web či http či sql. Nepomohlo <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f641.png" alt="🙁" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-<p>Všude na internetu doporučují IIS, jenže ten ani nemám nainstalovaný. Ale OK, zkontroluji to znovu… takže <code>appwiz.cpl</code> tam &#8222;Zapnout nebo vypnout funkce Windows&#8220;, a skutečně &#8222;Internetová Informační služba&#8220; kompletně odinstalována, ani žádná z mnoha součástí v systému není.</p>
-<p>Že by tam byl nějaký pozůstatek ? Jedna z internetových rad je IIS nainstalovat a následně odinstalovat, čímž by se mělo všechno odebrat. Tak hurá do toho.</p>
-<p>Po instalaci je skutečně na localhostu nějaký obsah (jiný než 404-ka). Pomocí <code>IISAdmin</code> se dá dokonce ovládat… tak jak ho vypnout? <code>net stop http</code>. A skutenčně, po vypnutí je port 80 svobodný a volný <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f642.png" alt="🙂" class="wp-smiley" style="height: 1em; max-height: 1em;" /> .</p>
-<p>Takže je tu čas IIS zase odebrat. Což vyžaduje následně restart Windows, ale poté NE!!! Port 80 zase blokovaný. Zkouším tedy znovu zastavit IIS jenže <code>IISAdmin</code> příkazy nefungují. Pochopitelně, nemám totiž IIS. Ani <code>net stop http</code> nefunguje.</p>
-<p>Naštěstí <a href="https://support.microsoft.com/en-us/help/2597817/http-service-cannot-be-stopped-when-the-microsoft-web-deployment-servi">Microsoft přesně k tomu má nějakou nápovědu</a>, kde se dozvím, že si to můžu nechat opravit automaticky, nebo snadno spustit script v Powershell-u. Takže samozřejmě powershell script. Ten ale selže na tom, že nemám nainstalované <code>MsDepSvc</code>, no nic, tak skvělé a úžasné &#8222;Automatic FIX&#8220;… ajaj &#8222;Microsoft Easy Fix solutions are no longer supported&#8220;, no nic, tudy cesta nepovede. <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f641.png" alt="🙁" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-<p>Prostě nejde ovládat IIS, když ho nemám. Takže co? To mám mít nainstalovaný IIS, abych ho mohl vždy vypnout a použít jiný server (nGinx)? Sice by to takhle šlo, ale smysl to moc nedává. <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f600.png" alt="😀" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-<p>Zase se tedy zaměřuji na hlavičku <code>Microsoft-HttpApi/2.0</code> . Google vrací na první pozici SERP-u stránku <a href="https://stackoverflow.com/questions/35277668/get-request-to-iis-returns-microsoft-httpapi-2-0">https://stackoverflow.com/questions/35277668/get-request-to-iis-returns-microsoft-httpapi-2-0</a> . Kde se dozvím, že hlavičku mohu vypnout, což sice není to, co jsem chtěl, ale alezpoň mi to může napovědět jestli to sakra je a nebo není ten IIS ! A ono jo, změnou v registru mohu hlavičku zrušit. Na localhostu stále 404, ale už bez hlavičky, která mě sem dovedla. To vypadá nadějně!</p>
-<p>Takže na stejné cestě v registru windows mohou být i další ovládací prvky. A je jich plno, dokumentace je bohatá.</p>
-<p>A konečně to hlavní, v <code>regedit</code> na cestě <code>HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\HTTP</code> je retrězec type <code>REG_DWORD</code> pojmenovaný <code>Start</code> a má binární hodnotu <code>3</code> … změnou na <code>4</code> se konečně(!) ten pozůstatek či runtime (či jak to nazvat) IIS nenastartuje a port 80 je můj.</p>
-<p>Není to sice tak elegantní, jako možnost přijít na ten zlobivý kus software a úplně ho odebrat, ale i jeho vypnutí mi bude muset stačit. Snad mě nebude budit ze sna, že tam někde ta mrcha je a číhá na svůj čas <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f600.png" alt="😀" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-]]></content:encoded>
-<wfw:commentRss>https://iiic.dev/svoboda-pro-port-80-na-windows-10/feed/index.xml</wfw:commentRss>
 <slash:comments>0</slash:comments>
 </item>
 </channel>

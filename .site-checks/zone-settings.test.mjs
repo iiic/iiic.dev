@@ -7,6 +7,9 @@
 * [2026-12-04] + rate limiting API webu (hodnota volby, limity tarifu, založení / úprava / vypnutí pravidla, nahrazení
 * cizího pravidla) a přesměrování .pages.dev (Bulk Redirects účtu: seznam, položka, čekání na zápis, pravidlo, cíl jen
 * vlastní doména projektu, cesty API pro nástroje WordPressu podle functions/api/).
+* [2026-12-08] + bezpečnostní hlavičky: HSTS (volba security_header, hodnota volby = hlavička, nosniff zůstane), pravidla
+* Transform Rules pro frame-ancestors (add vedle CSP webu) a Permissions-Policy (hodnoty, založení, úprava, vypnutí,
+* pravidlo upravené v Cloudflare, cizí pravidlo se stejnou hlavičkou).
 *
 * Spouští ho .site-checks/check-site.php (kontrola „testy-api“). Ručně: cd .site-checks && node --test zone-settings.test.mjs
 *
@@ -22,6 +25,14 @@ import {
 	API_TOKEN_SECRET,
 	CUSTOM_RULES,
 	CUSTOM_RULES_PHASE,
+	HEADER_CUSTOM,
+	HEADER_RULE_EXPRESSION,
+	HEADER_RULES,
+	HEADER_VALUE_MAX_LENGTH,
+	HEADERS_PHASE,
+	HSTS_MAX_AGES,
+	HSTS_PRELOAD_MIN_AGE,
+	HSTS_SETTING,
 	KINDS,
 	OFF,
 	ON,
@@ -38,7 +49,14 @@ import {
 	buildZoneSettingsReport,
 	changeOf,
 	handleZoneSettingsRequest,
+	headerRule,
+	headerStateOf,
+	hstsValue,
+	hstsValueOf,
 	isAllowedChange,
+	parseFrameAncestors,
+	parseHsts,
+	parsePermissionsPolicy,
 	parseRateLimit,
 	rateLimitConfigOf,
 	rateLimitExpression,
@@ -124,6 +142,10 @@ const FOREIGN_RULE = 'f'.repeat( 32 );
 const notFound = () => failure( 404, 'Could not find entrypoint ruleset' );
 const noRedirect = { [ 'GET ' + LISTS_ROUTE ]: () => ok( [] ), [ 'GET ' + REDIRECT_ENTRYPOINT ]: notFound }; // účet bez přesměrování
 
+// [2026-12-08] bezpečnostní hlavičky
+const HEADERS_ENTRYPOINT = `/zones/${ ZONE }/rulesets/phases/${ HEADERS_PHASE }/entrypoint`;
+const noHeaders = { [ 'GET ' + HEADERS_ENTRYPOINT ]: notFound }; // zóna bez pravidel hlaviček
+
 test( 'trasa: CORS, metody, token se scope pro nastavení zóny', async () => {
 	globalThis.fetch = async () => assert.fail( 'bez platného tokenu se API Cloudflare nevolá' );
 
@@ -193,6 +215,7 @@ test( 'GET: stav voleb zóny', async () => {
 		] } ),
 		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: notFound,
 		...noRedirect,
+		...noHeaders,
 	} );
 
 	const response = await call( 'GET', claimsOf() );
@@ -225,6 +248,10 @@ test( 'GET: stav voleb zóny', async () => {
 	assert.deepEqual( zone.values.api_rate_limit.limits, { plan: null, rules: null, periods: [ 10, 60, 120, 300, 600, 3600 ], timeouts: [ 10, 60, 120, 300, 600, 3600, 86400 ] } ); // tarif bez legacy_id = neznámý
 	assert.equal( zone.values.pages_dev_redirect.value, OFF );
 	assert.equal( zone.values.pages_dev_redirect.editable, false, 'bez údaje site v tokenu není kam přesměrovat' );
+	assert.equal( zone.values.strict_transport_security.error.code, ZONE_ERRORS.UNAVAILABLE, '[2026-12-08] zóna security_header nevrátila' );
+	assert.deepEqual( zone.values.frame_ancestors, { value: OFF, editable: true, modifiedOn: null, timeRemaining: null, exists: false, customized: false, config: null, raw: null, others: [] } );
+	assert.equal( zone.values.permissions_policy.value, OFF );
+	assert.ok( calls.some( ( item ) => item.key === 'GET ' + HEADERS_ENTRYPOINT ), 'pravidla hlaviček se čtou' );
 	assert.equal( calls.filter( ( item ) => !item.key.startsWith( 'GET ' ) ).length, 0, 'GET nic nemění' );
 } );
 
@@ -238,6 +265,7 @@ test( 'GET: zóna bez vlastních pravidel (404) a chybějící oprávnění jedn
 		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => failure( 403, 'Authentication error' ),
 		[ 'GET ' + LISTS_ROUTE ]: () => failure( 403, 'Authentication error' ), // token bez oprávnění účtu
 		[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => failure( 403, 'Authentication error' ),
+		[ 'GET ' + HEADERS_ENTRYPOINT ]: () => failure( 403, 'Authentication error' ), // [2026-12-08] token bez Transform Rules
 	} );
 	const report = await ( await call( 'GET', claimsOf() ) ).json();
 	const zone = report.cloudflare.zones.items[ 0 ];
@@ -250,6 +278,9 @@ test( 'GET: zóna bez vlastních pravidel (404) a chybějící oprávnění jedn
 	assert.equal( zone.values.block_xmlrpc.value, OFF );
 	assert.equal( zone.values.api_rate_limit.error.message, 'Authentication error' ); // [2026-12-04]
 	assert.equal( zone.values.pages_dev_redirect.error.code, ERRORS.CLOUDFLARE_API );
+	assert.equal( zone.values.frame_ancestors.error.message, 'Authentication error' ); // [2026-12-08] token bez Transform Rules → Edit
+	assert.equal( zone.values.permissions_policy.error.message, 'Authentication error' );
+	assert.equal( zone.values.strict_transport_security.error.code, ZONE_ERRORS.UNAVAILABLE );
 
 	mockApi( { [ DOMAINS_ROUTE ]: () => ok( [ { name: 'web.jinde.cz', zone_tag: '' } ] ) } );
 	const noZone = await ( await call( 'GET', claimsOf() ) ).json();
@@ -452,6 +483,7 @@ test( 'GET: rate limiting – pravidlo nástroje, cizí pravidlo, tarif zóny', 
 		[ `GET /zones/${ ZONE }/rulesets/phases/${ CUSTOM_RULES_PHASE }/entrypoint` ]: notFound,
 		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ ours, { id: FOREIGN_RULE, ref: 'x', description: 'Přihlášení', expression: '(http.request.uri.path eq "/login")', enabled: false } ] } ),
 		...noRedirect,
+		...noHeaders,
 	} );
 	const zone = ( await ( await call( 'GET', claimsOf() ) ).json() ).cloudflare.zones.items[ 0 ];
 	assert.equal( zone.planId, 'pro' );
@@ -633,6 +665,7 @@ test( 'GET: přesměrování .pages.dev – stav účtu a cíl jinam', async () 
 		[ `GET /zones/${ ZONE }/bot_management` ]: () => ok( {} ),
 		[ `GET /zones/${ ZONE }/rulesets/phases/${ CUSTOM_RULES_PHASE }/entrypoint` ]: notFound,
 		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: notFound,
+		...noHeaders,
 	};
 	const rule = { ...redirectRule( LIST_NAME ), id: 'r7', last_updated: '2026-12-04T09:00:00Z' };
 	mockApi( {
@@ -772,4 +805,215 @@ test( 'POST: přesměrování .pages.dev – zapnutí, oprava cíle, vypnutí, c
 	} finally {
 		Object.assign( OPERATION_POLL, original );
 	}
+} );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-08] Bezpečnostní hlavičky: HSTS, frame-ancestors, Permissions-Policy
+
+test( 'hlavičky: hodnoty HSTS, frame-ancestors a Permissions-Policy, pravidla', () => {
+	assert.deepEqual( parseHsts( 'max-age=15552000' ), { maxAge: 15552000, includeSubdomains: false, preload: false } );
+	assert.deepEqual( parseHsts( 'max-age=31536000; includeSubDomains; preload' ), { maxAge: 31536000, includeSubdomains: true, preload: true } );
+	assert.deepEqual( parseHsts( 'max-age=0' ), { maxAge: 0, includeSubdomains: false, preload: false } );
+	for ( const value of [ '', OFF, 'max-age=86400', 'max-age=15552000; preload', 'max-age=15552000; includeSubDomains; preload', 'max-age=31536000; preload', 'max-age=31536000;includeSubDomains', 'max-age=31536000; includesubdomains', 'max-age=31536000; preload; includeSubDomains', 'max-age=031536000', ' max-age=0', 'max-age=0\n', 42, null ] ) {
+		assert.equal( parseHsts( value ), null, JSON.stringify( value ) );
+	}
+	for ( const maxAge of HSTS_MAX_AGES ) {
+		assert.equal( hstsValue( parseHsts( 'max-age=' + maxAge ) ), 'max-age=' + maxAge );
+	}
+	assert.ok( HSTS_MAX_AGES.includes( HSTS_PRELOAD_MIN_AGE ) );
+	assert.equal( hstsValueOf( { enabled: true, max_age: 63072000, include_subdomains: true, preload: false, nosniff: true } ), 'max-age=63072000; includeSubDomains', 'doba nastavená jinde se ukáže, jak je' );
+	assert.equal( hstsValueOf( { enabled: false, max_age: 31536000 } ), OFF );
+	assert.equal( hstsValueOf( undefined ), OFF );
+
+	for ( const value of [ '\'none\'', '\'self\'', '\'self\' https://example.com', 'https:', '*.example.com https://*.example.cz:443 http://localhost:8080', 'https://example.com/cesta/ *' ] ) {
+		assert.equal( parseFrameAncestors( value ), value, value );
+	}
+	for ( const value of [ '', '\'none\' \'self\'', 'self', 'none', OFF, HEADER_CUSTOM, '\'self\'  https://example.com', ' \'self\'', '\'self\';script-src *', 'https://a.cz,https://b.cz', '\'unsafe-inline\'', '\'self\' \'self\'', 'https://example.com https://EXAMPLE.com', 'https://exa mple.com', '"https://example.com"', 'x'.repeat( HEADER_VALUE_MAX_LENGTH ) + '.cz' ] ) {
+		assert.equal( parseFrameAncestors( value ), null, JSON.stringify( value ) );
+	}
+
+	for ( const value of [ 'camera=()', 'camera=(), microphone=(), geolocation=(self "https://mapy.cz"), fullscreen=*', 'web-share=(self "https://*.example.com:8443")' ] ) {
+		assert.equal( parsePermissionsPolicy( value ), value, value );
+	}
+	for ( const value of [ '', OFF, HEADER_CUSTOM, 'camera', 'camera=none', 'camera=(), camera=(self)', 'camera=(),microphone=()', 'camera=( )', 'camera=(self  "https://a.cz")', 'camera=(https://a.cz)', 'camera=("http://a.cz/cesta")', 'camera=(*)', 'Camera=()', 'camera=();report-to=x', 'camera=(), ', 'interest-cohort=()\r\nSet-Cookie: x=1' ] ) {
+		assert.equal( parsePermissionsPolicy( value ), null, JSON.stringify( value ) );
+	}
+
+	const frame = headerRule( 'frame_ancestors', '\'self\'' );
+	assert.deepEqual( frame, {
+		ref: HEADER_RULES.frame_ancestors.ref,
+		description: HEADER_RULES.frame_ancestors.description,
+		expression: HEADER_RULE_EXPRESSION,
+		action: 'rewrite',
+		action_parameters: { headers: { 'Content-Security-Policy': { operation: 'add', value: 'frame-ancestors \'self\'' } } }, // add: politika webu (nonce) zůstane
+		enabled: true,
+	} );
+	assert.deepEqual( headerRule( 'permissions_policy', 'camera=()' ).action_parameters, { headers: { 'Permissions-Policy': { operation: 'set', value: 'camera=()' } } } );
+	assert.deepEqual( headerStateOf( 'frame_ancestors', frame ), { value: '\'self\'', config: '\'self\'', raw: 'frame-ancestors \'self\'', customized: false } );
+	assert.equal( headerStateOf( 'frame_ancestors', { ...frame, enabled: false } ).value, OFF );
+	assert.equal( headerStateOf( 'frame_ancestors', { ...frame, enabled: false } ).config, '\'self\'', 'vypnuté pravidlo předvyplní formulář' );
+	assert.deepEqual( headerStateOf( 'frame_ancestors', undefined ), { value: OFF, config: null, raw: null, customized: false } );
+	for ( const changed of [
+		{ ...frame, expression: '(http.host eq "example.cz")' },
+		{ ...frame, action_parameters: { headers: { 'content-security-policy': { operation: 'set', value: 'frame-ancestors \'self\'' } } } },
+		{ ...frame, action_parameters: { headers: { 'Content-Security-Policy': { operation: 'add', value: 'frame-ancestors \'self\'; upgrade-insecure-requests' } } } },
+		{ ...frame, action_parameters: { headers: { 'Content-Security-Policy': { operation: 'add', value: 'frame-ancestors \'self\'' }, 'X-Frame-Options': { operation: 'set', value: 'SAMEORIGIN' } } } },
+		{ ...frame, action_parameters: { headers: { 'Content-Security-Policy': { operation: 'add', expression: 'to_string(1)' } } } },
+	] ) {
+		assert.equal( headerStateOf( 'frame_ancestors', changed ).value, HEADER_CUSTOM, JSON.stringify( changed ) );
+	}
+	assert.equal( headerStateOf( 'frame_ancestors', { ...frame, action_parameters: { headers: { 'content-security-policy': { operation: 'add', value: 'frame-ancestors https://a.cz' } } } } ).value, 'https://a.cz', 'název hlavičky bez ohledu na velikost písmen' );
+
+	assert.equal( isAllowedChange( { setting: 'strict_transport_security', value: 'max-age=2592000; includeSubDomains' } ), true );
+	assert.equal( isAllowedChange( { setting: 'strict_transport_security', value: OFF } ), true );
+	assert.equal( isAllowedChange( { setting: 'strict_transport_security', value: 'max-age=86400' } ), false );
+	assert.equal( isAllowedChange( { setting: 'frame_ancestors', value: '\'self\' https://example.com' } ), true );
+	assert.equal( isAllowedChange( { setting: 'frame_ancestors', value: HEADER_CUSTOM } ), false );
+	assert.equal( isAllowedChange( { setting: 'permissions_policy', value: 'camera=(), microphone=()' } ), true );
+	assert.equal( isAllowedChange( { setting: 'permissions_policy', value: '\'self\'' } ), false, 'hodnota jiné hlavičky' );
+	assert.equal( isAllowedChange( { setting: 'frame_ancestors', value: 'camera=()' } ), false );
+	assert.equal( isAllowedChange( { setting: 'frame_ancestors', value: '\'self\'', replace: FOREIGN_RULE } ), false, 'nahradit jde jen u rate limiting' );
+	assert.equal( SETTINGS.strict_transport_security.kind, KINDS.HSTS );
+	assert.deepEqual( Object.keys( HEADER_RULES ).sort(), Object.entries( SETTINGS ).filter( ( [ , definition ] ) => definition.kind === KINDS.RESPONSE_HEADER ).map( ( [ id ] ) => id ).sort() );
+} );
+
+test( 'GET: hlavičky – HSTS, pravidlo nástroje, upravené pravidlo, cizí pravidlo se stejnou hlavičkou', async () => {
+	const permissions = { ...headerRule( 'permissions_policy', 'camera=(), microphone=()' ), id: 'h1', last_updated: '2026-12-08T09:00:00Z' };
+	const frame = { ...headerRule( 'frame_ancestors', '\'none\'' ), id: 'h2', expression: '(http.host eq "example.cz")' };
+	const foreign = { id: 'h3', description: 'Vlastní CSP', expression: 'true', action: 'rewrite', action_parameters: { headers: { 'content-security-policy': { operation: 'set', value: 'default-src \'self\'' } } }, enabled: false };
+	const unrelated = { id: 'h4', description: 'Server', expression: 'true', action: 'rewrite', action_parameters: { headers: { 'X-Powered-By': { operation: 'remove' } } } };
+	const calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ `GET /zones/${ ZONE }` ]: () => ok( { name: 'example.cz', plan: { legacy_id: 'free' } } ),
+		[ `GET /zones/${ ZONE }/settings` ]: () => ok( [ { id: HSTS_SETTING, value: { strict_transport_security: { enabled: true, max_age: 15552000, include_subdomains: true, preload: false, nosniff: true } }, editable: true, modified_on: '2026-12-08T08:00:00Z' } ] ),
+		[ `GET /zones/${ ZONE }/bot_management` ]: () => ok( {} ),
+		[ `GET /zones/${ ZONE }/rulesets/phases/${ CUSTOM_RULES_PHASE }/entrypoint` ]: notFound,
+		[ 'GET ' + RATE_LIMIT_ENTRYPOINT ]: notFound,
+		...noRedirect,
+		[ 'GET ' + HEADERS_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ unrelated, permissions, frame, foreign ] } ),
+	} );
+	const values = ( await ( await call( 'GET', claimsOf() ) ).json() ).cloudflare.zones.items[ 0 ].values;
+	assert.deepEqual( values.strict_transport_security, {
+		value: 'max-age=15552000; includeSubDomains',
+		editable: true,
+		modifiedOn: '2026-12-08T08:00:00Z',
+		timeRemaining: null,
+		config: { maxAge: 15552000, includeSubdomains: true, preload: false },
+		nosniff: true,
+	} );
+	assert.deepEqual( values.permissions_policy, {
+		value: 'camera=(), microphone=()',
+		editable: true,
+		modifiedOn: '2026-12-08T09:00:00Z',
+		timeRemaining: null,
+		exists: true,
+		customized: false,
+		config: 'camera=(), microphone=()',
+		raw: null,
+		others: [],
+	} );
+	assert.equal( values.frame_ancestors.value, HEADER_CUSTOM, 'výraz upravený v administraci Cloudflare' );
+	assert.equal( values.frame_ancestors.raw, 'frame-ancestors \'none\'' );
+	assert.equal( values.frame_ancestors.config, '\'none\'' );
+	assert.deepEqual( values.frame_ancestors.others, [ { id: 'h3', description: 'Vlastní CSP', operation: 'set', enabled: false } ] );
+	assert.equal( calls.filter( ( item ) => !item.key.startsWith( 'GET ' ) ).length, 0, 'GET nic nemění' );
+
+	const disabled = shapeValues( { settings: { items: [ { id: HSTS_SETTING, value: { strict_transport_security: { enabled: false, max_age: 2592000, include_subdomains: true } } } ] }, bots: { config: {} }, rules: { rules: [] } } );
+	assert.equal( disabled.strict_transport_security.value, OFF );
+	assert.deepEqual( disabled.strict_transport_security.config, { maxAge: 2592000, includeSubdomains: true, preload: false }, 'formulář předvyplní poslední nastavení' );
+	assert.equal( disabled.frame_ancestors.value, OFF, 'bez části headers = bez pravidla' );
+} );
+
+test( 'POST: HSTS – zapnutí se zachováním nosniff, změna, vypnutí', async () => {
+	const path = `/zones/${ ZONE }/settings/${ HSTS_SETTING }`;
+	let current = { enabled: false, max_age: 0, include_subdomains: false, preload: false, nosniff: true };
+	const calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + path ]: () => ok( { id: HSTS_SETTING, value: { strict_transport_security: current } } ),
+		[ 'PATCH ' + path ]: ( body ) => {
+			current = { ...body.value.strict_transport_security };
+			return ok( { id: HSTS_SETTING, value: { strict_transport_security: current }, modified_on: '2026-12-08T10:00:00Z' } );
+		},
+	} );
+	const change = ( value ) => call( 'POST', claimsOf( { change: { zone: ZONE, setting: 'strict_transport_security', value } } ) );
+
+	let data = await ( await change( 'max-age=2592000' ) ).json();
+	assert.deepEqual( data.result, { before: OFF, after: 'max-age=2592000', modifiedOn: '2026-12-08T10:00:00Z', timeRemaining: null, created: false } );
+	assert.deepEqual( calls.at( -1 ).body, { value: { strict_transport_security: { enabled: true, max_age: 2592000, include_subdomains: false, preload: false, nosniff: true } } } );
+
+	data = await ( await change( 'max-age=31536000; includeSubDomains; preload' ) ).json();
+	assert.equal( data.result.before, 'max-age=2592000' );
+	assert.equal( data.result.after, 'max-age=31536000; includeSubDomains; preload' );
+
+	data = await ( await change( OFF ) ).json();
+	assert.equal( data.result.after, OFF );
+	assert.deepEqual( calls.at( -1 ).body.value.strict_transport_security, { enabled: false, max_age: 31536000, include_subdomains: true, preload: true, nosniff: true }, 'vypnutí nechá dobu i příznaky' );
+
+	const before = calls.length;
+	for ( const value of [ 'max-age=86400', 'max-age=2592000; preload', HEADER_CUSTOM ] ) {
+		const refused = await change( value );
+		assert.equal( refused.status, 400, value );
+		assert.equal( ( await refused.json() ).error, ZONE_ERRORS.NOT_ALLOWED, value );
+	}
+	assert.equal( calls.length, before, 'nepovolená hodnota API nevolá' );
+} );
+
+test( 'POST: hlavičky – založení sady, přidání pravidla, úprava, vypnutí', async () => {
+	const change = ( setting, value ) => call( 'POST', claimsOf( { change: { zone: ZONE, setting, value } } ) );
+
+	// zóna pravidla hlaviček nemá → sada vznikne s jediným pravidlem
+	let calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + HEADERS_ENTRYPOINT ]: notFound,
+		[ 'PUT ' + HEADERS_ENTRYPOINT ]: ( body ) => ok( { id: RULESET, rules: body.rules } ),
+	} );
+	let data = await ( await change( 'frame_ancestors', '\'self\'' ) ).json();
+	assert.deepEqual( data.result, { before: OFF, after: '\'self\'', modifiedOn: null, timeRemaining: null, created: true } );
+	assert.deepEqual( calls.at( -1 ).body, { rules: [ headerRule( 'frame_ancestors', '\'self\'' ) ] } );
+
+	// sada je (cizí pravidlo) → pravidlo se přidá na konec
+	const foreign = { id: 'h9', ref: 'cizi', expression: 'true', action: 'rewrite', action_parameters: { headers: { 'X-Robots-Tag': { operation: 'set', value: 'noai' } } } };
+	calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + HEADERS_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ foreign ] } ),
+		[ `POST /zones/${ ZONE }/rulesets/${ RULESET }/rules` ]: () => ok( { id: RULESET } ),
+	} );
+	data = await ( await change( 'permissions_policy', 'camera=(), geolocation=()' ) ).json();
+	assert.equal( data.result.created, true );
+	assert.deepEqual( calls.at( -1 ).body, headerRule( 'permissions_policy', 'camera=(), geolocation=()' ) );
+	assert.ok( !calls.some( ( item ) => item.key.startsWith( 'PUT' ) ), 'cizí pravidla zůstanou' );
+
+	// pravidlo je (upravené v Cloudflare, vypnuté) → změna přepíše celé pravidlo; vypnutí jen vypne
+	const ours = { ...headerRule( 'permissions_policy', 'camera=()' ), id: 'h1', expression: '(http.host eq "example.cz")', enabled: false };
+	calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + HEADERS_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ foreign, ours ] } ),
+		[ `PATCH /zones/${ ZONE }/rulesets/${ RULESET }/rules/h1` ]: () => ok( { id: RULESET } ),
+	} );
+	data = await ( await change( 'permissions_policy', 'camera=(), microphone=()' ) ).json();
+	assert.deepEqual( data.result, { before: OFF, after: 'camera=(), microphone=()', modifiedOn: null, timeRemaining: null, created: false } );
+	assert.deepEqual( calls.at( -1 ).body, headerRule( 'permissions_policy', 'camera=(), microphone=()' ) );
+
+	const enabled = { ...headerRule( 'permissions_policy', 'camera=()' ), id: 'h1', last_updated: 'x' };
+	calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + HEADERS_ENTRYPOINT ]: () => ok( { id: RULESET, rules: [ enabled ] } ),
+		[ `PATCH /zones/${ ZONE }/rulesets/${ RULESET }/rules/h1` ]: () => ok( { id: RULESET } ),
+	} );
+	data = await ( await change( 'permissions_policy', OFF ) ).json();
+	assert.deepEqual( data.result, { before: 'camera=()', after: OFF, modifiedOn: null, timeRemaining: null, created: false } );
+	const { id, last_updated, ...kept } = enabled; // eslint-disable-line no-unused-vars
+	assert.deepEqual( calls.at( -1 ).body, { ...kept, enabled: false }, 'výraz a hlavička zůstanou' );
+
+	// vypnout pravidlo, které není → nic
+	calls = mockApi( { [ DOMAINS_ROUTE ]: domains, [ 'GET ' + HEADERS_ENTRYPOINT ]: notFound } );
+	data = await ( await change( 'frame_ancestors', OFF ) ).json();
+	assert.equal( data.result.after, OFF );
+	assert.equal( calls.length, 2 );
+
+	// chybí oprávnění Transform Rules → 502 s textem API
+	mockApi( { [ DOMAINS_ROUTE ]: domains, [ 'GET ' + HEADERS_ENTRYPOINT ]: () => failure( 403, 'Authentication error' ) } );
+	const refused = await change( 'frame_ancestors', '\'self\'' );
+	assert.equal( refused.status, 502 );
+	assert.equal( ( await refused.json() ).message, 'Authentication error' );
 } );
