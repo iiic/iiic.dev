@@ -20,7 +20,19 @@ RATE_LIMIT:'rate-limit',
 HSTS:'hsts',
 FRAME_ANCESTORS:'frame-ancestors',
 PERMISSIONS_POLICY:'permissions-policy',
+EMAIL_DESTINATIONS:'email-destinations',
+EMAIL_RULES:'email-rules',
+EMAIL_CATCH_ALL:'email-catch-all',
+EMAIL_DNS:'email-dns',
+EMAIL_ACTIVITY:'email-activity',
 });
+const EMAIL_LIST_CONTROLS=Object.freeze([CONTROLS.EMAIL_DESTINATIONS,CONTROLS.EMAIL_RULES,CONTROLS.EMAIL_CATCH_ALL,CONTROLS.EMAIL_DNS,CONTROLS.EMAIL_ACTIVITY]);
+const EMAIL_VALUE_CONTROLS=Object.freeze([CONTROLS.EMAIL_DESTINATIONS,CONTROLS.EMAIL_RULES,CONTROLS.EMAIL_CATCH_ALL]);
+const EMAIL_ROUTING_SETTING='email_routing';
+const EMAIL_FORM_ATTRIBUTE='data-email-form';
+const EMAIL_FORMS=Object.freeze({DESTINATION_ADD:'destination-add',RULE_ADD:'rule-add',RULE_ACTION:'rule-action',CATCH_ALL:'catch-all'});
+const DNS_TYPES=Object.freeze({MX:15,TXT:16});
+const SECURITY_LEVEL_SETTING='security_level';
 const HEADER_CONTROLS=Object.freeze([CONTROLS.HSTS,CONTROLS.FRAME_ANCESTORS,CONTROLS.PERMISSIONS_POLICY]);
 const FORM_ATTRIBUTE='data-setting-form';
 const HSTS_PATTERN=/^max-age=(0|[1-9]\d{0,8})(; includeSubDomains)?(; preload)?$/;
@@ -140,11 +152,57 @@ return text('rateLimitValue',config.paths.map((path)=>paths.get(path)??path).joi
 };
 const valueLabel=function(definition,value)
 {
+if(EMAIL_VALUE_CONTROLS.includes(definition.control)){
+return emailValueLabel(definition,value);
+}
 const label=definition.choices.find(([choice])=>choice===value)?.[1];
 if(label===undefined&&definition.control===CONTROLS.RATE_LIMIT){
 return rateLimitLabel(definition,value)??value;
 }
 return label??value;
+};
+const emailValueLabel=function(definition,value)
+{
+const words=String(value??'').split(' ');
+const values=settings.email?.values??{};
+if(value===''){
+return'';
+}
+if(words.length===1){
+return definition.choices.find(([choice])=>choice===value)?.[1]??value;
+}
+if(words[0]===values.forward&&words.length<=3){
+return words.length===2?text('emailForwardTo',words[1]):text('emailRuleForward',words[1],words[2]);
+}
+if(words.length===2&&words[0]===values.drop){
+return text('emailRuleDrop',words[1]);
+}
+return words.length===2&&words[0]===values.add?text('emailAdd',words[1]):value;
+};
+const isEmail=(address)=>address.length<=settings.email.maxLength&&new RegExp('^(?:'+settings.email.emailRegex+')$').test(address);
+const isLocalPart=(local)=>new RegExp('^(?:'+settings.email.localRegex+')$').test(local);
+const txtValue=function(data)
+{
+const pieces=[...String(data??'').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match)=>match[1].replace(/\\(.)/g,'$1'));
+return pieces.length?pieces.join(''):String(data??'');
+};
+const dnsComparable=(value)=>String(value??'').trim().replace(SPACES,' ').replace(/\.$/,'').toLowerCase();
+const dnsQuery=async function(name,type)
+{
+const url=new URL(settings.email.dohUrl);
+url.searchParams.set('name',name);
+url.searchParams.set('type',type);
+let response;
+try{
+response=await fetch(url,{headers:{Accept:'application/dns-json'},credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(settings.timeout)});
+}catch(error){
+throw new ToolError(error?.name==='TimeoutError'?text('timeout',Math.round(settings.timeout/1000)):text('emailDnsNetwork',url.host));
+}
+const data=response.ok?await response.json().catch(()=>null):null;
+if(!data||(data.Status!==0&&data.Status!==3)){
+throw new ToolError(text('emailDnsFailed',name,response.ok?String(data?.Status??'?'):'HTTP '+response.status));
+}
+return(Array.isArray(data.Answer)?data.Answer:[]).filter((answer)=>answer?.type===DNS_TYPES[type]).map((answer)=>String(answer.data??''));
 };
 const hstsConfig=function(options,value)
 {
@@ -247,6 +305,10 @@ if(change.replace){
 fields[settings.fields.replace]=change.replace.id;
 fields[settings.fields.replaceName]=change.replace.name;
 }
+if(change.target){
+fields[settings.fields.target]=change.target.id;
+fields[settings.fields.targetName]=change.target.name;
+}
 }
 const data=await ajax(fields,'tokenRequest');
 if(typeof data?.token!=='string'){
@@ -254,11 +316,11 @@ throw new ToolError(text('tokenRequest',text('invalid')));
 }
 return data;
 };
-const callApi=async function(method,token)
+const callApi=async function(method,token,query='')
 {
 let response;
 try{
-response=await fetch(settings.endpoint,{
+response=await fetch(settings.endpoint+query,{
 method,
 headers:{Authorization:'Bearer '+token},
 credentials:'omit',
@@ -346,6 +408,8 @@ class ZoneSettingsTool{
 #busy=false;
 #forms=new WeakMap();
 #detailsOpen=new Map();
+#emailActivity=new Map();
+#dnsChecks=new Map();
 constructor(root)
 {
 this.#root=root;
@@ -358,6 +422,15 @@ const button=event.target instanceof Element?event.target.closest('button[data-v
 const row=button?.closest('['+ATTRIBUTES.ROW+'], ['+ATTRIBUTES.WIDE+']');
 if(button&&row&&!this.#busy){
 const id=row.getAttribute(ATTRIBUTES.ROW)??row.getAttribute(ATTRIBUTES.WIDE);
+const emailForm=button.closest('['+EMAIL_FORM_ATTRIBUTE+']');
+if(emailForm&&button.dataset.value===''){
+this.#applyEmailForm(emailForm,id);
+return;
+}
+if(button.dataset.target){
+this.change(id,button.dataset.value,null,{id:button.dataset.target,name:button.dataset.targetName??''});
+return;
+}
 if(settings.definitions[id]?.control===CONTROLS.RATE_LIMIT&&button.dataset.value===''){
 this.#applyRateLimitForm(row,id);
 return;
@@ -377,7 +450,7 @@ if(rateLimitForm&&event.target.value===RATE_LIMIT_ALL_PATHS){
 this.#syncRateLimitPaths(rateLimitForm);
 return;
 }
-if(event.target instanceof HTMLSelectElement&&event.target.closest('['+ATTRIBUTES.ROW+']')&&!event.target.closest('['+RATE_LIMIT_FORM_ATTRIBUTE+'], ['+FORM_ATTRIBUTE+']')){
+if(event.target instanceof HTMLSelectElement&&event.target.dataset.current!==undefined&&event.target.closest('['+ATTRIBUTES.ROW+'], ['+EMAIL_FORM_ATTRIBUTE+']')&&!event.target.closest('['+RATE_LIMIT_FORM_ATTRIBUTE+'], ['+FORM_ATTRIBUTE+']')){
 const apply=event.target.parentElement.querySelector('button');
 if(apply){
 apply.dataset.disabled=String(event.target.value===event.target.dataset.current);
@@ -427,7 +500,13 @@ return link;
 }
 #dashboardUrl(template,zone)
 {
-return zone?.name?template.replace(':zone',zone.name):template;
+const name=this.#zoneName(zone);
+return name?template.replace(':zone',name):template;
+}
+#zoneName(zone)
+{
+const domain=zone?.values?.[EMAIL_ROUTING_SETTING]?.domain;
+return zone?.name||(typeof domain==='string'?domain:'');
 }
 async load(keepChangeNotice=false)
 {
@@ -442,7 +521,7 @@ this.#setStatus([text('loading')],true);
 try{
 const{token}=await requestToken();
 this.#report=await callApi('GET',token);
-ajax({action:settings.stateAction,[settings.nonceName]:settings.stateNonce,[settings.fields.report]:JSON.stringify(this.#report)},'loadFailed')
+ajax({action:settings.stateAction,[settings.nonceName]:settings.stateNonce,[settings.fields.report]:JSON.stringify(this.#dashboardReport())},'loadFailed')
 .catch((error)=>console.warn('Nastavení Cloudflare: stav pro nástěnku se neuložil –',error?.message??error));
 this.#render();
 this.#setStatus([text('loaded',formatTime(new Date(),{timeStyle:'short'}))]);
@@ -457,6 +536,16 @@ this.#setStatus([]);
 }finally{
 this.#setBusy(false);
 }
+}
+#dashboardReport()
+{
+const cloudflare=this.#report?.cloudflare??{};
+return{
+version:this.#report?.version,
+cloudflare:cloudflare.error?{error:cloudflare.error}:{
+zones:{items:(cloudflare.zones?.items??[]).map((zone)=>({id:zone.id,name:zone.name,values:{[SECURITY_LEVEL_SETTING]:zone.values?.[SECURITY_LEVEL_SETTING]??null}}))},
+},
+};
 }
 #render()
 {
@@ -565,7 +654,13 @@ if(id===REDIRECT_SETTING){
 stateCell.append(element('p',[settings.classes.description],[text('redirectPermission')]));
 }else if([CONTROLS.FRAME_ANCESTORS,CONTROLS.PERMISSIONS_POLICY].includes(definition.control)){
 stateCell.append(element('p',[settings.classes.description],[text('headerPermission')]));
+}else if(definition.group===settings.email?.group){
+stateCell.append(element('p',[settings.classes.description],[text('emailPermission')]));
 }
+return;
+}
+if(EMAIL_LIST_CONTROLS.includes(definition.control)){
+this.#renderEmailRow(id,definition,state,zone,stateCell,controlCell,wide);
 return;
 }
 const value=String(state.value??'');
@@ -584,7 +679,7 @@ label=text('underAttackOff',valueLabel(definition,value));
 }else if(header&&value!==definition.offValue&&value!==HEADER_CUSTOM){
 label=this.#headerCode(definition,value);
 }
-if(definition.attention.includes(value)){
+if(definition.attention.includes(value)||(id===EMAIL_ROUTING_SETTING&&value===definition.onValue&&String(state.status??'').startsWith('misconfigured'))){
 valueState=VALUE_STATES.ATTENTION;
 }else if(value===definition.onValue||(definition.control===CONTROLS.SELECT&&value!=='')||definition.control===CONTROLS.READ_ONLY||(definition.control===CONTROLS.RATE_LIMIT&&value!==definition.offValue)
 ||(header&&value!==definition.offValue&&hsts?.maxAge!==0)){
@@ -631,6 +726,12 @@ details.push(text('redirectOutdated',state.expectedTarget??''));
 }
 if(state.missingPaths?.length){
 notes.push(text('redirectMissingPaths',state.missingPaths.join(', ')));
+}
+}
+if(id===EMAIL_ROUTING_SETTING&&state.status){
+details.push(text('emailStatus',settings.texts.emailStatuses?.[state.status]??state.status));
+if(value!==definition.onValue){
+notes.push(text('emailRoutingOff'));
 }
 }
 if(definition.control===CONTROLS.RATE_LIMIT&&state.others?.length){
@@ -1109,7 +1210,502 @@ return;
 const replace=field('replace')?.selectedOptions[0]??null;
 this.change(id,value,replace?{id:replace.value,name:replace.dataset.name??replace.value,expression:replace.dataset.expression??''}:null);
 }
-async change(id,value,replace=null)
+#button(caption,value,accessibleLabel,primary=false,target=null)
+{
+const node=element('button',primary?[settings.classes.button,settings.classes.buttonPrimary]:[settings.classes.button],[caption]);
+node.type='button';
+node.dataset.value=value;
+node.setAttribute('aria-label',accessibleLabel);
+node.disabled=this.#busy;
+if(target){
+node.dataset.target=target.id;
+node.dataset.targetName=target.name;
+}
+return node;
+}
+#verifiedDestinations(zone)
+{
+return(zone?.values?.[settings.email.settings.destinations]?.items??[]).filter((item)=>item.verified);
+}
+#unverified(zone,emails)
+{
+const destinations=zone?.values?.[settings.email.settings.destinations];
+if(!Array.isArray(destinations?.items)){
+return[];
+}
+const verified=this.#verifiedDestinations(zone).map((item)=>item.email);
+return(emails??[]).filter((email)=>!verified.includes(email));
+}
+#usedBy(zone,email)
+{
+const values=settings.email.values;
+const rules=zone?.values?.[settings.email.settings.rules]?.items??[];
+const catchAll=zone?.values?.[settings.email.settings.catchAll];
+return[
+...rules.filter((rule)=>rule.action===values.forward&&rule.destinations.includes(email)).map((rule)=>rule.address??(rule.name||rule.id)),
+...(catchAll?.action===values.forward&&catchAll.destinations?.includes(email)?[text('emailCatchAllName')+(catchAll.enabled?'':' ('+text('emailRuleDisabled')+')')]:[]),
+];
+}
+#actionSelect(zone,current,first,label)
+{
+const values=settings.email.values;
+const select=element('select');
+select.dataset.field='action';
+select.disabled=this.#busy;
+select.setAttribute('aria-label',label);
+const choices=[...first,...this.#verifiedDestinations(zone).map((item)=>[values.forward+' '+item.email,text('emailForwardTo',item.email)]),[values.drop,text('emailDropChoice')]];
+if(current!==null&&current!==''&&!choices.some(([choice])=>choice===current)){
+const words=current.split(' ');
+const option=element('option',[],[words[0]===values.forward?text('emailForwardTo',words.slice(1).join(' '))+' – '+text('emailNotVerifiedShort'):text('emailCustomChoice')]);
+option.value=current;
+option.disabled=true;
+option.selected=true;
+select.append(option);
+}
+for(const[choice,choiceLabel]of choices){
+const option=element('option',[],[choiceLabel]);
+option.value=choice;
+option.selected=choice===current;
+select.append(option);
+}
+if(current!==null){
+select.dataset.current=current;
+}
+return select;
+}
+#emailTable(headings,rows,emptyText)
+{
+const head=element('tr',[],headings.map((heading)=>
+{
+const cell=element('th',[],[heading]);
+cell.scope='col';
+return cell;
+}));
+const empty=element('td',[],[emptyText]);
+empty.colSpan=headings.length;
+const body=element('tbody',[],rows.length?rows.map((cells)=>element('tr',[],cells.map((cell)=>element('td',[],[cell])))):[element('tr',[],[empty])]);
+return element('table',[settings.classes.widefat,settings.classes.emailList],[element('thead',[],[head]),body]);
+}
+#label(caption,control)
+{
+const node=element('label',[],[caption]);
+node.htmlFor=control.id;
+return node;
+}
+#submitOnEnter(input,button)
+{
+input.addEventListener('keydown',(event)=>
+{
+if(event.key==='Enter'&&!event.isComposing){
+event.preventDefault();
+button.click();
+}
+});
+}
+#renderEmailRow(id,definition,state,zone,stateCell,controlCell,wide)
+{
+const values=settings.email.values;
+const routing=zone?.values?.[EMAIL_ROUTING_SETTING];
+const notes=[];
+if(routing&&!routing.error&&routing.value!==settings.definitions[EMAIL_ROUTING_SETTING]?.onValue&&[CONTROLS.EMAIL_RULES,CONTROLS.EMAIL_CATCH_ALL].includes(definition.control)){
+notes.push(text('emailRoutingOffNote'));
+}
+const show=(label,valueState,details=[])=>
+{
+if(valueState){
+stateCell.classList.add(settings.classes.statePrefix+valueState);
+}
+stateCell.replaceChildren(element('strong',[],[label]),...(details.length?[element('p',[settings.classes.description],[details.join(' · ')])]:[]),...notes.map((note)=>element('p',[settings.classes.description],[note])));
+};
+const below=()=>controlCell.append(element('p',[settings.classes.description],[text('emailBelow')]));
+const plain=(key)=>
+{
+const node=element('button',[settings.classes.button],[text(key)]);
+node.type='button';
+node.disabled=this.#busy;
+return node;
+};
+switch(definition.control){
+case CONTROLS.EMAIL_CATCH_ALL:{
+const value=String(state.value??'');
+if(state.enabled&&state.action===values.forward&&this.#unverified(zone,state.destinations).length){
+notes.push(text('emailCatchAllUnverified'));
+}
+show(emailValueLabel(definition,value),value===definition.choices[0]?.[0]?VALUE_STATES.OFF:VALUE_STATES.ON);
+const form=element('div');
+form.setAttribute(EMAIL_FORM_ATTRIBUTE,EMAIL_FORMS.CATCH_ALL);
+const apply=this.#button(text('apply'),'',text('applyLabel',definition.label));
+apply.dataset.disabled='true';
+apply.disabled=true;
+form.append(this.#actionSelect(zone,value,[definition.choices[0]],definition.label),' ',apply);
+if(!this.#verifiedDestinations(zone).length){
+form.append(element('p',[settings.classes.description],[text('emailNoVerified')]));
+}
+controlCell.append(form);
+break;
+}
+case CONTROLS.EMAIL_DESTINATIONS:{
+const items=state.items??[];
+const pending=items.filter((item)=>!item.verified).length;
+show(text('emailDestinationsCount',items.length),items.length?VALUE_STATES.ON:VALUE_STATES.OFF,pending?[text('emailPendingCount',pending)]:[]);
+below();
+this.#renderDestinations(wide,state,zone);
+break;
+}
+case CONTROLS.EMAIL_RULES:{
+const items=state.items??[];
+const disabled=items.filter((item)=>!item.enabled).length;
+show(text('emailRulesCount',items.length),items.length?VALUE_STATES.ON:VALUE_STATES.OFF,disabled?[text('emailDisabledCount',disabled)]:[]);
+below();
+this.#renderRules(wide,state,zone);
+break;
+}
+case CONTROLS.EMAIL_DNS:{
+const records=state.records??[];
+show(records.length?text('emailDnsCount',records.length):text('emailDnsNone'),null);
+const check=plain('emailDnsCheck');
+check.addEventListener('click',()=>this.#checkDns(zone,state,check));
+controlCell.append(check);
+this.#renderDns(wide,zone,state);
+break;
+}
+case CONTROLS.EMAIL_ACTIVITY:{
+const loaded=this.#emailActivity.get(zone?.id??'');
+show(Array.isArray(loaded?.activity?.items)?text('emailActivityCount',loaded.activity.items.length):'—',null);
+const load=plain(loaded?'emailActivityReload':'emailActivityLoad');
+load.addEventListener('click',()=>this.#loadActivity(zone,load));
+controlCell.append(load);
+this.#renderActivity(wide,zone);
+break;
+}
+}
+}
+#renderDestinations(wide,state,zone)
+{
+if(!wide){
+return;
+}
+const values=settings.email.values;
+const rows=(state.items??[]).map((item)=>
+{
+const verified=item.verified?new Date(item.verified):null;
+const used=this.#usedBy(zone,item.email);
+return[
+item.email,
+verified&&!Number.isNaN(verified.getTime())?text('emailVerifiedOn',formatTime(verified,{dateStyle:'medium'})):element('strong',[],[text('emailPending')]),
+used.length?used.join(', '):'—',
+this.#button(text('emailDelete'),values.delete,text('emailDeleteLabel',item.email),false,{id:item.id,name:item.email}),
+];
+});
+const input=element('input',[settings.classes.regularText]);
+input.type='email';
+input.id=ROOT_ID+'-email-destination';
+input.dataset.field='email';
+input.autocomplete='email';
+input.spellcheck=false;
+input.maxLength=settings.email.maxLength;
+input.disabled=this.#busy;
+const add=this.#button(text('emailAddButton'),'',text('emailDestinationAddLabel'),true);
+this.#submitOnEnter(input,add);
+const form=element('p',[],[this.#label(text('emailDestinationNew'),input),' ',input,' ',add]);
+form.setAttribute(EMAIL_FORM_ATTRIBUTE,EMAIL_FORMS.DESTINATION_ADD);
+wide.cells[0].replaceChildren(
+this.#emailTable([text('emailColDestination'),text('emailColVerified'),text('emailColUsedBy'),text('emailColActions')],rows,text('emailNoDestinations')),
+...(state.truncated?[element('p',[settings.classes.description],[text('emailTruncated')])]:[]),
+form,
+element('p',[settings.classes.description],[text('emailDestinationHint')]),
+);
+wide.hidden=false;
+}
+#renderRules(wide,state,zone)
+{
+if(!wide){
+return;
+}
+const values=settings.email.values;
+const toggle=settings.definitions[EMAIL_ROUTING_SETTING]??{onValue:'on',offValue:'off'};
+const domain=state.domain??zone?.name??'';
+const items=[...(state.items??[])].sort((first,second)=>String(first.address??'￿').localeCompare(String(second.address??'￿')));
+const rows=items.map((rule)=>
+{
+const name=rule.address??(rule.name||rule.id);
+const target={id:rule.id,name};
+const unverified=rule.action===values.forward?this.#unverified(zone,rule.destinations):[];
+const action={
+[values.forward]:()=>text('emailForwardTo',rule.destinations.join(', '))+(unverified.length?' – '+text('emailNotVerifiedShort'):''),
+[values.drop]:()=>text('emailDropChoice'),
+[values.worker]:()=>text('emailWorker',rule.destinations.join(', ')),
+}[rule.action]?.()??text('emailCustomChoice');
+const controls=[rule.enabled
+?this.#button(text('turnOff'),toggle.offValue,text('turnOffLabel',name),false,target)
+:this.#button(text('turnOn'),toggle.onValue,text('turnOnLabel',name),false,target)];
+if(rule.address){
+const current=rule.action===values.forward&&rule.destinations.length===1?values.forward+' '+rule.destinations[0]:(rule.action===values.drop?values.drop:values.custom);
+const form=element('span');
+form.setAttribute(EMAIL_FORM_ATTRIBUTE,EMAIL_FORMS.RULE_ACTION);
+form.dataset.target=rule.id;
+form.dataset.targetName=name;
+const apply=this.#button(text('apply'),'',text('applyLabel',name));
+apply.dataset.disabled='true';
+apply.disabled=true;
+form.append(this.#actionSelect(zone,current,[],text('emailActionLabel',name)),' ',apply);
+controls.push(' ',form);
+}
+controls.push(' ',this.#button(text('emailDelete'),values.delete,text('emailDeleteLabel',name),false,target));
+return[
+rule.address?element('code',[],[rule.address]):text('emailOtherMatcher',name),
+action,
+rule.enabled?text('emailRuleActive'):element('strong',[],[text('emailRuleDisabled')]),
+controls,
+];
+});
+const content=[
+this.#emailTable([text('emailColAddress'),text('emailColAction'),text('emailColState'),text('emailColActions')],rows,text('emailNoRules')),
+...(state.truncated?[element('p',[settings.classes.description],[text('emailTruncated')])]:[]),
+];
+if(domain){
+const local=element('input');
+local.type='text';
+local.id=ROOT_ID+'-email-local';
+local.dataset.field='local';
+local.autocomplete='off';
+local.spellcheck=false;
+local.maxLength=64;
+local.inputMode='email';
+local.disabled=this.#busy;
+const add=this.#button(text('emailAddButton'),'',text('emailRuleAddLabel'),true);
+this.#submitOnEnter(local,add);
+const form=element('p',[],[this.#label(text('emailRuleNew'),local),' ',local,element('span',[],['@'+domain]),' ',this.#actionSelect(zone,null,[],text('emailRuleNewAction')),' ',add]);
+form.setAttribute(EMAIL_FORM_ATTRIBUTE,EMAIL_FORMS.RULE_ADD);
+form.dataset.domain=domain;
+content.push(form);
+if(!this.#verifiedDestinations(zone).length){
+content.push(element('p',[settings.classes.description],[text('emailNoVerified')]));
+}
+}else{
+content.push(element('p',[settings.classes.description],[text('emailNoDomain')]));
+}
+wide.cells[0].replaceChildren(...content);
+wide.hidden=false;
+}
+#expectedRecords(domain,records)
+{
+const fqdn=(name)=>
+{
+const value=dnsComparable(name);
+return value===''||value==='@'?domain:(value===domain||value.endsWith('.'+domain)?value:value+'.'+domain);
+};
+const list=records.some((record)=>['MX','TXT'].includes(record.type))
+?records.filter((record)=>['MX','TXT'].includes(record.type)).map((record)=>({type:record.type,name:fqdn(record.name),content:record.content,priority:record.priority}))
+:[...settings.email.mxHosts.map((host)=>({type:'MX',name:domain,content:host,priority:null})),{type:'TXT',name:domain,content:'v=spf1 '+settings.email.spfInclude+' ~all',priority:null}];
+list.push({type:'TXT',name:'_dmarc.'+domain,content:settings.email.dmarcDefault,priority:null,dmarc:true});
+return list.map((record)=>({...record,spf:record.type==='TXT'&&/^v=spf1\b/i.test(record.content),key:[record.type,record.name,record.content].join('|')}));
+}
+#renderDns(wide,zone,state)
+{
+if(!wide){
+return;
+}
+const domain=state.domain??zone?.name??'';
+if(!domain){
+wide.hidden=true;
+return;
+}
+const check=this.#dnsChecks.get(zone?.id??'');
+const rows=this.#expectedRecords(domain,state.records??[]).map((record)=>[
+record.type,
+element('code',[],[record.name]),
+[element('code',[],[(record.priority!==null?record.priority+' ':'')+record.content]),...(record.dmarc?[' ',text('emailDnsDmarcSuggested')]:[])],
+check?.results?.get(record.key)??text(check?.results?'emailDnsNotChecked':'emailDnsUnchecked'),
+]);
+const content=[this.#emailTable([text('emailDnsColType'),text('emailDnsColName'),text('emailDnsColContent'),text('emailDnsColPublic')],rows,'—')];
+if(check?.error){
+content.push(element('p',[],[element('strong',[],[text('emailDnsCheckFailed',check.error)])]));
+}else if(check?.checkedAt){
+content.push(...check.notes.map((note)=>element('p',[],[element('strong',[],[note])])),element('p',[settings.classes.description],[text('emailDnsChecked',formatTime(check.checkedAt,{timeStyle:'short'}))]));
+}
+content.push(element('p',[settings.classes.description],[...parts('emailDmarcHint',element('code',[],['_dmarc']),element('code',[],[settings.email.dmarcDefault])),' ',this.#externalLink(this.#dashboardUrl(settings.email.dmarcLink,zone),text('emailDmarcLink'))]));
+wide.cells[0].replaceChildren(...content);
+wide.hidden=false;
+}
+async #checkDns(zone,state,button)
+{
+const domain=state.domain??zone?.name??'';
+if(!zone||!domain||this.#busy){
+return;
+}
+button.disabled=true;
+this.#setStatus([text('emailDnsChecking')],true);
+const mark=(symbol)=>
+{
+const node=element('span',[],[symbol+' ']);
+node.setAttribute('aria-hidden','true');
+return node;
+};
+const ok=(found='')=>[mark('✓'),text('emailDnsOk'),...(found?[': ',element('code',[],[found])]:[])];
+const bad=(reason)=>element('strong',[],[mark('✗'),reason]);
+const mxOf=(data)=>
+{
+const[priority,host]=data.trim().split(/\s+/);
+return{priority:Number(priority),host:dnsComparable(host)};
+};
+try{
+const queries=new Map();
+const lookup=(type,name)=>
+{
+const key=type+' '+name;
+if(!queries.has(key)){
+queries.set(key,dnsQuery(name,type));
+}
+return queries.get(key);
+};
+const expected=this.#expectedRecords(domain,state.records??[]);
+const results=new Map();
+const notes=[];
+for(const record of expected){
+const answers=await lookup(record.type,record.name);
+if(record.type==='MX'){
+const match=answers.map(mxOf).find((item)=>item.host===dnsComparable(record.content));
+results.set(record.key,!match?bad(text('emailDnsMissing')):(record.priority===null||match.priority===record.priority?ok():['! ',text('emailDnsPriority',match.priority)]));
+continue;
+}
+const found=answers.map(txtValue);
+if(record.dmarc){
+const dmarc=found.filter((value)=>/^v=DMARC1\b/i.test(value.trim()));
+results.set(record.key,dmarc.length===1?ok(dmarc[0]):bad(text(dmarc.length?'emailDnsDmarcMany':'emailDnsDmarcMissing')));
+}else if(record.spf){
+const spf=found.filter((value)=>/^v=spf1\b/i.test(value.trim()));
+const valid=spf.length===1&&dnsComparable(spf[0]).split(' ').includes(settings.email.spfInclude);
+results.set(record.key,valid?ok(dnsComparable(spf[0])===dnsComparable(record.content)?'':spf[0]):bad(spf.length>1?text('emailDnsSpfMany'):(spf.length?text('emailDnsSpfOther',spf[0]):text('emailDnsMissing'))));
+}else{
+results.set(record.key,found.some((value)=>dnsComparable(value)===dnsComparable(record.content))?ok():bad(text('emailDnsMissing')));
+}
+}
+for(const name of new Set(expected.filter((record)=>record.type==='MX').map((record)=>record.name))){
+const known=expected.filter((record)=>record.type==='MX'&&record.name===name).map((record)=>dnsComparable(record.content));
+const others=(await lookup('MX',name)).map((data)=>mxOf(data).host).filter((host)=>host&&!known.includes(host));
+if(others.length){
+notes.push(text('emailDnsOtherMx',name,others.join(', ')));
+}
+}
+this.#dnsChecks.set(zone.id,{results,notes,checkedAt:new Date()});
+}catch(error){
+if(!(error instanceof ToolError)){
+console.error(error);
+}
+this.#dnsChecks.set(zone.id,{error:error instanceof ToolError?error.message:text('unexpectedError')});
+}finally{
+this.#setStatus([]);
+}
+this.#render();
+}
+#renderActivity(wide,zone)
+{
+if(!wide){
+return;
+}
+const loaded=this.#emailActivity.get(zone?.id??'');
+if(!loaded){
+wide.hidden=true;
+return;
+}
+const error=loaded.error??(loaded.activity?.error?codeText(loaded.activity.error.code,loaded.activity.error.message):null);
+if(error!==null){
+wide.cells[0].replaceChildren(element('p',[],[element('strong',[],[text('emailActivityFailed',error)])]),element('p',[settings.classes.description],[text('emailActivityPermission')]));
+wide.hidden=false;
+return;
+}
+const activity=loaded.activity;
+const time=(value)=>
+{
+const date=new Date(value);
+return Number.isNaN(date.getTime())?value:formatTime(date);
+};
+const rows=(activity.items??[]).map((item)=>[
+time(item.datetime),
+item.from,
+item.to,
+item.subject||'—',
+[
+settings.texts.emailActivityStatuses?.[item.status]??item.status,
+...(item.action?[' ('+(settings.texts.emailActivityActions?.[item.action]??item.action)+')']:[]),
+...(item.isSpam?[' – ',element('strong',[],[text('emailActivitySpam')])]:[]),
+...(item.errorDetail?[element('br'),item.errorDetail]:[]),
+],
+['SPF ',item.spf||'—',', DKIM ',item.dkim||'—',', DMARC ',item.dmarc||'—'],
+]);
+wide.cells[0].replaceChildren(
+element('p',[settings.classes.description],[text('emailActivityRange',time(activity.from),time(activity.to),formatTime(loaded.loadedAt,{timeStyle:'short'}))]),
+this.#emailTable([text('emailActivityColTime'),text('emailActivityColFrom'),text('emailActivityColTo'),text('emailActivityColSubject'),text('emailActivityColResult'),text('emailActivityColChecks')],rows,text('emailActivityEmpty')),
+element('p',[settings.classes.description],[text('emailActivityPrivacy')]),
+);
+wide.hidden=false;
+}
+async #loadActivity(zone,button)
+{
+if(!zone||this.#busy){
+return;
+}
+button.disabled=true;
+this.#setStatus([text('emailActivityLoading')],true);
+try{
+const{token}=await requestToken();
+const data=await callApi('GET',token,'?'+settings.email.activityParameter+'='+encodeURIComponent(zone.id));
+this.#emailActivity.set(zone.id,{activity:data.activity&&typeof data.activity==='object'?data.activity:{error:{code:'',message:text('invalid')}},loadedAt:new Date()});
+}catch(error){
+if(!(error instanceof ToolError)){
+console.error(error);
+}
+this.#emailActivity.set(zone.id,{error:error instanceof ToolError?error.message:text('unexpectedError'),loadedAt:new Date()});
+}finally{
+this.#setStatus([]);
+}
+this.#render();
+}
+#applyEmailForm(form,id)
+{
+const values=settings.email.values;
+const field=(name)=>form.querySelector('[data-field="'+name+'"]');
+const target=form.dataset.target?{id:form.dataset.target,name:form.dataset.targetName??''}:null;
+let value='';
+switch(form.getAttribute(EMAIL_FORM_ATTRIBUTE)){
+case EMAIL_FORMS.DESTINATION_ADD:{
+const email=String(field('email')?.value??'').trim().toLowerCase();
+if(!isEmail(email)){
+this.#setNotice('change',settings.classes.noticeError,parts('emailInvalid',email));
+return;
+}
+value=values.add+' '+email;
+break;
+}
+case EMAIL_FORMS.RULE_ADD:{
+const local=String(field('local')?.value??'').trim().toLowerCase();
+const address=local+'@'+(form.dataset.domain??'');
+const action=String(field('action')?.value??'');
+if(!isLocalPart(local)||!isEmail(address)){
+this.#setNotice('change',settings.classes.noticeError,parts('emailLocalInvalid',local));
+return;
+}
+value=action===values.drop?values.drop+' '+address:values.forward+' '+address+' '+action.split(' ')[1];
+break;
+}
+default:
+value=String(field('action')?.value??'');
+}
+this.change(id,value,null,target);
+}
+#emailConfirm(definition,value,target,zone)
+{
+if(value!==settings.email.values.delete||!target){
+return null;
+}
+if(definition.control===CONTROLS.EMAIL_RULES){
+return[text('emailRuleDeleteConfirm',target.name)];
+}
+const used=this.#usedBy(zone,target.name);
+return[text('emailDestinationDeleteConfirm',target.name),...(used.length?[text('emailDestinationUsed',used.join(', '))]:[])];
+}
+async change(id,value,replace=null,target=null)
 {
 const definition=settings.definitions[id];
 const zone=this.#zone();
@@ -1120,15 +1716,18 @@ let confirmText=replace?text('rateLimitReplaceConfirm',replace.name,replace.expr
 if(!confirmText&&HEADER_CONTROLS.includes(definition.control)&&value!==definition.offValue){
 confirmText=this.#headerConfirm(id,definition,value,zone);
 }
+if(!confirmText&&EMAIL_VALUE_CONTROLS.includes(definition.control)){
+confirmText=this.#emailConfirm(definition,value,target,zone);
+}
 if(confirmText){
 let confirmed=false;
 try{
 const actionLabel=definition.control===CONTROLS.ACTION
 ?text('purge')
-:(definition.offValue!==null&&value===definition.offValue
+:value===settings.email?.values.delete?text('emailDelete'):(definition.offValue!==null&&value===definition.offValue
 ?text('turnOff')
 :([CONTROLS.SELECT,CONTROLS.RATE_LIMIT,...HEADER_CONTROLS].includes(definition.control)?text('apply'):text('turnOn')));
-confirmed=await confirmDialog(text('confirmTitle',definition.label),confirmText,actionLabel);
+confirmed=await confirmDialog(text('confirmTitle',target?.name?text('emailItemLabel',definition.label,target.name):definition.label),confirmText,actionLabel);
 }catch(error){
 console.error(error);
 this.#setNotice('change',settings.classes.noticeError,parts('dialogsUnavailable'));
@@ -1144,7 +1743,7 @@ this.#setStatus([text('changing')],true);
 let logId='';
 let succeeded=false;
 try{
-const issued=await requestToken({zone:zone.id,zoneName:zone.name??'',setting:id,value,replace});
+const issued=await requestToken({zone:zone.id,zoneName:this.#zoneName(zone),setting:id,value,replace,target});
 logId=String(issued.id??'');
 this.#addLogRow(issued.entry);
 let data;
@@ -1161,7 +1760,7 @@ settings.restoreLevels={...settings.restoreLevels,[zone.id]:result.before};
 }
 const done=definition.control===CONTROLS.ACTION
 ?parts('purged')
-:parts('changed',definition.label,valueLabel(definition,String(result.after??value)));
+:parts('changed',target?.name?text('emailItemLabel',definition.label,target.name):definition.label,valueLabel(definition,String(result.after??value)));
 if(result.replaced){
 done.push(' ',text('rateLimitReplaced',result.replaced.description||result.replaced.id));
 }
@@ -1171,6 +1770,9 @@ done.push(' ',text('redirectExpressionUpdated'));
 }
 if(result.pending){
 this.#addNotice('change',settings.classes.noticeWarning,parts('redirectPending'));
+}
+if(definition.control===CONTROLS.EMAIL_DESTINATIONS&&result.created){
+this.#addNotice('change',settings.classes.noticeWarning,parts('emailDestinationAdded',value.split(' ')[1]??''));
 }
 await this.#finishLog(logId,settings.logStates.ok,String(result.before??''),String(result.after??''),'');
 }catch(error){

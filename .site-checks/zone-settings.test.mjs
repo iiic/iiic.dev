@@ -10,6 +10,9 @@
 * [2026-12-08] + bezpečnostní hlavičky: HSTS (volba security_header, hodnota volby = hlavička, nosniff zůstane), pravidla
 * Transform Rules pro frame-ancestors (add vedle CSP webu) a Permissions-Policy (hodnoty, založení, úprava, vypnutí,
 * pravidlo upravené v Cloudflare, cizí pravidlo se stejnou hlavičkou).
+* [2026-12-09] + e-mail na doméně (Email Routing): hodnoty voleb, stav (nastavení, vlastní adresy po stránkách, catch-all,
+* cílové adresy účtu, záznamy DNS), zapnutí a vypnutí, subaddressing, catch-all, vlastní adresy (doména zóny, duplicita,
+* úpravy, smazání), cílové adresy, chyba neověřené adresy, aktivita přes GraphQL (GET ?activity=).
 *
 * Spouští ho .site-checks/check-site.php (kontrola „testy-api“). Ručně: cd .site-checks && node --test zone-settings.test.mjs
 *
@@ -23,6 +26,10 @@ import { ERRORS, TOKEN_SCOPE as DASHBOARD_SCOPE } from '../functions/_lib/dashbo
 import {
 	ADMIN_API_PATHS,
 	API_TOKEN_SECRET,
+	EMAIL_ACTIVITY_LIMIT,
+	EMAIL_MAX_PAGES,
+	EMAIL_PER_PAGE,
+	EMAIL_RULE_PREFIX,
 	CUSTOM_RULES,
 	CUSTOM_RULES_PHASE,
 	HEADER_CUSTOM,
@@ -47,7 +54,10 @@ import {
 	TOKEN_SCOPE,
 	ZONE_ERRORS,
 	buildZoneSettingsReport,
+	catchAllValueOf,
 	changeOf,
+	emailActivityQuery,
+	emailRuleOf,
 	handleZoneSettingsRequest,
 	headerRule,
 	headerStateOf,
@@ -57,6 +67,7 @@ import {
 	parseFrameAncestors,
 	parseHsts,
 	parsePermissionsPolicy,
+	parseEmailValue,
 	parseRateLimit,
 	rateLimitConfigOf,
 	rateLimitExpression,
@@ -101,8 +112,8 @@ const claimsOf = ( extra = {} ) => {
 	return { iss: 'http://localhost', aud: ORIGIN, scope: TOKEN_SCOPE, sub: '1', iat: time, exp: time + 120, account: ACCOUNT, project: PROJECT, database: '', ...extra };
 };
 
-const call = async ( method, claims = null, env = {} ) => handleZoneSettingsRequest( {
-	request: new Request( ORIGIN + '/api/zone-settings', { method, headers: claims ? { Authorization: 'Bearer ' + await sign( claims ) } : {} } ),
+const call = async ( method, claims = null, env = {}, query = '' ) => handleZoneSettingsRequest( {
+	request: new Request( ORIGIN + '/api/zone-settings' + query, { method, headers: claims ? { Authorization: 'Bearer ' + await sign( claims ) } : {} } ),
 	env: { WORDPRESS_PUBLIC_KEY: publicKey, [ API_TOKEN_SECRET ]: 'tajny-token', ...env },
 } );
 
@@ -1057,4 +1068,252 @@ test( 'POST: hlavičky – založení sady, přidání pravidla, úprava, vypnut
 	const refused = await change( 'frame_ancestors', '\'self\'' );
 	assert.equal( refused.status, 502 );
 	assert.equal( ( await refused.json() ).message, 'Authentication error' );
+} );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-09] E-mail na doméně (Email Routing)
+
+const EMAIL_BASE = `/zones/${ ZONE }/email/routing`;
+const ADDRESSES = `/accounts/${ ACCOUNT }/email/routing/addresses`;
+const RULE_ID = '1'.repeat( 32 );
+const DESTINATION_ID = '2'.repeat( 32 );
+const routingSettings = ( extra = {} ) => ( { id: 'x', name: 'example.cz', enabled: true, status: 'ready', support_subaddress: false, modified: '2026-12-01T10:00:00Z', ...extra } );
+const forwardRule = ( address, destination, extra = {} ) => ( { id: RULE_ID, name: 'Pravidlo', enabled: true, priority: 0, matchers: [ { type: 'literal', field: 'to', value: address } ], actions: [ { type: 'forward', value: [ destination ] } ], ...extra } );
+const catchAllRule = ( extra = {} ) => ( { id: 'c'.repeat( 32 ), name: 'Catch-All', enabled: false, matchers: [ { type: 'all' } ], actions: [ { type: 'drop' } ], ...extra } );
+
+test( 'e-mail: hodnoty voleb, údaj target v tokenu, povolené změny', () => {
+	const LONG_EMAIL = 'a'.repeat( 64 ) + '@' + [ 'b', 'c', 'd', 'e' ].map( ( letter ) => letter.repeat( 60 ) ).join( '.' ) + '.cz';
+	assert.ok( LONG_EMAIL.length > 254 );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_CATCH_ALL, OFF ), { action: OFF } );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_CATCH_ALL, 'drop' ), { action: 'drop' } );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_CATCH_ALL, 'forward ja@gmail.com' ), { action: 'forward', destination: 'ja@gmail.com' } );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_RULE, 'forward info@example.cz ja+web@gmail.com' ), { action: 'forward', address: 'info@example.cz', destination: 'ja+web@gmail.com' } );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_RULE, 'drop spam@example.cz' ), { action: 'drop', address: 'spam@example.cz' } );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_RULE, OFF, RULE_ID ), { action: OFF } );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_RULE, 'forward ja@gmail.com', RULE_ID ), { action: 'forward', destination: 'ja@gmail.com' } );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_DESTINATION, 'add ja@gmail.com' ), { action: 'add', destination: 'ja@gmail.com' } );
+	assert.deepEqual( parseEmailValue( KINDS.EMAIL_DESTINATION, 'delete', DESTINATION_ID ), { action: 'delete' } );
+	for ( const [ kind, value, target ] of [
+		[ KINDS.EMAIL_CATCH_ALL, 'forward', '' ],
+		[ KINDS.EMAIL_CATCH_ALL, 'forward a@b.cz c@d.cz', '' ], // catch-all jen na jednu adresu
+		[ KINDS.EMAIL_CATCH_ALL, 'drop', RULE_ID ],
+		[ KINDS.EMAIL_CATCH_ALL, 'forward Ja@Gmail.com', '' ], // velká písmena převede WordPress
+		[ KINDS.EMAIL_RULE, 'forward info+x@example.cz ja@gmail.com', '' ], // + odděluje subaddressing
+		[ KINDS.EMAIL_RULE, 'forward .info@example.cz ja@gmail.com', '' ],
+		[ KINDS.EMAIL_RULE, 'on', '' ],
+		[ KINDS.EMAIL_RULE, 'delete', '' ],
+		[ KINDS.EMAIL_RULE, 'forward info@example.cz ja@gmail.com', RULE_ID ],
+		[ KINDS.EMAIL_RULE, 'forward  ja@gmail.com', RULE_ID ],
+		[ KINDS.EMAIL_DESTINATION, 'add ja@gmail', '' ],
+		[ KINDS.EMAIL_DESTINATION, 'delete', '' ],
+		[ KINDS.EMAIL_DESTINATION, 'add ja@gmail.com', DESTINATION_ID ],
+		[ KINDS.EMAIL_DESTINATION, 'add ' + LONG_EMAIL, '' ], // přes 254 znaků
+		[ KINDS.EMAIL_DNS, 'on', '' ],
+	] ) {
+		assert.equal( parseEmailValue( kind, value, target ), null, `${ kind } ${ value } ${ target }` );
+	}
+
+	const iat = 1_800_000_000;
+	assert.equal( changeOf( { iat, exp: iat + 120, change: { zone: ZONE, setting: 'email_rules', value: OFF, target: RULE_ID } } ).target, RULE_ID );
+	assert.throws( () => changeOf( { iat, exp: iat + 120, change: { zone: ZONE, setting: 'email_rules', value: OFF, target: '../x' } } ), ( error ) => error.code === ZONE_ERRORS.NO_CHANGE );
+
+	assert.ok( isAllowedChange( { setting: 'email_routing', value: ON } ) );
+	assert.ok( isAllowedChange( { setting: 'email_rules', value: 'delete', target: RULE_ID } ) );
+	assert.ok( isAllowedChange( { setting: 'email_destinations', value: 'add ja@gmail.com' } ) );
+	assert.ok( !isAllowedChange( { setting: 'email_routing', value: ON, target: RULE_ID } ), 'target jen u seznamů' );
+	assert.ok( !isAllowedChange( { setting: 'email_catch_all', value: 'drop', target: RULE_ID } ) );
+	assert.ok( !isAllowedChange( { setting: 'email_dns', value: '' } ), 'jen ke čtení' );
+	assert.ok( !isAllowedChange( { setting: 'email_activity', value: '' } ) );
+	assert.ok( !isAllowedChange( { setting: 'email_rules', value: 'drop spam@example.cz', replace: FOREIGN_RULE } ) );
+
+	assert.equal( catchAllValueOf( catchAllRule() ), OFF );
+	assert.equal( catchAllValueOf( catchAllRule( { enabled: true } ) ), 'drop' );
+	assert.equal( catchAllValueOf( catchAllRule( { enabled: true, actions: [ { type: 'forward', value: [ 'Ja@Gmail.com' ] } ] } ) ), 'forward ja@gmail.com' );
+	assert.equal( catchAllValueOf( catchAllRule( { enabled: true, actions: [ { type: 'worker', value: [ 'muj-worker' ] } ] } ) ), 'custom' );
+	assert.equal( catchAllValueOf( catchAllRule( { enabled: true, actions: [ { type: 'forward', value: [ 'a@b.cz', 'c@d.cz' ] } ] } ) ), 'custom' );
+	assert.deepEqual( emailRuleOf( { tag: RULE_ID, matchers: [ { type: 'literal', field: 'to', value: 'Info@Example.cz' } ], actions: [ { type: 'drop' } ], enabled: false } ), { id: RULE_ID, address: 'info@example.cz', action: 'drop', destinations: [], enabled: false, name: '' } );
+	assert.equal( emailRuleOf( { id: RULE_ID, matchers: [ { type: 'literal', field: 'from', value: 'x@y.cz' } ], actions: [] } ).address, null, 'jiná podmínka než adresa příjemce' );
+} );
+
+test( 'GET: e-mail – Email Routing, vlastní adresy po stránkách, catch-all, cílové adresy, záznamy DNS', async () => {
+	const pages = [];
+	mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ `GET ${ EMAIL_BASE }` ]: () => ok( routingSettings( { support_subaddress: true } ) ),
+		[ `GET ${ EMAIL_BASE }/dns` ]: () => ok( [ { type: 'MX', name: 'example.cz', content: 'route1.mx.cloudflare.net', priority: 13, ttl: 1 }, { type: 'TXT', name: 'example.cz', content: 'v=spf1 include:_spf.mx.cloudflare.net ~all', ttl: 1 } ] ),
+		[ `GET ${ EMAIL_BASE }/rules` ]: ( body, url ) => {
+			pages.push( url.searchParams.get( 'page' ) + '/' + url.searchParams.get( 'per_page' ) );
+			const page = Number( url.searchParams.get( 'page' ) );
+			const count = page === 1 ? EMAIL_PER_PAGE : 2; // první stránka plná → nástroj si řekne o další
+			return ok( Array.from( { length: count }, ( _, index ) => forwardRule( `a${ page }-${ index }@example.cz`, 'ja@gmail.com', { id: String( page * 100 + index ).padStart( 32, '0' ) } ) ).concat( page === 2 ? [ catchAllRule() ] : [] ) );
+		},
+		[ `GET ${ EMAIL_BASE }/rules/catch_all` ]: () => ok( catchAllRule( { enabled: true, actions: [ { type: 'forward', value: [ 'ja@gmail.com' ] } ] } ) ),
+		[ `GET ${ ADDRESSES }` ]: () => ok( [ { id: DESTINATION_ID, email: 'Ja@Gmail.com', verified: '2026-12-01T09:00:00Z', created: '2026-12-01T08:00:00Z' }, { id: '3'.repeat( 32 ), email: 'novy@seznam.cz', verified: null } ] ),
+	} );
+	const zone = ( await ( await call( 'GET', claimsOf() ) ).json() ).cloudflare.zones.items[ 0 ];
+	assert.deepEqual( pages, [ `1/${ EMAIL_PER_PAGE }`, `2/${ EMAIL_PER_PAGE }` ] );
+	assert.deepEqual( zone.values.email_routing, { value: ON, editable: true, modifiedOn: '2026-12-01T10:00:00Z', timeRemaining: null, status: 'ready', domain: 'example.cz' } );
+	assert.equal( zone.values.email_subaddressing.value, ON );
+	assert.equal( zone.values.email_catch_all.value, 'forward ja@gmail.com' );
+	assert.equal( zone.values.email_catch_all.enabled, true );
+	assert.equal( zone.values.email_rules.items.length, EMAIL_PER_PAGE + 2, 'catch-all v seznamu vlastních adres není' );
+	assert.equal( zone.values.email_rules.truncated, false );
+	assert.equal( zone.values.email_rules.domain, 'example.cz' );
+	assert.deepEqual( zone.values.email_rules.items[ 0 ], { id: '100'.padStart( 32, '0' ), address: 'a1-0@example.cz', action: 'forward', destinations: [ 'ja@gmail.com' ], enabled: true, name: 'Pravidlo' } );
+	assert.deepEqual( zone.values.email_destinations.items, [
+		{ id: DESTINATION_ID, email: 'ja@gmail.com', verified: '2026-12-01T09:00:00Z', created: '2026-12-01T08:00:00Z' },
+		{ id: '3'.repeat( 32 ), email: 'novy@seznam.cz', verified: null, created: null },
+	] );
+	assert.deepEqual( zone.values.email_dns.records[ 0 ], { type: 'MX', name: 'example.cz', content: 'route1.mx.cloudflare.net', priority: 13, ttl: 1 } );
+	assert.equal( zone.values.email_dns.editable, false );
+	assert.equal( zone.values.email_activity.editable, false );
+
+	mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ `GET ${ EMAIL_BASE }` ]: () => ok( routingSettings( { enabled: false, status: 'unconfigured' } ) ),
+		[ `GET ${ EMAIL_BASE }/dns` ]: () => ok( [] ),
+		[ `GET ${ EMAIL_BASE }/rules` ]: () => ok( Array.from( { length: EMAIL_PER_PAGE }, ( _, index ) => forwardRule( `b${ index }@example.cz`, 'ja@gmail.com' ) ) ), // pořád plné stránky
+		[ `GET ${ EMAIL_BASE }/rules/catch_all` ]: () => failure( 403, 'Authentication error' ), // token bez Email Routing Rules
+		[ `GET ${ ADDRESSES }` ]: () => failure( 403, 'Authentication error' ), // token bez Email Routing Addresses
+	} );
+	const limited = ( await ( await call( 'GET', claimsOf() ) ).json() ).cloudflare.zones.items[ 0 ];
+	assert.equal( limited.values.email_routing.value, OFF );
+	assert.equal( limited.values.email_routing.status, 'unconfigured' );
+	assert.equal( limited.values.email_rules.items.length, EMAIL_PER_PAGE * EMAIL_MAX_PAGES );
+	assert.equal( limited.values.email_rules.truncated, true );
+	assert.equal( limited.values.email_catch_all.error.message, 'Authentication error' );
+	assert.equal( limited.values.email_destinations.error.message, 'Authentication error' );
+
+	const values = shapeValues( { settings: { items: [] }, bots: { config: {} }, rules: { rules: [] } } );
+	assert.equal( values.email_routing.error.code, ZONE_ERRORS.UNAVAILABLE, 'bez části email = nejde zjistit' );
+} );
+
+test( 'POST: e-mail – Email Routing zapnout a vypnout, subaddressing, catch-all', async () => {
+	let settings = routingSettings( { enabled: false } );
+	let catchAll = catchAllRule( { actions: [ { type: 'worker', value: [ 'muj-worker' ] } ] } );
+	const calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ `GET ${ EMAIL_BASE }` ]: () => ok( settings ),
+		[ `POST ${ EMAIL_BASE }/dns` ]: () => ok( settings = { ...settings, enabled: true } ),
+		[ `DELETE ${ EMAIL_BASE }/dns` ]: () => ok( settings = { ...settings, enabled: false } ),
+		[ `PATCH ${ EMAIL_BASE }` ]: ( body ) => ok( settings = { ...settings, ...body } ),
+		[ `GET ${ EMAIL_BASE }/rules/catch_all` ]: () => ok( catchAll ),
+		[ `PUT ${ EMAIL_BASE }/rules/catch_all` ]: ( body ) => ok( catchAll = { ...catchAll, ...body } ),
+	} );
+	const post = async ( setting, value ) => ( await call( 'POST', claimsOf( { change: { zone: ZONE, setting, value } } ) ) ).json();
+
+	assert.deepEqual( ( await post( 'email_routing', ON ) ).result, { before: OFF, after: ON, modifiedOn: null, timeRemaining: null, created: false } );
+	assert.equal( calls.at( -1 ).key, `POST ${ EMAIL_BASE }/dns` );
+	assert.deepEqual( ( await post( 'email_routing', ON ) ).result.after, ON );
+	assert.equal( calls.filter( ( item ) => item.key === `POST ${ EMAIL_BASE }/dns` ).length, 1, 'zapnuté se znovu nezapíná' );
+	assert.deepEqual( ( await post( 'email_routing', OFF ) ).result.after, OFF );
+	assert.equal( calls.at( -1 ).key, `DELETE ${ EMAIL_BASE }/dns` );
+
+	assert.deepEqual( ( await post( 'email_subaddressing', ON ) ).result, { before: OFF, after: ON, modifiedOn: null, timeRemaining: null, created: false } );
+	assert.deepEqual( calls.at( -1 ), { key: `PATCH ${ EMAIL_BASE }`, body: { support_subaddress: true } } );
+
+	const forward = await post( 'email_catch_all', 'forward ja@gmail.com' );
+	assert.deepEqual( [ forward.result.before, forward.result.after ], [ OFF, 'forward ja@gmail.com' ] );
+	assert.deepEqual( calls.at( -1 ).body, { actions: [ { type: 'forward', value: [ 'ja@gmail.com' ] } ], matchers: [ { type: 'all' } ], enabled: true, name: 'Catch-All' } );
+	await post( 'email_catch_all', OFF );
+	assert.deepEqual( calls.at( -1 ).body.actions, [ { type: 'forward', value: [ 'ja@gmail.com' ] } ], 'vypnutí nechá akci' );
+	assert.equal( calls.at( -1 ).body.enabled, false );
+	assert.equal( ( await post( 'email_catch_all', 'drop' ) ).result.after, 'drop' );
+
+	const invalid = await call( 'POST', claimsOf( { change: { zone: ZONE, setting: 'email_catch_all', value: 'forward neplatna' } } ) );
+	assert.equal( invalid.status, 400 );
+	assert.equal( ( await invalid.json() ).error, ZONE_ERRORS.NOT_ALLOWED );
+} );
+
+test( 'POST: e-mail – vlastní adresy a cílové adresy, neověřená adresa', async () => {
+	let rules = [ forwardRule( 'info@example.cz', 'ja@gmail.com' ), catchAllRule() ];
+	const calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ `GET ${ EMAIL_BASE }` ]: () => ok( routingSettings() ),
+		[ `GET ${ EMAIL_BASE }/rules` ]: () => ok( rules ),
+		[ `POST ${ EMAIL_BASE }/rules` ]: ( body ) => body.actions[ 0 ].value?.[ 0 ] === 'neovereny@seznam.cz'
+			? failure( 400, 'Destination address not verified', 2054 )
+			: ok( { id: '4'.repeat( 32 ), ...body } ),
+		[ `GET ${ EMAIL_BASE }/rules/${ RULE_ID }` ]: () => ok( rules[ 0 ] ),
+		[ `PUT ${ EMAIL_BASE }/rules/${ RULE_ID }` ]: ( body ) => ok( rules[ 0 ] = { ...rules[ 0 ], ...body } ),
+		[ `DELETE ${ EMAIL_BASE }/rules/${ RULE_ID }` ]: () => ok( { id: RULE_ID } ),
+		[ `GET ${ EMAIL_BASE }/rules/${ 'c'.repeat( 32 ) }` ]: () => ok( catchAllRule() ),
+		[ `POST ${ ADDRESSES }` ]: ( body ) => ok( { id: '5'.repeat( 32 ), email: body.email, verified: null } ),
+		[ `GET ${ ADDRESSES }/${ DESTINATION_ID }` ]: () => ok( { id: DESTINATION_ID, email: 'Stary@Gmail.com' } ),
+		[ `DELETE ${ ADDRESSES }/${ DESTINATION_ID }` ]: () => ok( { id: DESTINATION_ID } ),
+	} );
+	const post = async ( setting, value, target ) => call( 'POST', claimsOf( { change: { zone: ZONE, setting, value, ...( target ? { target } : {} ) } } ) );
+
+	const created = await ( await post( 'email_rules', 'forward obchod@example.cz ja@gmail.com' ) ).json();
+	assert.deepEqual( created.result, { before: '', after: 'forward obchod@example.cz ja@gmail.com', modifiedOn: null, timeRemaining: null, created: true } );
+	assert.deepEqual( calls.at( -1 ), { key: `POST ${ EMAIL_BASE }/rules`, body: { actions: [ { type: 'forward', value: [ 'ja@gmail.com' ] } ], matchers: [ { type: 'literal', field: 'to', value: 'obchod@example.cz' } ], enabled: true, name: EMAIL_RULE_PREFIX + 'obchod@example.cz' } } );
+
+	const otherDomain = await post( 'email_rules', 'drop info@jinde.cz' );
+	assert.equal( otherDomain.status, 400 );
+	assert.equal( ( await otherDomain.json() ).error, ZONE_ERRORS.EMAIL_DOMAIN );
+	const duplicate = await post( 'email_rules', 'drop info@example.cz' );
+	assert.equal( ( await duplicate.json() ).error, ZONE_ERRORS.EMAIL_EXISTS );
+	const unverified = await post( 'email_rules', 'forward novy@example.cz neovereny@seznam.cz' );
+	assert.equal( unverified.status, 400 );
+	assert.equal( ( await unverified.json() ).error, ZONE_ERRORS.EMAIL_NOT_VERIFIED );
+
+	const disabled = await ( await post( 'email_rules', OFF, RULE_ID ) ).json();
+	assert.deepEqual( [ disabled.result.before, disabled.result.after ], [ ON, OFF ] );
+	assert.deepEqual( calls.at( -1 ).body, { actions: [ { type: 'forward', value: [ 'ja@gmail.com' ] } ], matchers: [ { type: 'literal', field: 'to', value: 'info@example.cz' } ], enabled: false, name: 'Pravidlo', priority: 0 }, 'PUT s celým pravidlem' );
+	const dropped = await ( await post( 'email_rules', 'drop', RULE_ID ) ).json();
+	assert.deepEqual( [ dropped.result.before, dropped.result.after ], [ 'forward ja@gmail.com', 'drop' ] );
+	assert.equal( calls.at( -1 ).body.enabled, false, 'změna akce nechá vypnuté pravidlo vypnuté' );
+	const deleted = await ( await post( 'email_rules', 'delete', RULE_ID ) ).json();
+	assert.deepEqual( [ deleted.result.before, deleted.result.after ], [ 'drop', 'delete' ] );
+	assert.equal( calls.at( -1 ).key, `DELETE ${ EMAIL_BASE }/rules/${ RULE_ID }` );
+	const catchAll = await post( 'email_rules', OFF, 'c'.repeat( 32 ) );
+	assert.equal( catchAll.status, 400, 'catch-all se jako vlastní adresa nemění' );
+
+	const added = await ( await post( 'email_destinations', 'add novy@seznam.cz' ) ).json();
+	assert.deepEqual( [ added.result.before, added.result.after, added.result.created ], [ '', 'add novy@seznam.cz', true ] );
+	assert.deepEqual( calls.at( -1 ), { key: `POST ${ ADDRESSES }`, body: { email: 'novy@seznam.cz' } } );
+	const removed = await ( await post( 'email_destinations', 'delete', DESTINATION_ID ) ).json();
+	assert.deepEqual( [ removed.result.before, removed.result.after ], [ 'add stary@gmail.com', 'delete' ] );
+	assert.equal( calls.at( -1 ).key, `DELETE ${ ADDRESSES }/${ DESTINATION_ID }` );
+} );
+
+test( 'GET ?activity: poslední zprávy Email Routing, jen zóna projektu', async () => {
+	let query = '';
+	mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'POST /graphql' ]: ( body ) => {
+			query = body.query;
+			return new Response( JSON.stringify( { data: { viewer: { zones: [ { emailRoutingAdaptive: [
+				{ datetime: '2026-12-09T08:00:00Z', from: 'odesilatel@firma.cz', to: 'info@example.cz', subject: 'Dotaz\nna objednávku', status: 'delivered', action: 'forward', ruleMatched: RULE_ID, errorDetail: '', spf: 'pass', dkim: 'pass', dmarc: 'pass', isSpam: false },
+			] } ] } }, errors: null } ) );
+		},
+	} );
+	const time = Math.floor( Date.now() / 1000 );
+	const response = await call( 'GET', claimsOf(), {}, '?activity=' + ZONE );
+	assert.equal( response.status, 200 );
+	const data = await response.json();
+	assert.equal( data.activity.items.length, 1 );
+	assert.equal( data.activity.items[ 0 ].subject, 'Dotaz', 'jen první řádek' );
+	assert.equal( data.activity.items[ 0 ].status, 'delivered' );
+	assert.equal( data.activity.limit, EMAIL_ACTIVITY_LIMIT );
+	assert.equal( data.cloudflare, undefined, 'místo stavu voleb' );
+	assert.match( query, new RegExp( `zoneTag:"${ ZONE }"` ) );
+	assert.match( query, /emailRoutingAdaptive\(filter:\{datetime_geq:"[^"]+",datetime_leq:"[^"]+"\}/ );
+	assert.ok( Math.abs( Date.parse( data.activity.from ) / 1000 - ( time - 7 * 86400 ) ) < 5 );
+	assert.equal( emailActivityQuery( ZONE, 'a', 'b' ).includes( 'limit:' + EMAIL_ACTIVITY_LIMIT ), true );
+
+	mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'POST /graphql' ]: () => new Response( JSON.stringify( { data: { viewer: { zones: [] } }, errors: [ { message: 'not authorized for that account' } ] } ) ),
+	} );
+	const denied = await ( await call( 'GET', claimsOf(), {}, '?activity=' + ZONE ) ).json();
+	assert.equal( denied.activity.error.code, ERRORS.GRAPHQL );
+	assert.equal( denied.activity.error.message, 'not authorized for that account' );
+
+	mockApi( { [ DOMAINS_ROUTE ]: domains } );
+	const foreign = await call( 'GET', claimsOf(), {}, '?activity=' + OTHER_ZONE );
+	assert.equal( foreign.status, 403 );
+	assert.equal( ( await foreign.json() ).error, ZONE_ERRORS.FOREIGN_ZONE );
+	const bad = await call( 'GET', claimsOf(), {}, '?activity=x' );
+	assert.equal( ( await bad.json() ).error, ZONE_ERRORS.BAD_ZONE );
 } );

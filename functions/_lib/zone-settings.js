@@ -3,7 +3,8 @@
 * šablona domdocument-template: admin-tools/nastaveni-cloudflare.php, js/modules/admin-tool-cloudflare-settings.mjs).
 * Trasa /api/zone-settings je functions/api/zone-settings.js, logika je tady (kvůli testům v .site-checks/zone-settings.test.mjs).
 *
-*   GET   stav vybraných voleb (SETTINGS) ve všech zónách vlastních domén projektu Pages,
+*   GET   stav vybraných voleb (SETTINGS) ve všech zónách vlastních domén projektu Pages; [2026-12-09] s ?activity=<zóna>
+*         místo stavu poslední zprávy Email Routing zóny (readEmailActivity()),
 *   POST  jedna změna. CO změnit, říká jen token WordPressu – údaj change = { zone, setting, value }; tělo požadavku se
 *         nečte. WordPress token vydá jen administrátorovi a jen pro volbu a hodnotu ze svého seznamu, tady se obojí ověří
 *         znovu (SETTINGS) a zóna musí patřit vlastní doméně projektu (stejně jako u /api/dashboard/traffic).
@@ -50,6 +51,24 @@
 *   z functions/_middleware.js), operace set by politiku webu přepsala. Výraz pravidla je true = všechny požadavky zóny.
 *   Token potřebuje navíc oprávnění zóny Transform Rules (Edit).
 *
+* [2026-12-09] E-mail na doméně – Cloudflare Email Routing (skupina „E-mail na doméně“ v nástroji, návod „E-mail na vlastní
+* doméně“ ve WordPressu). API ověřené 9. 12. 2026 (developers.cloudflare.com/api/resources/email_routing):
+* - email_routing: GET /zones/{zóna}/email/routing (enabled, status), zapnutí POST …/email/routing/dns (Cloudflare přidá
+*   a zamkne záznamy MX a SPF), vypnutí DELETE …/email/routing/dns (záznamy MX odebere – pošta přestane chodit),
+* - email_subaddressing: PATCH /zones/{zóna}/email/routing { support_subaddress } (adresa+cokoli@ jde na pravidlo adresy),
+* - email_catch_all: GET a PUT …/email/routing/rules/catch_all – hodnota volby off / drop / forward <cílová adresa>,
+* - email_rules: vlastní adresy (pravidla …/email/routing/rules) – nová: forward <adresa> <cíl> / drop <adresa>, existující
+*   (ID pravidla v change.target): on / off / delete / drop / forward <cíl> (parseEmailValue()),
+* - email_destinations: cílové adresy účtu (/accounts/{účet}/email/routing/addresses) – add <adresa> / delete (ID
+*   v change.target). Ověřit adresu musí její majitel odkazem z e-mailu od Cloudflare, nástroj ji jen přidá,
+* - email_dns: jen ke čtení – záznamy DNS, které Email Routing potřebuje (GET …/email/routing/dns); veřejné DNS ověřuje
+*   modul ve WordPressu (DNS over HTTPS), DMARC jen ukáže,
+* - email_activity: poslední zprávy z GraphQL (dataset emailRoutingAdaptive, oprávnění Zone → Analytics → Read) – jen na
+*   vyžádání: GET ?activity=<zóna> (readEmailActivity()), nikam se neukládají.
+* Token potřebuje navíc Zone → Email Routing Rules → Edit, Account → Email Routing Addresses → Edit a Zone → Analytics → Read
+* (Zone Settings → Edit už má). Adresy a předměty zpráv jdou jen do prohlížeče administrátora – historie změn ve WordPressu
+* cílové adresy maskuje (databáze WordPressu jde do gitu).
+*
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
 * statického webu – upravovat ho ve šabloně.
 */
@@ -59,6 +78,7 @@ import {
 	HttpError,
 	SectionError,
 	cloudflareApi,
+	graphql,
 	isoTime,
 	json,
 	section,
@@ -110,6 +130,10 @@ export const ZONE_ERRORS = Object.freeze( {
 	RULE_GONE: 'rule-gone', // [2026-12-04] pravidlo, které měl nástroj nahradit, v zóně už není
 	NO_SITE: 'no-site', // [2026-12-04] token nemá adresu webu (site) mezi vlastními doménami projektu – přesměrování .pages.dev nejde zapnout
 	OPERATION_FAILED: 'operation-failed', // [2026-12-04] Cloudflare zápis do seznamu přesměrování nedokončil
+	EMAIL_DOMAIN: 'email-domain', // [2026-12-09] vlastní adresa není na doméně zóny
+	EMAIL_EXISTS: 'email-exists', // [2026-12-09] pravidlo pro adresu už v zóně je
+	EMAIL_NOT_VERIFIED: 'email-not-verified', // [2026-12-09] cílová adresa ještě není ověřená (chyba API 2054)
+	BAD_ZONE: 'bad-zone', // [2026-12-09] GET ?activity= bez platného ID zóny
 } );
 
 /** @type {Object<String, String>} jak se volba čte a mění */
@@ -122,6 +146,13 @@ export const KINDS = Object.freeze( {
 	PAGES_REDIRECT: 'pages-redirect', // [2026-12-04] Bulk Redirects účtu (PAGES_REDIRECT) – oprávnění Account Filter Lists a Bulk URL Redirects
 	HSTS: 'hsts', // [2026-12-08] volba zóny HSTS_SETTING (objekt strict_transport_security) – oprávnění Zone Settings
 	RESPONSE_HEADER: 'response-header', // [2026-12-08] pravidlo HEADER_RULES ve fázi HEADERS_PHASE zóny – oprávnění Transform Rules
+	EMAIL_ROUTING: 'email-routing', // [2026-12-09] Email Routing zóny zapnout / vypnout – oprávnění Zone Settings
+	EMAIL_SUBADDRESS: 'email-subaddress', // [2026-12-09] subaddressing (support_subaddress) – oprávnění Zone Settings
+	EMAIL_CATCH_ALL: 'email-catch-all', // [2026-12-09] pravidlo catch-all zóny – oprávnění Email Routing Rules
+	EMAIL_RULE: 'email-rule', // [2026-12-09] vlastní adresy (pravidla Email Routing) – oprávnění Email Routing Rules
+	EMAIL_DESTINATION: 'email-destination', // [2026-12-09] cílové adresy účtu – oprávnění Email Routing Addresses (účet)
+	EMAIL_DNS: 'email-dns', // [2026-12-09] jen ke čtení: záznamy DNS pro Email Routing – oprávnění Zone Settings
+	EMAIL_ACTIVITY: 'email-activity', // [2026-12-09] jen ke čtení, zvlášť přes GET ?activity= – oprávnění Analytics
 } );
 
 /**
@@ -448,6 +479,294 @@ const foreignHeaderRule = ( /** @type {Object} */ rule, /** @type {String} */ na
 	enabled: rule?.enabled !== false,
 } );
 
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-09] E-mail na doméně – Cloudflare Email Routing
+
+/** @type {String} akce pravidla: přeposlat na cílovou adresu */
+export const EMAIL_FORWARD = 'forward';
+
+/** @type {String} akce pravidla: zahodit */
+export const EMAIL_DROP = 'drop';
+
+/** @type {String} akce pravidla: Email Worker (nástroj ho jen ukáže) */
+export const EMAIL_WORKER = 'worker';
+
+/** @type {String} hodnota volby email_destinations: přidat cílovou adresu */
+export const EMAIL_ADD = 'add';
+
+/** @type {String} hodnota volby: smazat pravidlo nebo cílovou adresu (ID v change.target) */
+export const EMAIL_DELETE = 'delete';
+
+/** @type {String} \VARS\CLOUDFLARE_SETTINGS::EMAIL_CUSTOM – catch-all nebo pravidlo, které nástroj neumí nastavit (Worker, víc akcí nebo cílů) */
+export const EMAIL_CUSTOM = 'custom';
+
+/** @type {Number} položek na stránku seznamu pravidel a cílových adres (API dovolí nejvýš 50) */
+export const EMAIL_PER_PAGE = 50;
+
+/** @type {Number} nejvýš stránek seznamu – víc položek nástroj neukáže (truncated) */
+export const EMAIL_MAX_PAGES = 5;
+
+/** @type {Number} dní zpět v aktivitě Email Routing (Cloudflare ji drží 31 dní) */
+export const EMAIL_ACTIVITY_DAYS = 7;
+
+/** @type {Number} nejvýš zpráv v aktivitě */
+export const EMAIL_ACTIVITY_LIMIT = 50;
+
+/** @type {String} předpona názvu pravidla, které nástroj založí (v administraci Cloudflare je vidět, odkud je) */
+export const EMAIL_RULE_PREFIX = 'DDT: ';
+
+/** @type {Number} \VARS\CLOUDFLARE_SETTINGS::EMAIL_MAX_LENGTH */
+export const EMAIL_MAX_LENGTH = 254;
+
+/** @type {RegExp} e-mailová adresa malými písmeny (\VARS\CLOUDFLARE_SETTINGS::EMAIL_REGEX) */
+const EMAIL_PATTERN = /^[a-z0-9._%+-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** @type {RegExp} část vlastní adresy před @ (\VARS\CLOUDFLARE_SETTINGS::EMAIL_LOCAL_REGEX) – bez + (to odděluje subaddressing) */
+const EMAIL_LOCAL_PATTERN = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
+
+/** @type {RegExp} ID pravidla Email Routing nebo cílové adresy (\VARS\CLOUDFLARE_SETTINGS::EMAIL_ID_PATTERN) */
+const EMAIL_ID_PATTERN = /^[0-9A-Za-z]{1,32}$/;
+
+/** @type {Object<Number, Object>} chyby API Email Routing (errors[].code), které nástroj vysvětlí po svém */
+const EMAIL_API_ERRORS = Object.freeze( {
+	2054: Object.freeze( { code: ZONE_ERRORS.EMAIL_NOT_VERIFIED, message: 'Cílová adresa ještě není ověřená – její majitel musí kliknout na odkaz v e-mailu od Cloudflare (seznam cílových adres ukazuje stav).' } ),
+} );
+
+/** @returns {Boolean} e-mailová adresa (cílová adresa – kdekoli) */
+const isEmail = ( /** @type {*} */ text ) => typeof text === 'string' && text.length <= EMAIL_MAX_LENGTH && EMAIL_PATTERN.test( text );
+
+/** @returns {Boolean} vlastní adresa: jako isEmail(), část před @ jen podle EMAIL_LOCAL_PATTERN (doménu zóny ověří až změna) */
+const isOwnAddress = ( /** @type {*} */ text ) => isEmail( text ) && EMAIL_LOCAL_PATTERN.test( text.slice( 0, text.lastIndexOf( '@' ) ) );
+
+/**
+* Hodnota volby e-mailu → { action, address?, destination? }, nebo null (neplatná). target = change.target ('' = nová
+* položka). Stejná pravidla má WordPress (\FUNCTIONS\CLOUDFLARE_SETTINGS\parseEmailValue()) – při změně upravit obě.
+*
+* @returns {?Object}
+*/
+export const parseEmailValue = function ( /** @type {String} */ kind, /** @type {*} */ value, /** @type {String} */ target = '' )
+{
+
+	/** @type {String[]} */
+	const parts = typeof value === 'string' ? value.split( ' ' ) : [];
+
+	const [ action, first, second ] = parts;
+
+	switch ( kind ) {
+		case KINDS.EMAIL_CATCH_ALL:
+			if ( target !== '' ) {
+				return null;
+			}
+			if ( parts.length === 1 && ( action === OFF || action === EMAIL_DROP ) ) {
+				return { action };
+			}
+			return parts.length === 2 && action === EMAIL_FORWARD && isEmail( first ) ? { action, destination: first } : null;
+		case KINDS.EMAIL_RULE:
+			if ( target === '' ) {
+				if ( parts.length === 2 && action === EMAIL_DROP && isOwnAddress( first ) ) {
+					return { action, address: first };
+				}
+				return parts.length === 3 && action === EMAIL_FORWARD && isOwnAddress( first ) && isEmail( second ) ? { action, address: first, destination: second } : null;
+			}
+			if ( parts.length === 1 && [ ON, OFF, EMAIL_DROP, EMAIL_DELETE ].includes( action ) ) {
+				return { action };
+			}
+			return parts.length === 2 && action === EMAIL_FORWARD && isEmail( first ) ? { action, destination: first } : null;
+		case KINDS.EMAIL_DESTINATION:
+			if ( target === '' ) {
+				return parts.length === 2 && action === EMAIL_ADD && isEmail( first ) ? { action, destination: first } : null;
+			}
+			return parts.length === 1 && action === EMAIL_DELETE ? { action } : null;
+	}
+	return null;
+};
+
+/** @returns {Object} { action (EMAIL_FORWARD / EMAIL_DROP / EMAIL_WORKER / EMAIL_CUSTOM), destinations } – akce pravidla Email Routing */
+export const emailActionOf = function ( /** @type {*} */ rule )
+{
+
+	/** @type {Array} */
+	const actions = Array.isArray( rule?.actions ) ? rule.actions : [];
+
+	/** @type {*} */
+	const action = actions.length === 1 ? actions[ 0 ] : null;
+
+	/** @type {String[]} */
+	const values = Array.isArray( action?.value ) ? action.value.filter( ( item ) => typeof item === 'string' ).map( ( item ) => item.toLowerCase() ) : [];
+
+	switch ( action?.type ) {
+		case EMAIL_FORWARD:
+			return { action: values.length ? EMAIL_FORWARD : EMAIL_CUSTOM, destinations: values };
+		case EMAIL_DROP:
+			return { action: EMAIL_DROP, destinations: [] };
+		case EMAIL_WORKER:
+			return { action: EMAIL_WORKER, destinations: values }; // název Workeru
+	}
+	return { action: EMAIL_CUSTOM, destinations: [] };
+};
+
+/** @returns {String} akce pravidla jako hodnota volby: forward <cíl> / drop / custom (víc cílů, Worker) – pro hodnotu před změnou a po ní */
+export const emailActionValue = function ( /** @type {*} */ rule )
+{
+	const { action, destinations } = emailActionOf( rule );
+
+	if ( action === EMAIL_FORWARD && destinations.length === 1 ) {
+		return `${ EMAIL_FORWARD } ${ destinations[ 0 ] }`;
+	}
+	return action === EMAIL_DROP ? EMAIL_DROP : EMAIL_CUSTOM;
+};
+
+/** @returns {String} hodnota volby email_catch_all z pravidla catch-all: off (vypnutý), drop, forward <cíl>, nebo custom */
+export const catchAllValueOf = ( /** @type {*} */ rule ) => rule?.enabled === true ? emailActionValue( rule ) : OFF;
+
+/** @returns {Boolean} pravidlo catch-all (matcher all) – seznam vlastních adres ho vynechá */
+const isCatchAll = ( /** @type {*} */ rule ) => Array.isArray( rule?.matchers ) && rule.matchers.some( ( matcher ) => matcher?.type === 'all' );
+
+/** @returns {Object} pravidlo Email Routing → položka seznamu vlastních adres (address null = jiné podmínky než jedna adresa) */
+export const emailRuleOf = function ( /** @type {*} */ rule )
+{
+
+	/** @type {*} */
+	const matcher = Array.isArray( rule?.matchers ) && rule.matchers.length === 1 ? rule.matchers[ 0 ] : null;
+
+	return {
+		id: stringOf( rule?.id ) || stringOf( rule?.tag ),
+		address: matcher?.type === 'literal' && matcher.field === 'to' && stringOf( matcher.value ) !== '' ? matcher.value.toLowerCase() : null,
+		...emailActionOf( rule ),
+		enabled: rule?.enabled !== false,
+		name: shortText( rule?.name ),
+	};
+};
+
+/** @returns {Object} cílová adresa účtu → { id, email, verified (čas ověření, null = čeká), created } */
+const destinationOf = ( /** @type {*} */ item ) => ( {
+	id: stringOf( item?.id ) || stringOf( item?.tag ),
+	email: stringOf( item?.email ).toLowerCase(),
+	verified: stringOf( item?.verified ) || null,
+	created: stringOf( item?.created ) || null,
+} );
+
+/** @returns {Object} záznam DNS, který Email Routing potřebuje */
+const emailRecordOf = ( /** @type {*} */ record ) => ( {
+	type: stringOf( record?.type ),
+	name: stringOf( record?.name ),
+	content: stringOf( record?.content ).slice( 0, 2048 ), // klíč DKIM má kolem 400 znaků
+	priority: Number.isInteger( record?.priority ) ? record.priority : null,
+	ttl: Number.isInteger( record?.ttl ) ? record.ttl : null,
+} );
+
+/**
+* Všechny položky seznamu API Cloudflare po stránkách EMAIL_PER_PAGE, nejvýš EMAIL_MAX_PAGES (pak truncated).
+*
+* @returns {Promise<Object>} { items, truncated }
+*/
+export const readList = async function ( /** @type {String} */ token, /** @type {String} */ path )
+{
+
+	/** @type {Array} */
+	const items = [];
+
+	for ( let page = 1; page <= EMAIL_MAX_PAGES; page++ ) {
+
+		/** @type {*} */
+		const result = await cloudflareApi( token, `${ path }?page=${ page }&per_page=${ EMAIL_PER_PAGE }` );
+
+		/** @type {Array} */
+		const batch = Array.isArray( result ) ? result : [];
+
+		items.push( ...batch );
+		if ( batch.length < EMAIL_PER_PAGE ) {
+			return { items, truncated: false };
+		}
+	}
+	return { items, truncated: true };
+};
+
+/** @returns {Promise<Object>} { items, truncated } – cílové adresy účtu (stejné pro všechny zóny) */
+const readDestinations = ( /** @type {String} */ token, /** @type {String} */ account ) => readList( token, `/accounts/${ account }/email/routing/addresses` );
+
+/** @returns {Promise<Object>} { settings, dns, rules, catchAll } – Email Routing zóny (každá část může být { error }) */
+const readEmail = async function ( /** @type {String} */ token, /** @type {String} */ zone )
+{
+
+	/** @type {String} */
+	const base = `/zones/${ zone }/email/routing`;
+
+	const [ settings, dns, rules, catchAll ] = await Promise.all( [
+		section( async () => ( { config: await cloudflareApi( token, base ) } ) ),
+		section( async () => ( { records: await cloudflareApi( token, base + '/dns' ) } ) ),
+		section( () => readList( token, base + '/rules' ) ),
+		section( async () => ( { rule: await cloudflareApi( token, base + '/rules/catch_all' ) } ) ),
+	] );
+
+	return { settings, dns, rules, catchAll };
+};
+
+/**
+* Stav voleb e-mailu jedné zóny (část shapeValues()). email = readEmail() + destinations (readDestinations()), bez něj
+* (undefined) volby nejde zjistit.
+*
+* @returns {Object} stav volby, nebo { error }
+*/
+const emailState = function ( /** @type {String} */ id, /** @type {String} */ kind, /** @type {?Object} */ email )
+{
+
+	/** @type {Object} */
+	const base = { value: '', editable: true, modifiedOn: null, timeRemaining: null };
+
+	/** @type {Object|undefined} část odpovědi, ze které volba je */
+	const part = email ? {
+		[ KINDS.EMAIL_ROUTING ]: email.settings,
+		[ KINDS.EMAIL_SUBADDRESS ]: email.settings,
+		[ KINDS.EMAIL_CATCH_ALL ]: email.catchAll,
+		[ KINDS.EMAIL_RULE ]: email.rules,
+		[ KINDS.EMAIL_DESTINATION ]: email.destinations,
+		[ KINDS.EMAIL_DNS ]: email.dns,
+		[ KINDS.EMAIL_ACTIVITY ]: {},
+	}[ kind ] : undefined;
+
+	if ( !part ) {
+		return unavailable( id );
+	}
+	if ( part.error ) {
+		return { error: part.error };
+	}
+
+	/** @type {String} doména zóny podle Email Routing (vlastní adresy jen na ní) */
+	const domain = stringOf( email.settings?.config?.name ).toLowerCase() || null;
+
+	switch ( kind ) {
+		case KINDS.EMAIL_ROUTING:
+			return {
+				...base,
+				value: part.config?.enabled === true ? ON : OFF,
+				modifiedOn: stringOf( part.config?.modified ) || null,
+				status: stringOf( part.config?.status ) || null, // ready / unconfigured / misconfigured / misconfigured/locked / unlocked
+				domain,
+			};
+		case KINDS.EMAIL_SUBADDRESS:
+			return { ...base, value: part.config?.support_subaddress === true ? ON : OFF };
+		case KINDS.EMAIL_CATCH_ALL:
+			return { ...base, value: catchAllValueOf( part.rule ), ...emailActionOf( part.rule ), enabled: part.rule?.enabled === true };
+		case KINDS.EMAIL_RULE:
+			return { ...base, domain, items: part.items.filter( ( rule ) => !isCatchAll( rule ) ).map( emailRuleOf ), truncated: part.truncated };
+		case KINDS.EMAIL_DESTINATION:
+			return { ...base, items: part.items.map( destinationOf ), truncated: part.truncated };
+		case KINDS.EMAIL_DNS:
+			return { ...base, editable: false, domain, records: ( Array.isArray( part.records ) ? part.records : [] ).map( emailRecordOf ) };
+	}
+	return { ...base, editable: false }; // EMAIL_ACTIVITY: zprávy načte nástroj zvlášť (GET ?activity=)
+};
+
+/** @type {String[]} druhy voleb e-mailu */
+const EMAIL_KINDS = Object.freeze( [ KINDS.EMAIL_ROUTING, KINDS.EMAIL_SUBADDRESS, KINDS.EMAIL_CATCH_ALL, KINDS.EMAIL_RULE, KINDS.EMAIL_DESTINATION, KINDS.EMAIL_DNS, KINDS.EMAIL_ACTIVITY ] );
+
+/** @type {String[]} druhy voleb e-mailu, jejichž hodnotu ověří parseEmailValue() */
+const EMAIL_VALUE_KINDS = Object.freeze( [ KINDS.EMAIL_CATCH_ALL, KINDS.EMAIL_RULE, KINDS.EMAIL_DESTINATION ] );
+
+/** @type {String[]} druhy voleb, u kterých změna míří na jednu položku seznamu (change.target) */
+const TARGET_KINDS = Object.freeze( [ KINDS.EMAIL_RULE, KINDS.EMAIL_DESTINATION ] );
+
 /**
 * Volby, které nástroj čte a mění: id → { kind, values (povolené hodnoty změny – prázdné = jen ke čtení), field (bot
 * management), number (hodnota je v API číslo), boolean (v API true / false, tady on / off) }. Stejný seznam s popisky má
@@ -480,6 +799,13 @@ export const SETTINGS = Object.freeze( {
 	email_obfuscation: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
 	rocket_loader: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
 	hotlink_protection: Object.freeze( { kind: KINDS.ZONE_SETTING, values: ON_OFF } ),
+	email_routing: Object.freeze( { kind: KINDS.EMAIL_ROUTING, values: ON_OFF } ), // [2026-12-09] e-mail na doméně (Email Routing)
+	email_destinations: Object.freeze( { kind: KINDS.EMAIL_DESTINATION, values: Object.freeze( [] ) } ), // + každá hodnota, kterou přijme parseEmailValue()
+	email_rules: Object.freeze( { kind: KINDS.EMAIL_RULE, values: Object.freeze( [] ) } ), // + parseEmailValue()
+	email_catch_all: Object.freeze( { kind: KINDS.EMAIL_CATCH_ALL, values: Object.freeze( [] ) } ), // + parseEmailValue()
+	email_subaddressing: Object.freeze( { kind: KINDS.EMAIL_SUBADDRESS, values: ON_OFF } ),
+	email_dns: Object.freeze( { kind: KINDS.EMAIL_DNS, values: Object.freeze( [] ) } ), // jen ke čtení
+	email_activity: Object.freeze( { kind: KINDS.EMAIL_ACTIVITY, values: Object.freeze( [] ) } ), // jen ke čtení (GET ?activity=)
 } );
 
 /** @type {String[]} pole nastavení bot managementu na bezplatném tarifu (Bot Fight Mode), která se při změně pošlou se stávající hodnotou */
@@ -880,6 +1206,9 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 	/** @type {Object} [2026-12-08] pravidla úprav hlaviček odpovědi zóny (fáze HEADERS_PHASE) */
 	const { headers = { id: '', rules: [] } } = parts;
 
+	/** @type {?Object} [2026-12-09] Email Routing zóny (readEmail()) a cílové adresy účtu – bez nich volby e-mailu nejde zjistit */
+	const { email = null } = parts;
+
 	/** @type {Map<String, Object>} */
 	const settingsById = new Map( ( Array.isArray( settings?.items ) ? settings.items : [] ).map( ( item ) => [ stringOf( item?.id ), item ] ) );
 
@@ -1030,6 +1359,10 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 				};
 				break;
 			}
+			default:
+				if ( EMAIL_KINDS.includes( definition.kind ) ) { // [2026-12-09]
+					values[ id ] = emailState( id, definition.kind, email );
+				}
 		}
 	}
 	return values;
@@ -1037,11 +1370,12 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 
 /**
 * @returns {Promise<Object>} zóna se stavem voleb; redirect = stav přesměrování .pages.dev (readPagesRedirect(), společný
-* pro všechny zóny), claims.site a claims.project pro jeho popis
+* pro všechny zóny), claims.site a claims.project pro jeho popis; [2026-12-09] destinations = cílové adresy Email Routing
+* účtu (readDestinations(), také společné)
 */
-const readZone = async function ( /** @type {String} */ token, /** @type {Object} */ zone, /** @type {?Object} */ redirect = null, /** @type {Object} */ claims = {} )
+const readZone = async function ( /** @type {String} */ token, /** @type {Object} */ zone, /** @type {?Object} */ redirect = null, /** @type {Object} */ claims = {}, /** @type {?Object} */ destinations = null )
 {
-	const [ details, settings, bots, rules, rateLimits, headers ] = await Promise.all( [
+	const [ details, settings, bots, rules, rateLimits, headers, email ] = await Promise.all( [
 		section( async () => {
 
 			/** @type {*} */
@@ -1054,13 +1388,14 @@ const readZone = async function ( /** @type {String} */ token, /** @type {Object
 		section( () => readCustomRules( token, zone.id ) ),
 		section( () => readRuleset( token, `/zones/${ zone.id }`, RATE_LIMIT_PHASE ) ), // [2026-12-04]
 		section( () => readRuleset( token, `/zones/${ zone.id }`, HEADERS_PHASE ) ), // [2026-12-08] pravidla hlaviček
+		readEmail( token, zone.id ), // [2026-12-09] Email Routing (části mají chyby samy)
 	] );
 
 	return {
 		id: zone.id,
 		domains: zone.domains,
 		...( details.error ? { name: null, status: null, paused: false, plan: null, planId: null, detailsError: details.error } : details ),
-		values: shapeValues( { settings, bots, rules, rateLimits, headers, plan: details.error ? null : details.planId, redirect, site: stringOf( claims.site ), project: stringOf( claims.project ) } ),
+		values: shapeValues( { settings, bots, rules, rateLimits, headers, plan: details.error ? null : details.planId, redirect, site: stringOf( claims.site ), project: stringOf( claims.project ), email: { ...email, destinations: destinations ?? unavailable( 'email_destinations' ) } } ),
 		customRules: rules.error ? { error: rules.error } : { total: rules.rules.length }, // bezplatný tarif: 5 pravidel na zónu
 	};
 };
@@ -1117,12 +1452,12 @@ export const buildZoneSettingsReport = async function ( /** @type {Object} */ en
 	/** @type {String} [2026-12-04] cíl přesměrování .pages.dev – jen vlastní doména projektu */
 	const site = projectDomains( found ).includes( claims.site ) ? claims.site : '';
 
-	/** @type {Object} [2026-12-04] stav účtu: jednou pro všechny zóny */
-	const redirect = await section( () => readPagesRedirect( token, claims ) );
+	/** @type {Object[]} [2026-12-04] stav účtu: jednou pro všechny zóny; [2026-12-09] + cílové adresy Email Routing */
+	const [ redirect, destinations ] = await Promise.all( [ section( () => readPagesRedirect( token, claims ) ), section( () => readDestinations( token, claims.account ) ) ] );
 
 	report.cloudflare = {
 		zones: {
-			items: await Promise.all( found.zones.map( ( zone ) => readZone( token, zone, redirect, { ...claims, site } ) ) ),
+			items: await Promise.all( found.zones.map( ( zone ) => readZone( token, zone, redirect, { ...claims, site }, destinations ) ) ),
 			external: found.external,
 			skipped: found.skipped,
 		},
@@ -1131,9 +1466,10 @@ export const buildZoneSettingsReport = async function ( /** @type {Object} */ en
 };
 
 /**
-* Údaj change z tokenu WordPressu: { zone, setting, value } a jti.
+* Údaj change z tokenu WordPressu: { zone, setting, value } a jti. [2026-12-04] + replace (rate limiting), [2026-12-09]
+* + target: ID pravidla Email Routing nebo cílové adresy, které změna mění.
 *
-* @returns {Object} { zone, setting, value, jti }
+* @returns {Object} { zone, setting, value, replace?, target?, jti }
 */
 export const changeOf = function ( /** @type {Object} */ payload )
 {
@@ -1147,6 +1483,9 @@ export const changeOf = function ( /** @type {Object} */ payload )
 	if ( change.replace !== undefined && !RULE_ID_PATTERN.test( stringOf( change.replace ) ) ) { // [2026-12-04] ID pravidla rate limiting, které změna nahradí
 		throw new HttpError( 400, ZONE_ERRORS.NO_CHANGE, 'Token WordPressu má neplatné ID pravidla k nahrazení (údaj change.replace).' );
 	}
+	if ( change.target !== undefined && !EMAIL_ID_PATTERN.test( stringOf( change.target ) ) ) { // [2026-12-09]
+		throw new HttpError( 400, ZONE_ERRORS.NO_CHANGE, 'Token WordPressu má neplatné ID položky (údaj change.target).' );
+	}
 	if ( !Number.isInteger( payload.iat ) || !Number.isInteger( payload.exp ) || payload.exp - payload.iat > CHANGE_TOKEN_MAX_TTL ) {
 		throw new HttpError( 401, ERRORS.INVALID_TOKEN, 'Token WordPressu pro změnu má příliš dlouhou platnost.' );
 	}
@@ -1155,6 +1494,7 @@ export const changeOf = function ( /** @type {Object} */ payload )
 		setting: change.setting,
 		value: change.value,
 		...( change.replace !== undefined ? { replace: change.replace } : {} ),
+		...( change.target !== undefined ? { target: change.target } : {} ),
 		jti: JTI_PATTERN.test( stringOf( payload.jti ) ) ? payload.jti : '',
 	};
 };
@@ -1162,7 +1502,8 @@ export const changeOf = function ( /** @type {Object} */ payload )
 /**
 * [2026-12-04] Změna je povolená: volba ze SETTINGS a hodnota z jejích values (api_rate_limit i každá platná podle
 * parseRateLimit()); replace jen u zapnutí rate limiting. [2026-12-08] Hlavičky: i každá hodnota podle parseHsts(),
-* resp. kontroly pravidla v HEADER_RULES (jen v přesném tvaru, jak ho skládá WordPress).
+* resp. kontroly pravidla v HEADER_RULES (jen v přesném tvaru, jak ho skládá WordPress). [2026-12-09] E-mail: hodnoty
+* podle parseEmailValue(), target jen u vlastních adres a cílových adres.
 *
 * @returns {Boolean}
 */
@@ -1179,9 +1520,12 @@ export const isAllowedChange = function ( /** @type {Object} */ change )
 	const valueAllowed = definition.values.includes( change.value )
 		|| ( definition.kind === KINDS.RATE_LIMIT && parseRateLimit( change.value ) !== null )
 		|| ( definition.kind === KINDS.HSTS && parseHsts( change.value ) !== null )
-		|| ( definition.kind === KINDS.RESPONSE_HEADER && HEADER_RULES[ change.setting ].parse( change.value ) === change.value );
+		|| ( definition.kind === KINDS.RESPONSE_HEADER && HEADER_RULES[ change.setting ].parse( change.value ) === change.value )
+		|| ( EMAIL_VALUE_KINDS.includes( definition.kind ) && parseEmailValue( definition.kind, change.value, change.target ?? '' ) !== null ); // [2026-12-09]
 
-	return valueAllowed && ( change.replace === undefined || ( definition.kind === KINDS.RATE_LIMIT && change.value !== OFF ) );
+	return valueAllowed
+		&& ( change.replace === undefined || ( definition.kind === KINDS.RATE_LIMIT && change.value !== OFF ) )
+		&& ( change.target === undefined || TARGET_KINDS.includes( definition.kind ) ); // [2026-12-09]
 };
 
 /**
@@ -1405,13 +1749,261 @@ const applyHeaderRule = async function ( /** @type {String} */ token, /** @type 
 	return { before, after: value, created: true };
 };
 
+/** @returns {Array} [2026-12-09] akce pravidla Email Routing pro změnu (parseEmailValue()) */
+const emailActions = ( /** @type {Object} */ parsed ) => parsed.action === EMAIL_FORWARD ? [ { type: EMAIL_FORWARD, value: [ parsed.destination ] } ] : [ { type: EMAIL_DROP } ];
+
+/** @returns {Object} [2026-12-09] tělo PUT pravidla Email Routing: pole ze zóny (úprava potřebuje celé pravidlo) a změny z changes */
+const emailRuleBody = function ( /** @type {*} */ existing, /** @type {Object} */ changes )
+{
+
+	/** @type {Object} */
+	const body = {};
+
+	for ( const field of [ 'actions', 'matchers', 'enabled', 'name', 'priority' ] ) {
+		if ( existing?.[ field ] !== undefined && existing[ field ] !== null ) {
+			body[ field ] = existing[ field ];
+		}
+	}
+	return { ...body, ...changes };
+};
+
+/**
+* [2026-12-09] Změna e-mailu (Email Routing) – hodnota už ověřená v isAllowedChange(). Vlastní adresa musí být na doméně
+* zóny (podle Email Routing) a nesmí v zóně už být. Chybu API 2054 (cílová adresa není ověřená) vrátí s vysvětlením.
+*
+* @returns {Promise<Object>} { before, after, created }
+*/
+const applyEmail = async function ( /** @type {String} */ token, /** @type {String} */ zone, /** @type {String} */ id, /** @type {String} */ value, /** @type {String} */ target, /** @type {Object} */ claims )
+{
+
+	/** @type {String} */
+	const kind = SETTINGS[ id ].kind;
+
+	/** @type {?Object} */
+	const parsed = parseEmailValue( kind, value, target );
+
+	/** @type {String} */
+	const base = `/zones/${ zone }/email/routing`;
+
+	try {
+		switch ( kind ) {
+			case KINDS.EMAIL_ROUTING: {
+
+				/** @type {*} */
+				const current = await cloudflareApi( token, base );
+
+				/** @type {String} */
+				const before = current?.enabled === true ? ON : OFF;
+
+				if ( before === value ) {
+					return { before, after: value, created: false };
+				}
+				if ( value === ON ) { // Cloudflare přidá a zamkne záznamy MX a SPF (a DKIM)
+
+					/** @type {*} */
+					const updated = await cloudflareApi( token, base + '/dns', jsonRequest( 'POST', {} ) );
+
+					return { before, after: updated?.enabled === false ? OFF : ON, created: false };
+				}
+				await cloudflareApi( token, base + '/dns', { method: 'DELETE' } ); // odebere i záznamy MX – pošta pro doménu přestane chodit
+				return { before, after: OFF, created: false };
+			}
+			case KINDS.EMAIL_SUBADDRESS: {
+
+				/** @type {*} */
+				const current = await cloudflareApi( token, base );
+
+				/** @type {*} */
+				const updated = await cloudflareApi( token, base, jsonRequest( 'PATCH', { support_subaddress: value === ON } ) );
+
+				return { before: current?.support_subaddress === true ? ON : OFF, after: typeof updated?.support_subaddress === 'boolean' ? ( updated.support_subaddress ? ON : OFF ) : value, created: false };
+			}
+			case KINDS.EMAIL_CATCH_ALL: {
+
+				/** @type {String} */
+				const path = base + '/rules/catch_all';
+
+				/** @type {*} */
+				const current = await cloudflareApi( token, path );
+
+				/** @type {Boolean} vypnutí nechá akci, jak je (i Worker) – catch-all jen přestane platit */
+				const keep = parsed.action === OFF && Array.isArray( current?.actions ) && current.actions.length > 0;
+
+				/** @type {Object} */
+				const body = {
+					actions: keep ? current.actions : emailActions( parsed ),
+					matchers: [ { type: 'all' } ],
+					enabled: parsed.action !== OFF,
+					...( stringOf( current?.name ) !== '' ? { name: current.name } : {} ),
+				};
+
+				/** @type {*} */
+				const updated = await cloudflareApi( token, path, jsonRequest( 'PUT', body ) );
+
+				return { before: catchAllValueOf( current ), after: catchAllValueOf( updated && typeof updated === 'object' ? updated : body ), created: false };
+			}
+			case KINDS.EMAIL_RULE: {
+				if ( target === '' ) {
+					const [ settings, rules ] = await Promise.all( [ cloudflareApi( token, base ), readList( token, base + '/rules' ) ] );
+
+					/** @type {String} */
+					const domain = stringOf( settings?.name ).toLowerCase();
+
+					if ( domain === '' || !parsed.address.endsWith( '@' + domain ) ) {
+						throw new HttpError( 400, ZONE_ERRORS.EMAIL_DOMAIN, `Adresa ${ parsed.address } není na doméně zóny (${ domain || 'Email Routing doménu nevrátil' }).` );
+					}
+					if ( rules.items.some( ( rule ) => !isCatchAll( rule ) && emailRuleOf( rule ).address === parsed.address ) ) {
+						throw new HttpError( 400, ZONE_ERRORS.EMAIL_EXISTS, `Pro adresu ${ parsed.address } už v zóně pravidlo je – upravte to.` );
+					}
+					await cloudflareApi( token, base + '/rules', jsonRequest( 'POST', {
+						actions: emailActions( parsed ),
+						matchers: [ { type: 'literal', field: 'to', value: parsed.address } ],
+						enabled: true,
+						name: EMAIL_RULE_PREFIX + parsed.address,
+					} ) );
+					return { before: '', after: value, created: true };
+				}
+
+				/** @type {String} */
+				const path = `${ base }/rules/${ target }`;
+
+				/** @type {*} */
+				const current = await cloudflareApi( token, path );
+
+				if ( isCatchAll( current ) ) {
+					throw new HttpError( 400, ZONE_ERRORS.NOT_ALLOWED, 'Catch-all se mění volbou Catch-all, ne jako vlastní adresa.' );
+				}
+
+				/** @type {Boolean} */
+				const toggle = parsed.action === ON || parsed.action === OFF;
+
+				if ( parsed.action === EMAIL_DELETE ) {
+					await cloudflareApi( token, path, { method: 'DELETE' } );
+					return { before: emailActionValue( current ), after: EMAIL_DELETE, created: false };
+				}
+
+				/** @type {*} */
+				const updated = await cloudflareApi( token, path, jsonRequest( 'PUT', emailRuleBody( current, toggle ? { enabled: parsed.action === ON } : { actions: emailActions( parsed ) } ) ) );
+
+				/** @type {Object} */
+				const result = updated && typeof updated === 'object' ? updated : {};
+
+				return toggle
+					? { before: current?.enabled === false ? OFF : ON, after: ( result.enabled ?? parsed.action === ON ) === false ? OFF : ON, created: false }
+					: { before: emailActionValue( current ), after: result.actions ? emailActionValue( result ) : value, created: false };
+			}
+			case KINDS.EMAIL_DESTINATION: {
+
+				/** @type {String} cílové adresy patří účtu, ne zóně */
+				const path = `/accounts/${ claims.account }/email/routing/addresses`;
+
+				if ( target === '' ) {
+					await cloudflareApi( token, path, jsonRequest( 'POST', { email: parsed.destination } ) ); // Cloudflare pošle na adresu e-mail s odkazem k ověření
+					return { before: '', after: value, created: true };
+				}
+
+				/** @type {*} */
+				const current = await cloudflareApi( token, `${ path }/${ target }` );
+
+				await cloudflareApi( token, `${ path }/${ target }`, { method: 'DELETE' } );
+				return { before: stringOf( current?.email ) !== '' ? `${ EMAIL_ADD } ${ current.email.toLowerCase() }` : '', after: EMAIL_DELETE, created: false };
+			}
+		}
+	} catch ( error ) {
+
+		/** @type {Object|undefined} */
+		const known = error instanceof SectionError ? EMAIL_API_ERRORS[ error.details?.cloudflareCode ] : undefined;
+
+		if ( known ) {
+			throw new HttpError( 400, known.code, known.message );
+		}
+		throw error;
+	}
+	throw new HttpError( 400, ZONE_ERRORS.NOT_ALLOWED, `Volbu ${ id } nástroj neumí změnit.` );
+};
+
+/** @returns {String} [2026-12-09] dotaz GraphQL na poslední zprávy Email Routing zóny (zóna ověřená ZONE_PATTERN, časy z isoTime()) */
+export const emailActivityQuery = ( /** @type {String} */ zone, /** @type {String} */ start, /** @type {String} */ end ) => `{viewer{zones(filter:{zoneTag:"${ zone }"}){emailRoutingAdaptive(filter:{datetime_geq:"${ start }",datetime_leq:"${ end }"},limit:${ EMAIL_ACTIVITY_LIMIT },orderBy:[datetime_DESC]){datetime from to subject status action ruleMatched errorDetail spf dkim dmarc isSpam}}}}`;
+
+/** @returns {Object} [2026-12-09] zpráva z datasetu emailRoutingAdaptive → položka aktivity */
+const emailMessageOf = ( /** @type {*} */ row ) => ( {
+	datetime: stringOf( row?.datetime ),
+	from: shortText( row?.from ),
+	to: shortText( row?.to ),
+	subject: shortText( row?.subject ),
+	status: stringOf( row?.status ),
+	action: stringOf( row?.action ),
+	ruleMatched: stringOf( row?.ruleMatched ),
+	errorDetail: shortText( row?.errorDetail ),
+	spf: stringOf( row?.spf ),
+	dkim: stringOf( row?.dkim ),
+	dmarc: stringOf( row?.dmarc ),
+	isSpam: row?.isSpam === true || row?.isSpam === 1,
+} );
+
+/**
+* [2026-12-09] GET ?activity=<zóna>: posledních EMAIL_ACTIVITY_LIMIT zpráv Email Routing za EMAIL_ACTIVITY_DAYS dní (GraphQL,
+* oprávnění Zone → Analytics → Read). Zóna musí patřit vlastní doméně projektu. Nic se neukládá – ani tady, ani ve WordPressu.
+*
+* @returns {Promise<Object>} { version, generatedAt, activity: { items, from, to, limit } | { error } }
+*/
+export const readEmailActivity = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {String} */ zone, /** @type {Number} */ time = now() )
+{
+	if ( !ZONE_PATTERN.test( zone ) ) {
+		throw new HttpError( 400, ZONE_ERRORS.BAD_ZONE, 'Neplatné ID zóny (parametr activity).' );
+	}
+
+	/** @type {String} */
+	const token = String( env[ API_TOKEN_SECRET ] ?? '' ).trim();
+
+	if ( token === '' ) {
+		throw new HttpError( 500, ZONE_ERRORS.TOKEN_MISSING, `Chybí tajná proměnná ${ API_TOKEN_SECRET } (API token s právem měnit nastavení zóny).` );
+	}
+	if ( claims.account === '' || claims.project === '' ) {
+		throw new HttpError( 400, ERRORS.NOT_CONFIGURED, 'WordPress nemá vyplněné ID účtu Cloudflare nebo název projektu Pages.' );
+	}
+
+	/** @type {Object} */
+	const found = await section( () => findZones( token, claims ) );
+
+	if ( found.error ) {
+		throw new HttpError( 502, found.error.code, found.error.message );
+	}
+	if ( !found.zones.some( ( item ) => item.id === zone ) ) {
+		throw new HttpError( 403, ZONE_ERRORS.FOREIGN_ZONE, 'Zóna nepatří žádné vlastní doméně projektu Pages – nástroj čte jen zóny webu.' );
+	}
+
+	/** @type {String} */
+	const start = isoTime( time - EMAIL_ACTIVITY_DAYS * 86400 );
+
+	/** @type {String} */
+	const end = isoTime( time );
+
+	return {
+		version: 1,
+		generatedAt: isoTime( time ),
+		activity: await section( async () => {
+			const { data, errors } = await graphql( token, emailActivityQuery( zone, start, end ) );
+
+			/** @type {*} */
+			const rows = data?.viewer?.zones?.[ 0 ]?.emailRoutingAdaptive;
+
+			if ( !Array.isArray( rows ) ) { // chybí oprávnění Analytics: GraphQL vrátí HTTP 200 s chybou a bez dat zóny
+				throw new SectionError( ERRORS.GRAPHQL, shortText( errors[ 0 ]?.message || 'GraphQL nevrátilo aktivitu Email Routing.' ) );
+			}
+			return { items: rows.map( emailMessageOf ), from: start, to: end, limit: EMAIL_ACTIVITY_LIMIT };
+		} ),
+	};
+};
+
 /**
 * Provede změnu jedné volby (už ověřené) a vrátí hodnotu před ní a po ní. [2026-12-04] replace = ID cizího pravidla rate
-* limiting k nahrazení, claims = údaje tokenu (účet, projekt a site pro přesměrování .pages.dev).
+* limiting k nahrazení, claims = údaje tokenu (účet, projekt a site pro přesměrování .pages.dev). [2026-12-09] target = ID
+* pravidla Email Routing nebo cílové adresy ('' = nová položka).
 *
 * @returns {Promise<Object>} { before, after, modifiedOn, timeRemaining, created } (+ replaced u rate limiting, pending a target u přesměrování)
 */
-export const applySetting = async function ( /** @type {String} */ token, /** @type {String} */ zone, /** @type {String} */ id, /** @type {String} */ value, /** @type {String} */ replace = '', /** @type {Object} */ claims = {} )
+export const applySetting = async function ( /** @type {String} */ token, /** @type {String} */ zone, /** @type {String} */ id, /** @type {String} */ value, /** @type {String} */ replace = '', /** @type {Object} */ claims = {}, /** @type {String} */ target = '' )
 {
 
 	/** @type {Object} */
@@ -1520,6 +2112,10 @@ export const applySetting = async function ( /** @type {String} */ token, /** @t
 			return { ...result, ...await applyHsts( token, zone, value ) };
 		case KINDS.RESPONSE_HEADER: // [2026-12-08]
 			return { ...result, ...await applyHeaderRule( token, zone, id, value ) };
+		default:
+			if ( EMAIL_KINDS.includes( definition.kind ) ) { // [2026-12-09]
+				return { ...result, ...await applyEmail( token, zone, id, value, target, claims ) };
+			}
 	}
 	throw new HttpError( 400, ZONE_ERRORS.NOT_ALLOWED, `Volbu ${ id } nástroj neumí změnit.` );
 };
@@ -1559,7 +2155,7 @@ export const applyChange = async function ( /** @type {Object} */ env, /** @type
 			version: 1,
 			generatedAt: isoTime( time ),
 			change,
-			result: await applySetting( token, change.zone, change.setting, change.value, change.replace ?? '', claims ),
+			result: await applySetting( token, change.zone, change.setting, change.value, change.replace ?? '', claims, change.target ?? '' ),
 		};
 	} catch ( error ) {
 		if ( error instanceof SectionError ) { // API Cloudflare změnu odmítlo (oprávnění tokenu, limit pravidel, tarif…)
@@ -1614,7 +2210,11 @@ export const handleZoneSettingsRequest = async function ( /** @type {EventContex
 		const claims = { ...wordpressClaims( payload ), site: siteOf( payload ) };
 
 		if ( request.method === 'GET' ) {
-			return json( await buildZoneSettingsReport( context.env, claims, time ) );
+
+			/** @type {?String} [2026-12-09] poslední zprávy Email Routing jedné zóny (jen na vyžádání) */
+			const activity = new URL( request.url ).searchParams.get( 'activity' );
+
+			return json( activity !== null ? await readEmailActivity( context.env, claims, activity, time ) : await buildZoneSettingsReport( context.env, claims, time ) );
 		}
 		return json( await applyChange( context.env, claims, changeOf( payload ), time ) );
 	} catch ( error ) {

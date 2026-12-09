@@ -267,7 +267,8 @@ Lokálně: `npx wrangler@4.168.0 pages dev .` – `/api/dashboard` přijme jen t
 `GET /api/zone-settings` a `POST /api/zone-settings` (`functions/api/zone-settings.js`, logika
 `functions/_lib/zone-settings.js`) používá nástroj **Nástroje → Nastavení Cloudflare** ve WordPressu: stav a přepínání
 voleb zóny vlastní domény projektu ([2026-12-04] i omezení počtu požadavků na API a přesměrování `.pages.dev`,
-[2026-12-08] bezpečnostní hlavičky `Strict-Transport-Security`, `frame-ancestors` a `Permissions-Policy`) –
+[2026-12-08] bezpečnostní hlavičky `Strict-Transport-Security`, `frame-ancestors` a `Permissions-Policy`,
+[2026-12-09] e-mail na doméně přes Cloudflare Email Routing) –
 režim Pod útokem, kontrola integrity prohlížeče, platnost ověření, Bot Fight Mode,
 blokování AI robotů, AI Labyrinth, vlastní pravidla WAF proti pingbackům (`ddt-block-pingback-verification`: User-Agent
 „verifying pingback from“, `ddt-block-xmlrpc`: `/xmlrpc.php` a `/wp-trackback.php`), vývojový režim, Always Online,
@@ -310,6 +311,29 @@ SSL/TLS jen čte.
     vypnutí = `enabled: false`. Pravidlo jiné než z nástroje (jiný výraz, operace, víc hlaviček) = `custom`; cizí
     pravidla se stejnou hlavičkou funkce jen vypíše (`others`).
   - Pravidla zóny platí pro vlastní doménu webu, **ne** pro `<projekt>.pages.dev`.
+- [2026-12-09] **E-mail na doméně** (Cloudflare Email Routing). Stejná pravidla hodnot jako PHP (`parseEmailValue()` –
+  při změně upravit obě strany), adresy malými písmeny, slova oddělená jednou mezerou:
+  - `email_routing` (`on` / `off`): zapnutí `POST /zones/{zóna}/email/routing/dns` (Cloudflare přidá a zamkne MX, SPF
+    a DKIM), vypnutí `DELETE …/dns` (MX zmizí, pošta přestane chodit; pravidla a cílové adresy zůstanou). Stav i se
+    `status` (`ready`, `unconfigured`, `misconfigured`…) a doménou z nastavení Email Routing (`domain`).
+  - `email_subaddressing` (`on` / `off`): `PATCH /zones/{zóna}/email/routing { support_subaddress }`.
+  - `email_catch_all`: `off` / `drop` / `forward <cílová adresa>` – `PUT …/rules/catch_all`. Vypnutí nechá akci
+    (`enabled: false`). Worker nebo víc cílů = `custom` (jen stav).
+  - `email_rules` (vlastní adresy): nová položka `forward <adresa> <cíl>` / `drop <adresa>` – adresa jen na doméně
+    zóny (`email-domain`), bez `+` a jen jednou (`email-exists`), pravidlo s názvem `DDT: <adresa>`. Existující položka
+    (ID v `change.target` tokenu): `on` / `off` / `drop` / `delete` / `forward <cíl>` – PUT pošle celé pravidlo.
+    Seznam po stránkách `EMAIL_PER_PAGE` (50), nejvýš `EMAIL_MAX_PAGES` (5), pak `truncated: true`; catch-all v něm
+    není.
+  - `email_destinations` (cílové adresy **účtu**, `/accounts/{účet}/email/routing/addresses`): `add <adresa>` (Cloudflare
+    pošle odkaz k ověření, výsledek `created: true`), existující položka `delete`. Neověřená cílová adresa u pravidla =
+    chyba 2054 → 400 `email-not-verified`.
+  - `email_dns`: jen ke čtení – záznamy z `GET …/email/routing/dns`. Veřejné DNS (MX, SPF, DKIM, DMARC) kontroluje
+    prohlížeč sám přes DNS over HTTPS, funkce ne.
+  - `email_activity`: jen ke čtení – `GET /api/zone-settings?activity=<zóna>` vrátí místo stavu voleb
+    `{ activity: { items, from, to, limit } }`: posledních `EMAIL_ACTIVITY_LIMIT` (50) zpráv za `EMAIL_ACTIVITY_DAYS`
+    (7) dní z GraphQL `emailRoutingAdaptive` (odesílatel, adresát, první řádek předmětu, stav, akce, SPF/DKIM/DMARC,
+    spam). Zóna musí patřit projektu (`foreign-zone`, neplatné ID = `bad-zone`). Funkce zprávy **neukládá**,
+    WordPress je nedostane.
 
 Nastavení (jednou):
 
@@ -319,7 +343,10 @@ Nastavení (jednou):
    **Zone → Cache Purge → Purge**; [2026-12-04] pro přesměrování `.pages.dev` navíc **Account → Account Filter Lists →
    Edit** a **Account → Bulk URL Redirects → Edit**; [2026-12-08] pro hlavičky `frame-ancestors` a `Permissions-Policy`
    **Zone → Transform Rules → Edit** (HSTS stačí Zone Settings; kdyby Cloudflare hlásil chybu oprávnění i tak, přidat
-   **Account → Account Rulesets → Read**). Account Resources = váš účet, Zone Resources = jen zóna domény webu.
+   **Account → Account Rulesets → Read**); [2026-12-09] pro e-mail na doméně **Zone → Email Routing Rules → Edit**
+   (vlastní adresy, catch-all), **Account → Email Routing Addresses → Edit** (cílové adresy) a **Zone → Analytics →
+   Read** (poslední zprávy; zapnutí, subaddressing a záznamy DNS stačí Zone Settings). Account Resources = váš účet,
+   Zone Resources = jen zóna domény webu.
 2. `npx wrangler@4.168.0 pages secret put ZONE_SETTINGS_API_TOKEN --project-name <projekt>` a nové nasazení.
 3. Ve WordPressu vyplněné ID účtu a projekt (jako pro nástěnku).
 
