@@ -292,6 +292,10 @@ SSL/TLS jen čte.
   `http_request_redirect` účtu (`ref` `ddt-pages-dev-redirect`). Cesty `ADMIN_API_PATHS` (API nástrojů WordPressu,
   které volají `.pages.dev`) výraz vynechá – **nové `functions/api/…` pro WordPress do seznamu přidat**, test to hlídá.
   Cílovou doménu dává token WordPressu (`site`), funkce ji přijme jen jako vlastní doménu projektu.
+  [2026-12-09] Výraz už založeného pravidla nasazení nezmění: stav vrací `missingPaths` (cesty `ADMIN_API_PATHS`, které
+  výraz nevynechává, `redirectMissingPaths()`) a zapnutí (tlačítko „Opravit přesměrování“) takový výraz přepíše na
+  `redirectExpression()` – výsledek má `expressionUpdated: true`. Výraz upravený v Cloudflare, který všechna API
+  vynechává, zůstane.
 - [2026-12-08] **Bezpečnostní hlavičky** – hodnota volby = hodnota hlavičky, vypnuto = `off`, pravidla upravená
   v administraci Cloudflare = `custom` (jen stav, změnit na `custom` nejde). Stejná pravidla hodnot jako PHP
   (`parseHsts()`, `parseFrameAncestors()`, `parsePermissionsPolicy()`) – při změně upravit obě strany.
@@ -543,7 +547,8 @@ repozitáře statického webu nepatří. WordPress během požadavku nic nestahu
 prohlížeč administrátora: `GET`/`PUT`/`POST https://<projekt>.pages.dev/api/upload-notify` s tokenem podepsaným
 WordPressem (Ed25519, stejný klíč a tvar jako `/api/dashboard`, scope `ddt-upload-notify`, platnost 5 minut). Adresa
 webhooku se zpátky vrací jen zkrácená (`webhookHint()`), soukromý klíč VAPID vůbec. Cesta je v `ADMIN_API_PATHS`
-(`functions/_lib/zone-settings.js`), takže ji přesměrování `*.pages.dev` → vlastní doména nepřesměruje.
+(`functions/_lib/zone-settings.js`), takže ji přesměrování `*.pages.dev` → vlastní doména nepřesměruje – pravidlo
+založené před 2026-12-08 ale až po „Opravit přesměrování“ v nástroji Nastavení Cloudflare (2026-12-09).
 
 | Způsob | Jak se posílá | Co je potřeba |
 |---|---|---|

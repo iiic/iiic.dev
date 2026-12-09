@@ -186,6 +186,21 @@ throw new PageError(text('tokenRequest',text('invalid')));
 tokenCache={token:data.token,expires:Number(data.expires)||0};
 return data.token;
 };
+const networkErrorText=async function()
+{
+const options={cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'};
+try{
+const response=await fetch(settings.endpoint,{...options,signal:AbortSignal.timeout(settings.timeout)});
+return response.status===404?text('notFound',settings.endpoint):text('network',settings.endpoint);
+}catch{
+}
+try{
+await fetch(settings.endpoint,{...options,mode:'no-cors',signal:AbortSignal.timeout(settings.timeout)});
+return text('redirected',settings.endpoint);
+}catch{
+return text('network',settings.endpoint);
+}
+};
 const api=async function(method,body=null)
 {
 const token=await getToken();
@@ -201,7 +216,7 @@ cache:'no-store',
 signal:AbortSignal.timeout(settings.timeout),
 });
 }catch(error){
-throw new PageError(error?.name==='TimeoutError'?text('timeout',Math.round(settings.timeout/1000)):text('network',settings.endpoint));
+throw new PageError(error?.name==='TimeoutError'?text('timeout',Math.round(settings.timeout/1000)):await networkErrorText());
 }
 let data=null;
 try{

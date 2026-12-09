@@ -38,6 +38,8 @@
 *   WordPress v tokenu (údaj site, i v tokenu pro čtení) a musí to být vlastní doména projektu. Pravidlo vynechá cesty
 *   ADMIN_API_PATHS: nástroje WordPressu volají API na .pages.dev (funguje i s režimem Pod útokem) a předběžný dotaz CORS
 *   přesměrování nenásleduje. Token potřebuje navíc oprávnění účtu Account Filter Lists a Bulk URL Redirects (Edit).
+*   [2026-12-09] Pravidlo založené dřív, než do ADMIN_API_PATHS přibyla další cesta, ji přesměrovává dál (nasazení výraz
+*   v Cloudflare nezmění) – stav ukáže missingPaths a zapnutí (tlačítko Opravit přesměrování) výraz přepíše na aktuální.
 *
 * [2026-12-08] Bezpečnostní hlavičky pro celou zónu (skupina „Bezpečnostní hlavičky“ v nástroji):
 * - strict_transport_security: volba zóny security_header (HSTS v SSL/TLS → Edge Certificates), hodnota volby = hodnota
@@ -738,6 +740,15 @@ export const redirectListName = ( /** @type {String} */ project ) => ( PAGES_RED
 /** @returns {String} výraz pravidla: adresy ze seznamu kromě API pro nástroje WordPressu */
 export const redirectExpression = ( /** @type {String} */ listName ) => `(http.request.full_uri in $${ listName }) and not (http.request.uri.path in {${ ADMIN_API_PATHS.map( ( path ) => `"${ path }"` ).join( ' ' ) }})`;
 
+/**
+* [2026-12-09] Cesty ADMIN_API_PATHS, které výraz pravidla nevynechává – pravidlo z doby, kdy cesta v seznamu ještě nebyla
+* (nasazení výraz v Cloudflare nezmění), nebo výraz upravený v administraci Cloudflare. Nástroje WordPressu na ně pak
+* z .pages.dev nedostanou odpověď (předběžný dotaz CORS přesměrování nenásleduje).
+*
+* @returns {String[]}
+*/
+export const redirectMissingPaths = ( /** @type {*} */ rule ) => rule ? ADMIN_API_PATHS.filter( ( path ) => !stringOf( rule.expression ).includes( `"${ path }"` ) ) : [];
+
 /** @returns {Object} pravidlo přesměrování (tělo POST) */
 export const redirectRule = ( /** @type {String} */ listName ) => ( {
 	ref: PAGES_REDIRECT.ref,
@@ -957,6 +968,7 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 					timeRemaining: null,
 					exists: Boolean( redirect.rule ),
 					customized: Boolean( redirect.rule ) && redirect.rule.expression !== redirectExpression( redirect.listName ),
+					missingPaths: redirectMissingPaths( redirect.rule ), // [2026-12-09] API pro WordPress, které pravidlo přesměrovává – zapnutí výraz přepíše
 					source: project + PAGES_DEV_SUFFIX,
 					target: stringOf( redirect.item?.target_url ) || null, // kam seznam teď přesměrovává
 					expectedTarget: wanted?.target_url ?? null, // kam má (adresa webu z WordPressu)
@@ -1252,9 +1264,10 @@ const applyRateLimit = async function ( /** @type {String} */ token, /** @type {
 /**
 * [2026-12-04] Přesměrování .pages.dev: zapnutí založí seznam (když není), zapíše do něj položku pro <projekt>.pages.dev
 * (přepíše celý seznam – je jen pro tento projekt) a zapne / založí pravidlo; vypnutí jen vypne pravidlo (seznam zůstane).
-* Výraz pravidla upravený v administraci Cloudflare zůstane.
+* Výraz pravidla upravený v administraci Cloudflare zůstane – [2026-12-09] kromě výrazu, který nevynechává všechny
+* ADMIN_API_PATHS (redirectMissingPaths()): ten zapnutí přepíše na redirectExpression() (expressionUpdated: true).
 *
-* @returns {Promise<Object>} { before, after, created, pending, target }
+* @returns {Promise<Object>} { before, after, created, pending, target, expressionUpdated }
 */
 const applyPagesRedirect = async function ( /** @type {String} */ token, /** @type {Object} */ claims, /** @type {String} */ value )
 {
@@ -1298,14 +1311,17 @@ const applyPagesRedirect = async function ( /** @type {String} */ token, /** @ty
 	if ( !sameRedirect( state.item, item.redirect ) ) {
 		operation = await waitForOperation( token, base, await cloudflareApi( token, `${ base }/rules/lists/${ listId }/items`, jsonRequest( 'PUT', [ item ] ) ) );
 	}
+	/** @type {Boolean} */
+	const expressionUpdated = redirectMissingPaths( state.rule ).length > 0; // [2026-12-09] starší výraz bez nové cesty API
+
 	if ( state.rule ) {
-		if ( state.rule.enabled === false ) {
-			await cloudflareApi( token, rulePath( state.rule.id ), jsonRequest( 'PATCH', ruleBody( state.rule, { enabled: true } ) ) );
+		if ( state.rule.enabled === false || expressionUpdated ) {
+			await cloudflareApi( token, rulePath( state.rule.id ), jsonRequest( 'PATCH', ruleBody( state.rule, { enabled: true, ...( expressionUpdated ? { expression: redirectExpression( state.listName ) } : {} ) } ) ) );
 		}
 	} else {
 		await addRule( token, base, REDIRECT_PHASE, state.rulesetId, redirectRule( state.listName ) );
 	}
-	return { before, after: ON, created: !state.rule, pending: operation.pending, target: item.redirect.target_url };
+	return { before, after: ON, created: !state.rule, pending: operation.pending, target: item.redirect.target_url, expressionUpdated };
 };
 
 /**

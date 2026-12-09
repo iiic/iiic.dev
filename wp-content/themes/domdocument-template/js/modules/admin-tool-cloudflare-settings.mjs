@@ -604,7 +604,7 @@ details.push(text('ruleMissing'));
 }
 if(state.customized&&header){
 details.push(text('headerCustomized',state.raw??'—'));
-}else if(state.customized){
+}else if(state.customized&&!state.missingPaths?.length){
 details.push(text(definition.control===CONTROLS.RATE_LIMIT?'rateLimitCustomized':'ruleCustomized'));
 }
 if(hsts){
@@ -628,6 +628,9 @@ details.push(text('redirectTarget',state.target));
 }
 if(state.outdated){
 details.push(text('redirectOutdated',state.expectedTarget??''));
+}
+if(state.missingPaths?.length){
+notes.push(text('redirectMissingPaths',state.missingPaths.join(', ')));
 }
 }
 if(definition.control===CONTROLS.RATE_LIMIT&&state.others?.length){
@@ -999,7 +1002,7 @@ return;
 }
 if(!on){
 cell.append(button(text('turnOn'),definition.onValue,text('turnOnLabel',definition.label)));
-}else if(state.outdated){
+}else if(state.outdated||state.missingPaths?.length){
 cell.append(' ',button(text('redirectFix'),definition.onValue,text('redirectFixLabel',definition.label)));
 }
 }
@@ -1163,6 +1166,9 @@ if(result.replaced){
 done.push(' ',text('rateLimitReplaced',result.replaced.description||result.replaced.id));
 }
 this.#setNotice('change',settings.classes.noticeSuccess,done);
+if(result.expressionUpdated){
+done.push(' ',text('redirectExpressionUpdated'));
+}
 if(result.pending){
 this.#addNotice('change',settings.classes.noticeWarning,parts('redirectPending'));
 }

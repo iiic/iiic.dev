@@ -65,6 +65,7 @@ import {
 	rateLimitValue,
 	redirectExpression,
 	redirectItem,
+	redirectMissingPaths,
 	redirectListName,
 	redirectRule,
 	shapeValues,
@@ -682,6 +683,7 @@ test( 'GET: přesměrování .pages.dev – stav účtu a cíl jinam', async () 
 		timeRemaining: null,
 		exists: true,
 		customized: false,
+		missingPaths: [],
 		source: 'projekt.pages.dev',
 		target: 'https://stara.example.cz/',
 		expectedTarget: 'https://example.cz/',
@@ -699,8 +701,31 @@ test( 'GET: přesměrování .pages.dev – stav účtu a cíl jinam', async () 
 	assert.equal( value.value, OFF );
 	assert.equal( value.editable, false );
 	assert.equal( value.customized, true );
+	assert.deepEqual( value.missingPaths, [ ...ADMIN_API_PATHS ], 'výraz upravený v Cloudflare nevynechává žádné API pro WordPress' );
 	assert.equal( value.target, 'https://example.cz/' );
 	assert.equal( value.outdated, false );
+
+	// [2026-12-09] pravidlo z doby před /api/upload-notify: výraz se liší a chybí v něm jen ta cesta
+	const OLD_EXPRESSION = redirectExpression( LIST_NAME ).replace( ' "/api/upload-notify"', '' );
+	mockApi( {
+		...zoneRoutes,
+		[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
+		[ `GET ${ LISTS_ROUTE }/${ LIST_ID }/items` ]: () => ok( [ redirectItem( PROJECT, 'example.cz' ) ] ),
+		[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => ok( { id: ACCOUNT_RULESET, rules: [ { ...rule, expression: OLD_EXPRESSION } ] } ),
+	} );
+	value = ( await ( await call( 'GET', claimsOf( { site: 'example.cz' } ) ) ).json() ).cloudflare.zones.items[ 0 ].values.pages_dev_redirect;
+	assert.equal( value.value, ON );
+	assert.equal( value.customized, true );
+	assert.deepEqual( value.missingPaths, [ '/api/upload-notify' ] );
+	assert.equal( value.outdated, false );
+} );
+
+test( 'redirectMissingPaths: cesty API pro WordPress, které výraz pravidla nevynechává', () => {
+	assert.deepEqual( redirectMissingPaths( null ), [] );
+	assert.deepEqual( redirectMissingPaths( redirectRule( LIST_NAME ) ), [] );
+	assert.deepEqual( redirectMissingPaths( { expression: '(http.request.full_uri in $x) and not (http.request.uri.path in {"/api/dashboard" "/api/zone-settings"})' } ), ADMIN_API_PATHS.filter( ( path ) => ![ '/api/dashboard', '/api/zone-settings' ].includes( path ) ) );
+	assert.deepEqual( redirectMissingPaths( { expression: 'upraveno "/api/dashboard/traffic"' } ).includes( '/api/dashboard' ), true, 'shoda celé cesty v uvozovkách, ne předpony' );
+	assert.deepEqual( redirectMissingPaths( {} ), [ ...ADMIN_API_PATHS ] );
 } );
 
 test( 'POST: přesměrování .pages.dev – zapnutí, oprava cíle, vypnutí, cíl jen vlastní doména', async () => {
@@ -725,14 +750,15 @@ test( 'POST: přesměrování .pages.dev – zapnutí, oprava cíle, vypnutí, c
 		let response = await change( ON );
 		assert.equal( response.status, 200 );
 		let data = await response.json();
-		assert.deepEqual( data.result, { before: OFF, after: ON, modifiedOn: null, timeRemaining: null, created: true, pending: false, target: 'https://example.cz/' } );
+		assert.deepEqual( data.result, { before: OFF, after: ON, modifiedOn: null, timeRemaining: null, created: true, pending: false, target: 'https://example.cz/', expressionUpdated: false } );
 		assert.deepEqual( calls.find( ( item ) => item.key === 'POST ' + LISTS_ROUTE ).body, { name: LIST_NAME, kind: 'redirect', description: PAGES_REDIRECT.listDescription } );
 		assert.deepEqual( calls.find( ( item ) => item.key === 'PUT ' + itemsRoute ).body, [ redirectItem( PROJECT, 'example.cz' ) ] );
 		assert.equal( polls, 2 );
 		assert.deepEqual( calls.at( -1 ).body, { rules: [ redirectRule( LIST_NAME ) ] } );
 
-		// seznam se stejnou položkou a vypnuté pravidlo → jen zapnout pravidlo (výraz upravený v Cloudflare zůstane)
-		const disabled = { ...redirectRule( LIST_NAME ), id: 'r7', enabled: false, expression: 'upraveno', version: '2' };
+		// seznam se stejnou položkou a vypnuté pravidlo → jen zapnout pravidlo (výraz upravený v Cloudflare zůstane, když vynechává všechna API pro WordPress)
+		const CUSTOM_EXPRESSION = redirectExpression( LIST_NAME ) + ' and not ip.src in {192.0.2.1}';
+		const disabled = { ...redirectRule( LIST_NAME ), id: 'r7', enabled: false, expression: CUSTOM_EXPRESSION, version: '2' };
 		calls = mockApi( {
 			[ DOMAINS_ROUTE ]: domains,
 			[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
@@ -742,8 +768,23 @@ test( 'POST: přesměrování .pages.dev – zapnutí, oprava cíle, vypnutí, c
 		} );
 		data = await ( await change( ON ) ).json();
 		assert.equal( data.result.created, false );
+		assert.equal( data.result.expressionUpdated, false );
 		assert.deepEqual( calls.filter( ( item ) => !item.key.startsWith( 'GET ' ) ).map( ( item ) => item.key ), [ `PATCH /accounts/${ ACCOUNT }/rulesets/${ ACCOUNT_RULESET }/rules/r7` ] );
-		assert.deepEqual( calls.at( -1 ).body, { enabled: true, action: 'redirect', expression: 'upraveno', description: disabled.description, ref: disabled.ref, action_parameters: disabled.action_parameters } );
+		assert.deepEqual( calls.at( -1 ).body, { enabled: true, action: 'redirect', expression: CUSTOM_EXPRESSION, description: disabled.description, ref: disabled.ref, action_parameters: disabled.action_parameters } );
+
+		// [2026-12-09] zapnuté pravidlo se starším výrazem (bez /api/upload-notify) → Opravit přesměrování výraz přepíše, seznam zůstane
+		const stale = { ...disabled, enabled: true, expression: redirectExpression( LIST_NAME ).replace( ' "/api/upload-notify"', '' ) };
+		calls = mockApi( {
+			[ DOMAINS_ROUTE ]: domains,
+			[ 'GET ' + LISTS_ROUTE ]: () => ok( [ { id: LIST_ID, name: LIST_NAME, kind: 'redirect' } ] ),
+			[ 'GET ' + itemsRoute ]: () => ok( [ redirectItem( PROJECT, 'example.cz' ) ] ),
+			[ 'GET ' + REDIRECT_ENTRYPOINT ]: () => ok( { id: ACCOUNT_RULESET, rules: [ stale ] } ),
+			[ `PATCH /accounts/${ ACCOUNT }/rulesets/${ ACCOUNT_RULESET }/rules/r7` ]: () => ok( { id: ACCOUNT_RULESET } ),
+		} );
+		data = await ( await change( ON ) ).json();
+		assert.deepEqual( [ data.result.before, data.result.after, data.result.created, data.result.expressionUpdated ], [ ON, ON, false, true ] );
+		assert.deepEqual( calls.filter( ( item ) => !item.key.startsWith( 'GET ' ) ).map( ( item ) => item.key ), [ `PATCH /accounts/${ ACCOUNT }/rulesets/${ ACCOUNT_RULESET }/rules/r7` ] );
+		assert.deepEqual( calls.at( -1 ).body, { enabled: true, expression: redirectExpression( LIST_NAME ), action: 'redirect', description: stale.description, ref: stale.ref, action_parameters: stale.action_parameters } );
 
 		// zapnuté pravidlo, položka míří jinam → přepíše se jen seznam; operace nedoběhne → pending
 		OPERATION_POLL.attempts = 2;
