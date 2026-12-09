@@ -579,11 +579,84 @@ links.push(' ',externalLink(settings.links.r2,text('r2Dashboard')));
 if(settings.links?.limitsR2){
 links.push(' ',externalLink(settings.links.limitsR2,text('r2Pricing')));
 }
+content.push(...quotaContent(report));
 content.push(note(text('r2Note'),...links));
 return content;
 };
+const QUOTA_LIMITS=['storage','monthlyBytes','monthlyOperations'];
+const quotaContent=function(report)
+{
+const quota=report.uploadQuota;
+const r2=settings.r2??{};
+if(quota===null||(quota===undefined&&(!report.r2||report.r2.error))){
+return[];
+}
+const content=[subheading(text('quotaHeading'))];
+if(quota===undefined){
+content.push(stateList([[r2.active?STATES.WARNING:STATES.INFO,[text('quotaOldApi'),...actionsLink()]]]));
+return content;
+}
+const items=[];
+const limits=quota.limits??{};
+const wanted=r2.quota??null;
+if(wanted&&QUOTA_LIMITS.some((key)=>Number(wanted[key])!==Number(limits[key]))){
+items.push([STATES.INFO,[text('quotaSettingsDiffer'),...actionsLink()]]);
+}
+if(!QUOTA_LIMITS.some((key)=>limits[key]>0)){
+items.push([STATES.WARNING,text('quotaOff')]);
+}
+if(quota.error){
+items.unshift([STATES.ERROR,[codeText(quota.error),...(quota.error.code==='not-migrated'?actionsLink():[])]]);
+content.push(stateList(items));
+return content;
+}
+const storage=quota.storage??{};
+const monthly=quota.monthly??{};
+const reserved=quota.reserved??{};
+if(monthly.rejected>0){
+items.push([STATES.WARNING,plural('quotaRejected',monthly.rejected)]);
+}
+if(reserved.uploads>0){
+items.push([STATES.INFO,text('quotaReserved',filesText(reserved.uploads),formatBytes(reserved.bytes??0))]);
+}
+if(limits.storage>0&&!storage.countedAt){
+items.push([STATES.INFO,text('quotaNotCounted')]);
+}else if(storage.countedAt&&!storage.complete){
+items.push([STATES.INFO,text('quotaCountPartial')]);
+}
+const bucket=report.r2;
+if(bucket&&!bucket.error&&bucket.complete&&storage.countedAt&&storage.complete&&bucket.bytes!==storage.bytes){
+items.push([STATES.INFO,text('quotaDrift',formatBytes(storage.bytes),formatBytes(bucket.bytes))]);
+}
+const account=report.cloudflare?.error?null:report.cloudflare?.r2;
+const otherBytes=Array.isArray(account?.storage?.buckets)
+?account.storage.buckets.filter((item)=>item.name!==r2.bucket).reduce((sum,item)=>sum+(Number(item.bytes)||0),0)
+:0;
+const freeStorage=settings.limits?.r2Storage??0;
+if(limits.storage>0&&otherBytes>0&&freeStorage>0&&limits.storage+otherBytes>freeStorage){
+items.push([STATES.INFO,text('quotaAccountShared',formatBytes(otherBytes),formatBytes(freeStorage))]);
+}
+if(items.length){
+content.push(stateList(items));
+}
+const number=(value)=>formatNumber(value);
+const row=(label,value,limit,format,detail)=>
+limit>0?meterRow(label,value,limit,format,detail):statRow(label,[format(value),' ',text('quotaNoLimit')],detail);
+const month=/^\d{4}-\d{2}$/.test(String(quota.month??''))
+?new Intl.DateTimeFormat(settings.locale,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(quota.month+'-01T00:00:00Z'))
+:text('unknown');
+content.push(note(text('quotaNote',month)));
+content.push(element('ul',[settings.classes.meters],[
+row(text('quotaStorage'),(storage.bytes??0)+(reserved.bytes??0),limits.storage,formatBytes,
+storage.countedAt?text('quotaStorageDetail',filesText(storage.objects??0,storage.complete),formatDateTime(storage.countedAt)):''),
+row(text('quotaMonthlyBytes'),(monthly.bytes??0)+(reserved.monthBytes??0),limits.monthlyBytes,formatBytes,filesText(monthly.uploads??0)),
+row(text('quotaMonthlyOperations'),(monthly.operations??0)+(reserved.monthUploads??0),limits.monthlyOperations,number,
+text('quotaOperationsDetail',number(monthly.uploads??0))),
+]));
+return content;
+};
 const SEVERITY=Object.freeze({[STATES.OK]:0,[STATES.INFO]:1,[STATES.WARNING]:2,[STATES.ERROR]:3});
-const OPTIONAL_USES=['github','zone','passkeys','security','uploads','canonical','other'];
+const OPTIONAL_USES=['github','zone','passkeys','security','uploads','canonical','notify','other'];
 const REDEPLOY_SYNCS=['pending','changed','removed'];
 const worstState=function(states)
 {
@@ -758,6 +831,17 @@ case'ZONE_SETTINGS_API_TOKEN':
 cloudflareTokenFindings(check,add);
 if(check){
 add(STATES.INFO,text('zoneTokenNote'));
+}
+break;
+case'EMAIL_SENDING_API_TOKEN':
+cloudflareTokenFindings(check,add);
+if(check){
+add(STATES.INFO,text('emailTokenNote'));
+}
+if(!present&&settings.r2?.active&&settings.r2.notify==='email'){
+add(STATES.WARNING,[text('emailTokenMissingActive'),...actionsLink()]);
+}else if(present&&settings.r2&&settings.r2.notify!=='email'){
+add(STATES.INFO,text('emailTokenUnused'));
 }
 break;
 case'DASHBOARD_GITHUB_TOKEN':

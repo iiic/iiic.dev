@@ -20,7 +20,8 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		a jeho nálezy vypíše a přeskakuje podle .site-checks/ignore.txt jako ostatní – viz checkHtmlLint().
 		[2026-11-25] Když má repozitář složku functions/ (API přihlašování přístupovými klíči na Cloudflare Pages Functions),
 		spustí i její testy (node --test, .site-checks/*.test.mjs) – viz checkApiTests(). Složky functions/, migrations/
-		a .wrangler/ na web nepatří a jako web se nekontrolují.
+		a .wrangler/ na web nepatří a jako web se nekontrolují. [2026-12-09] Ke stejným testům patří i tls-check.test.mjs
+		(kontrola certifikátů a TLS, bez internetu) – samotnou kontrolu živého webu dělá workflow .github/workflows/tls-check.yml.
 		[2026-11-25] Limity hostingu podle .github/hosting.env (vytváří ho export z nastavení WordPressu „Hosting statického
 		webu“): GitHub Pages (web nejvýš 1 GB, .nojekyll), Cloudflare Pages (soubor nejvýš 25 MiB, na bezplatném tarifu
 		nejvýš 20 000 souborů) – viz loadHosting(). Bez souboru jako GitHub Pages (stejně jako workflow).
@@ -42,6 +43,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		// kontroly (id se vypisuje v hlášení, podle něj se dá hledat v README)
 		const REQUIRED_FILES = 'povinne-soubory';
 		const FORBIDDEN_FILES = 'zakazane-soubory';
+		const SECRETS = 'tajne-udaje'; // [2026-12-09] hesla, klíče a tokeny v souborech webu (checkSecrets())
 		const JUNK_FILES = 'zbytecne-soubory';
 		const FILE_SIZE = 'velikost';
 		const CASE_COLLISION = 'velikost-pismen';
@@ -67,6 +69,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		const CHECKS = [ // id => [ popis, závažnost ] – v tomto pořadí se vypisují
 			self::REQUIRED_FILES => [ 'Povinné soubory (index.html, 404.html, CNAME, .nojekyll)', self::ERROR ],
 			self::FORBIDDEN_FILES => [ 'Soubory, které na veřejný web nepatří (PHP, SQL, klíče, zálohy)', self::ERROR ],
+			self::SECRETS => [ 'Tajné údaje v souborech webu (soukromé klíče, tokeny, hesla, adresy webhooků)', self::ERROR ], // [2026-12-09]
 			self::FILE_SIZE => [ 'Velikost souborů a webu (limity GitHubu a Cloudflare Pages)', self::ERROR ],
 			self::CASE_COLLISION => [ 'Cesty, které se liší jen velikostí písmen', self::ERROR ],
 			self::HTML_SYNTAX => [ 'Syntaxe HTML (chyby parseru HTML5)', self::ERROR ],
@@ -125,6 +128,42 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		const FORBIDDEN_NAMES = [ '.htpasswd', '.git-credentials', '.npmrc', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'id_ecdsa_sk', 'id_ed25519_sk' ];
 		const FORBIDDEN_NAME_PREFIXES = [ '.env', 'wp-config' ];
 		const JUNK_NAMES = [ '.ds_store', 'thumbs.db', 'desktop.ini' ];
+
+		/*
+			[2026-12-09] Tajné údaje v souborech webu (checkSecrets()) – popis => [ výraz PCRE, nejmenší entropie hodnoty ve skupině
+			„secret“ (bitů na znak, 0 = nekontroluje se) ]. Jen druhy, které jdou poznat spolehlivě (pevný začátek, název
+			proměnné, tvar adresy), aby kontrola nezastavovala export kvůli náhodnému textu: vlastní pravidla z .github/gitleaks.toml
+			(stejné výrazy, z Go převedené do PCRE) a tokeny s pevnou předponou z výchozích pravidel gitleaks. Úplné hledání (přes
+			200 druhů, celá historie, i soubory mimo web) dělá gitleaks – na GitHubu vždy (.github/workflows/secret-scan.yml),
+			před commitem, když je nainstalovaný (.githooks/pre-commit). Hodnoty se nikde nevypisují.
+		*/
+		const SECRET_QUOTE = '(?:"|\\\\"|&quot;|&#0*34;|&#[xX]0*22;)'; // " i v HTML (&quot;) a v řetězci JSON (\")
+		const SECRET_ANY_QUOTE = '(?:[\'"]|&#0*39;|&#[xX]0*27;|&apos;|&quot;|&#0*34;|&#[xX]0*22;)';
+		const SECRET_VARIABLES = 'CLOUDFLARE_API_TOKEN|DASHBOARD_API_TOKEN|DASHBOARD_GITHUB_TOKEN|ZONE_SETTINGS_API_TOKEN|EMAIL_SENDING_API_TOKEN|GITLEAKS_LICENSE'; // tajné hodnoty projektu Pages a repozitáře (functions/README.md)
+		const SECRET_PATTERNS = [
+			'soukromý klíč PEM' => [ '~-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S-]{64,}?KEY(?: BLOCK)?-----~i', 0 ],
+			'soukromý klíč PKCS #8 v base64' => [ '~\b(?<secret>MC4CAQAwBQYDK2V[wu]BCIEI[A-Za-z0-9+/]{43}|MIG[A-Za-z0-9+/]AgEAMB[A-Za-z0-9+/]GByqGSM49AgE[A-Za-z0-9+/]{100,}={0,2}|MEECAQAwEwYHKoZIzj0CAQYIKoZIzj0DAQcEJzAlAgEBBCA[A-Za-z0-9+/]{43}=?|MII[A-Za-z0-9+/]{3}IBADANBgkqhkiG9w0BAQEFAASC[A-Za-z0-9+/]{100,}={0,2})~', 0 ],
+			'soukromý klíč JWK (část d, třeba SSO_PRIVATE_KEY)' => [ '~' . self::SECRET_QUOTE . 'd' . self::SECRET_QUOTE . '\s*:\s*' . self::SECRET_QUOTE . '(?<secret>[A-Za-z0-9_-]{32,})' . self::SECRET_QUOTE . '~', 3.5 ],
+			'hodnota tajné proměnné API' => [ '~\b(?<name>' . self::SECRET_VARIABLES . ')(?:["\'`]|&quot;|&#0*3[49];)?[ \t]*[=:][ \t]*(?:["\'`]|&quot;|&#0*3[49];)?(?<secret>[A-Za-z0-9][A-Za-z0-9_+/.=-]{19,})~', 3 ],
+			'klíč, salt nebo heslo databáze z wp-config.php' => [ '~define\(\s*' . self::SECRET_ANY_QUOTE . '(?<name>AUTH_KEY|SECURE_AUTH_KEY|LOGGED_IN_KEY|NONCE_KEY|AUTH_SALT|SECURE_AUTH_SALT|LOGGED_IN_SALT|NONCE_SALT|DB_PASSWORD)' . self::SECRET_ANY_QUOTE . '\s*,\s*' . self::SECRET_ANY_QUOTE . '(?<secret>(?!put your unique phrase here' . self::SECRET_ANY_QUOTE . '|password_here' . self::SECRET_ANY_QUOTE . ').+?)' . self::SECRET_ANY_QUOTE . '\s*\)~', 0 ],
+			'přihlašovací cookie WordPressu' => [ '~\bwordpress_(?:logged_in|sec)_[0-9a-f]{32}=(?<secret>[^;\s"\'<>&]{20,})~', 0 ],
+			'adresa webhooku Discordu' => [ '~discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/(?<secret>[A-Za-z0-9_-]{60,})~', 0 ],
+			'adresa webhooku Slacku' => [ '~hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9+/]{43,56}~', 0 ],
+			'adresa webhooku Google Chat' => [ '~chat\.googleapis\.com/v1/spaces/[A-Za-z0-9_-]+/messages\?[^\s"\'<>]*?token=(?<secret>[A-Za-z0-9_%-]{20,})~', 0 ],
+			'token bota Telegramu' => [ '~api\.telegram\.org/(?:file/)?bot(?<secret>[0-9]{5,16}:A[A-Za-z0-9_-]{34})~', 0 ],
+			'token GitHubu' => [ '~\b(?<secret>gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{82})~', 3 ],
+			'token GitLabu' => [ '~\b(?<secret>glpat-[\w-]{20})\b~', 3 ],
+			'token Slacku' => [ '~\b(?<secret>xox[baprs]-[0-9A-Za-z-]{10,})~', 0 ],
+			'přístupový klíč AWS' => [ '~\b(?<secret>(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\b~', 3 ],
+			'tajný klíč Stripe' => [ '~\b(?<secret>[sr]k_live_[0-9A-Za-z]{24,})\b~', 2 ],
+			'token npm' => [ '~\b(?<secret>npm_[A-Za-z0-9]{36})\b~', 3 ],
+			'klíč API OpenAI nebo Anthropic' => [ '~\b(?<secret>sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|sk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{80,})~', 3 ],
+			'klíč API SendGrid' => [ '~\b(?<secret>SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})\b~', 3 ],
+		];
+		const SECRET_SCAN_MAX_SIZE = 10 * 1024 * 1024; // větší soubory se neprohledávají (videa, archivy)
+		const SECRET_BINARY_PROBE = 8000; // bajtů od začátku: obsahují-li nulový bajt, soubor je binární (stejně to pozná git)
+		const LOCAL_ONLY_FILES = [ '.dev.vars', '.dev.vars.*' ]; // lokální tajné hodnoty pro wrangler – v .gitignore, do commitu se nedostanou; přeskočí se i bez gitu
+		const GIT_BINARY = 'git';
 		const MAX_FILE_SIZE = 100 * 1024 * 1024; // GitHub soubor nad 100 MB odmítne
 		const LARGE_FILE_SIZE = 50 * 1024 * 1024; // od 50 MB GitHub při pushi varuje
 		const MAX_SITE_SIZE = 1024 * 1024 * 1024; // GitHub Pages: web nejvýš 1 GB
@@ -178,7 +217,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		private array $pageIds = [];        // stránka HTML => [ id => true ]
 		private array $references = [];     // odkazy ke kontrole po načtení všech stránek
 		private array $findings = [];       // id kontroly => [ [ soubor, řádek, zpráva ], … ]
-		private array $counts = [ 'html' => 0, 'xml' => 0, 'json' => 0, 'css' => 0 ];
+		private array $counts = [ 'html' => 0, 'xml' => 0, 'json' => 0, 'css' => 0, 'secrets' => 0 ]; // [2026-12-09] secrets: textové soubory prohledané na tajné údaje
 		private array $ignoreRules = [];    // [ [ kontrola, vzor souboru, text zprávy, řádek v IGNORE_FILE, kolikrát použito ], … ]
 		private int $ignored = 0;
 		private ?string $htmlLintVersion = null; // [2026-11-25] verze html-validate, null = linter se nespustil
@@ -230,6 +269,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			$this->loadHosting(); // [2026-11-25]
 			$this->collectFiles();
 			$this->checkRepositoryFiles();
+			$this->checkSecrets(); // [2026-12-09]
 			$this->applyLocalHosts(); // [2026-12-02] až s doménou z CNAME
 			$htmlFiles = [];
 			foreach ( $this->fileList() as $file ) {
@@ -364,6 +404,94 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			if ( $this->githubPages && $total > self::MAX_SITE_SIZE ) { // [2026-11-25] jen GitHub Pages
 				$this->add( self::FILE_SIZE, '.', 0, sprintf( 'web má %s – GitHub Pages zveřejní nejvýš 1 GB', $this->formatSize( $total ) ) );
 			}
+		}
+
+		/*
+			[2026-12-09] Tajné údaje v textových souborech webu (SECRET_PATTERNS): soukromé klíče, tokeny API, klíče a salt
+			z wp-config.php, přihlašovací cookie, adresy webhooků. Hodnota se nevypisuje (výpis jde do protokolu exportu a na
+			GitHubu do veřejného logu) – jen druh, soubor a řádek, u proměnných i její název. Přeskočí soubory, které git
+			ignoruje (do commitu se nedostanou: .dev.vars s lokálním SSO_PRIVATE_KEY…), binární a větší než SECRET_SCAN_MAX_SIZE.
+			Nástroje repozitáře (.github/, .site-checks/, functions/…) se tu nekontrolují vůbec (IGNORED_ROOT_DIRECTORIES) –
+			ty prohledává gitleaks.
+		*/
+		private function checkSecrets() : void
+		{
+			$ignored = $this->gitIgnoredPaths();
+			foreach ( $this->fileList() as $file ) {
+				if ( $this->files[$file] > self::SECRET_SCAN_MAX_SIZE || $this->isGitIgnored( $file, $ignored ) ) {
+					continue;
+				}
+				$name = basename( $file );
+				foreach ( self::LOCAL_ONLY_FILES as $pattern ) {
+					if ( fnmatch( $pattern, $name ) ) {
+						continue 2;
+					}
+				}
+				$content = $this->read( $file );
+				if ( str_contains( substr( $content, 0, self::SECRET_BINARY_PROBE ), "\0" ) ) {
+					continue;
+				}
+				$this->counts['secrets']++;
+				foreach ( self::SECRET_PATTERNS as $label => [ $pattern, $minimumEntropy ] ) {
+					if ( !preg_match_all( $pattern, $content, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+						continue;
+					}
+					foreach ( $matches as $match ) {
+						$secret = $match['secret'][0] ?? $match[0][0];
+						if ( $minimumEntropy > 0 && $this->entropy( $secret ) < $minimumEntropy ) {
+							continue; // zástupný text (xxxxxxxx…, vas-token…), ne skutečná hodnota
+						}
+						$line = substr_count( substr( $content, 0, (int) $match[0][1] ), "\n" ) + 1;
+						$variable = isset( $match['name'] ) && $match['name'][1] >= 0 ? ' ' . $match['name'][0] : '';
+						$this->add( self::SECRETS, $file, $line, $label . $variable . ' – hodnotu nevypisuji; skutečný tajný údaj odstraňte a zneplatněte (vytvořte nový)' );
+					}
+				}
+			}
+		}
+
+		private function entropy( string $value ) : float // Shannonova entropie v bitech na znak – stejně jako „entropy“ v pravidlech gitleaks
+		{
+			$length = strlen( $value );
+			$entropy = 0.0;
+			foreach ( count_chars( $value, 1 ) as $count ) {
+				$probability = $count / $length;
+				$entropy -= $probability * log( $probability, 2 );
+			}
+			return $entropy;
+		}
+
+		/*
+			[2026-12-09] Cesty, které git v repozitáři webu ignoruje (.gitignore, .git/info/exclude): soubor => true, složka
+			„cesta/“ => true. Bez gitu nebo mimo repozitář prázdné pole.
+		*/
+		private function gitIgnoredPaths() : array
+		{
+			$process = @proc_open( [ self::GIT_BINARY, '-C', $this->root, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z' ], [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $pipes );
+			if ( !is_resource( $process ) ) {
+				return [];
+			}
+			fclose( $pipes[0] );
+			$output = (string) stream_get_contents( $pipes[1] );
+			stream_get_contents( $pipes[2] );
+			fclose( $pipes[1] );
+			fclose( $pipes[2] );
+			if ( proc_close( $process ) !== 0 ) {
+				return [];
+			}
+			return array_fill_keys( array_filter( explode( "\0", $output ), 'strlen' ), true );
+		}
+
+		private function isGitIgnored( string $file, array $ignored ) : bool
+		{
+			if ( isset( $ignored[$file] ) ) {
+				return true;
+			}
+			for ( $directory = dirname( $file ); $directory !== '.' && $directory !== ''; $directory = dirname( $directory ) ) {
+				if ( isset( $ignored[$directory . '/'] ) ) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/* ---------- stránky HTML ---------- */
@@ -1162,7 +1290,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			$this->write( $this->paint( 'Kontroly statického webu', '1' ) . ': ' . $this->root );
 			$this->write( 'Adresa webu: ' . ( $this->siteUrlSource !== '' ? $this->siteUrlSource : 'neznámá' ) );
 			$this->write( 'Hosting: ' . $this->hostingLabel() ); // [2026-11-25]
-			$this->write( sprintf( 'Zkontrolováno: %d stránek HTML, %d XML, %d JSON, %d CSS, %d souborů celkem (%s s)', $this->counts['html'], $this->counts['xml'], $this->counts['json'], $this->counts['css'], count( $this->files ), number_format( $seconds, 1, ',', ' ' ) ) );
+			$this->write( sprintf( 'Zkontrolováno: %d stránek HTML, %d XML, %d JSON, %d CSS, %d souborů celkem, z toho %d textových i na tajné údaje (%s s)', $this->counts['html'], $this->counts['xml'], $this->counts['json'], $this->counts['css'], count( $this->files ), $this->counts['secrets'], number_format( $seconds, 1, ',', ' ' ) ) ); // [2026-12-09] + tajné údaje
 			$this->write( 'HTML linter: ' . ( $this->htmlLintVersion !== null ? 'html-validate ' . $this->htmlLintVersion : 'nespuštěn' . ( $this->htmlLintSkipped !== '' ? ' (' . $this->htmlLintSkipped . ')' : '' ) ) ); // [2026-11-25]
 			$this->write( 'Testy API: ' . ( $this->apiTestsResult ?? 'nespuštěny' . ( $this->apiTestsSkipped !== '' ? ' (' . $this->apiTestsSkipped . ')' : '' ) ) ); // [2026-11-25] řádek hledá export (\VARS\STATIC_EXPORT::CHECKS_SUMMARY_PATTERN)
 			foreach ( self::CHECKS as $check => [ $title, $severity ] ) {

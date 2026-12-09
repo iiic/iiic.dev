@@ -216,7 +216,7 @@ export const PAGES_REDIRECT = Object.freeze( {
 * @type {String[]} [2026-12-04] API pro nástroje WordPressu (functions/api/ kromě upload a auth) – volají ho na .pages.dev,
 * přesměrování je vynechá. Test zone-settings.test.mjs hlídá, že seznam odpovídá souborům ve functions/api/.
 */
-export const ADMIN_API_PATHS = Object.freeze( [ '/api/dashboard', '/api/dashboard/github', '/api/dashboard/referrers', '/api/dashboard/traffic', '/api/users', '/api/zone-settings' ] );
+export const ADMIN_API_PATHS = Object.freeze( [ '/api/dashboard', '/api/dashboard/github', '/api/dashboard/referrers', '/api/dashboard/traffic', '/api/upload-notify', '/api/users', '/api/zone-settings' ] ); // [2026-12-08] + /api/upload-notify (oznámení o přijatých souborech)
 
 /** @type {String} [2026-12-04] doména adres projektů Cloudflare Pages */
 export const PAGES_DEV_SUFFIX = '.pages.dev';

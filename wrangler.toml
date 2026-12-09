@@ -13,6 +13,9 @@ CSP_SCRIPT_ATTRIBUTE_HASHES = "sha256-cyUO1k+hAQiQKfd/8W24XDAtnBmAP8d8Xt+dJpcnxg
 CANONICAL_ORIGINS = "https://iiic.dev" # jen tady API přijme soubory a přihlášení, na *.pages.dev ne (functions/_lib/canonical-origin.js)
 UPLOAD_ACCESS = "anyone" # kdo smí přetažením na stránku posílat soubory do R2 (functions/_lib/upload.js)
 UPLOAD_MAX_BYTES = "100000000" # největší přijatý soubor v bajtech
+UPLOAD_QUOTA_STORAGE_BYTES = "10000000000" # kvóta: uložená data v bucketu v bajtech, 0 = bez limitu
+UPLOAD_QUOTA_MONTHLY_BYTES = "0" # kvóta: přijatá data za kalendářní měsíc (UTC) v bajtech, 0 = bez limitu
+UPLOAD_QUOTA_MONTHLY_OPERATIONS = "1000000" # kvóta: operace R2 třídy A za měsíc, 0 = bez limitu
 
 [[d1_databases]]
 binding = "DB"

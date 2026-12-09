@@ -32,6 +32,8 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `functions/api/upload.js`, `functions/_lib/upload.js` | [2026-12-04] `GET` a `POST /api/upload` – soubory přetažené na stránku do bucketu R2 (sekce „Přijímání souborů do R2“ níže) |
 | `functions/_lib/session.js` | [2026-12-04] relace přihlášení (cookie a dotaz do D1) – sdílí ji API přihlašování a přijímání souborů |
 | `.site-checks/file-upload.test.mjs` | [2026-12-04] testy `/api/upload` (vypnuté přijímání, Origin, velikost, „jen přihlášení“ nad schématem z `migrations/`, uložení do R2, čištění názvu) |
+| `functions/_lib/upload-quota.js`, `migrations/0002_ddt_upload_quota.sql` | [2026-12-08] kvóta přijímání souborů – uložená data v bucketu, přijatá data a operace R2 třídy A za měsíc, počítadla v D1 (sekce „Přijímání souborů do R2“, část „Kvóta“ níže) |
+| `.site-checks/upload-quota.test.mjs`, `.site-checks/d1-memory.mjs` | [2026-12-08] testy kvóty (limity, přepočet bucketu, souběžná nahrávání, nový měsíc, nedostupná D1) a sdílená D1 pro testy – SQLite v paměti (`node:sqlite`) se schématem ze všech `migrations/*.sql` |
 
 Složky `functions/` a `migrations/` i soubory `.gitignore` a `wrangler.toml` pochází ze šablony
 (`static-export/repository/`, `wrangler.toml` z nastavení), každý export je přepíše – měnit je ve WordPressu.
@@ -147,6 +149,9 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `UPLOAD_ACCESS` | – | [2026-12-04] kdo smí přetažením na stránku posílat soubory do R2: `signed-in` (jen přihlášení přístupovým klíčem) nebo `anyone`; jiná hodnota = přijímání vypnuté. **Zapisuje ho export** (sekce „Přijímání souborů do R2“) |
 | `UPLOAD_MAX_BYTES` | 100000000 | [2026-12-04] největší přijatý soubor v bajtech, nejvýš 100 000 000 (limit těla požadavku Cloudflare). **Zapisuje ho export** |
 | `UPLOADS` | – | [2026-12-04] vazba na bucket R2 (`[[r2_buckets]]` ve `wrangler.toml`) pro přijaté soubory. **Zapisuje ji export** |
+| `UPLOAD_QUOTA_STORAGE_BYTES` | 10000000000 | [2026-12-08] kvóta: nejvýš tolik bajtů smí být v bucketu `UPLOADS` (bezplatný objem R2 = 10 GB); `0` = bez limitu, chybějící nebo neplatná hodnota = výchozí. **Zapisuje ji export** (sekce „Přijímání souborů do R2“, část „Kvóta“) |
+| `UPLOAD_QUOTA_MONTHLY_BYTES` | 0 | [2026-12-08] kvóta: nejvýš tolik bajtů přijme API za kalendářní měsíc (UTC); `0` = bez limitu (R2 přenos neúčtuje). **Zapisuje ji export** |
+| `UPLOAD_QUOTA_MONTHLY_OPERATIONS` | 1000000 | [2026-12-08] kvóta: nejvýš tolik operací R2 třídy A (zápisy souborů, stránky výpisu bucketu) za kalendářní měsíc (bezplatný objem R2); `0` = bez limitu. **Zapisuje ji export** |
 | `CANONICAL_ORIGINS` | – | [2026-12-04] hlavní adresy (origin, oddělené mezerou nebo čárkou), na kterých API přijme soubory (`/api/upload`) a zápisy přihlašování (`/api/auth/*`). Jinde (`*.pages.dev`, adresy nasazení – tam neplatí pravidla zóny) odpoví 403 `wrong-host`, `localhost` projde. Prázdná = bez pojistky. **Zapisuje ji export** (adresa webu s hostingem „GitHub + Cloudflare“ a adresa API vyplněná celou adresou, nikdy `*.pages.dev`; `functions/_lib/canonical-origin.js`) |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
@@ -200,6 +205,12 @@ bezplatného tarifu od půlnoci UTC (požadavky Pages Functions a Workers, řád
   - V `variables` má vazba `UPLOADS` kontrolu `{ works, error, configuredBucket }` – jestli výpis přes vazbu prošel
     a název bucketu z nastavení projektu (`deployment_configs.production.r2_buckets.UPLOADS.name`); widget ho porovná
     s bucketem v nastavení WordPressu.
+  - [2026-12-08] `uploadQuota` – kvóta přijímání souborů (`readUploadQuota()`, sekce „Přijímání souborů do R2“, část
+    „Kvóta“): `limits` běžícího nasazení, `month`, `storage` (`bytes`, `objects`, `countedAt`, `complete`), `monthly`
+    (`bytes`, `uploads`, `operations`, `rejected`), `reserved` a `remaining` – jen čísla z D1, žádné názvy souborů.
+    Bez vazby `UPLOADS` `null`; bez `DB` `{ limits, error: { code: 'not-configured' } }`, bez tabulek (migrace 0002
+    neproběhla) chyba `not-migrated`. Stránky, které `r2` při výpisu bucketu projde, se připočtou k operacím měsíce.
+    Tři proměnné `UPLOAD_QUOTA_*` jsou v katalogu `VARIABLES`.
 
 `GET /api/dashboard/traffic` (`functions/api/dashboard/traffic.js`, logika `functions/_lib/dashboard-traffic.js`) dává
 widgetu **Cloudflare – provoz zóny** HTTP provoz zóny vlastní domény projektu: požadavky, přenesená data a podíl z cache
@@ -424,6 +435,9 @@ Se zapnutou volbou export zapíše do `wrangler.toml`:
 [vars]
 UPLOAD_ACCESS = "signed-in"      # nebo "anyone"
 UPLOAD_MAX_BYTES = "100000000"
+UPLOAD_QUOTA_STORAGE_BYTES = "10000000000"   # [2026-12-08] kvóta, 0 = bez limitu
+UPLOAD_QUOTA_MONTHLY_BYTES = "0"
+UPLOAD_QUOTA_MONTHLY_OPERATIONS = "1000000"
 
 [[r2_buckets]]
 binding = "UPLOADS"
@@ -445,6 +459,43 @@ Bez volby nic z toho ve `wrangler.toml` není a `/api/upload` odpoví 404 `uploa
 3. S volbou **Kdokoli**: pravidlo Rate limiting pro cestu `/api/upload` – jinak může kdokoli zaplnit bucket. [2026-12-04]
    Nejsnáz ve WordPressu: Nástroje → Nastavení Cloudflare → „Omezení počtu požadavků na API“ (ručně Security → WAF →
    Rate limiting rules). Tarif Free má jedno pravidlo Rate limiting a jen dobu 10 s.
+4. [2026-12-08] Pro kvótu nic: tabulky v D1 založí migrace `0002_ddt_upload_quota.sql`, kterou workflow spustí při
+   nasazení (`wrangler d1 migrations apply DB --remote`). Dokud neproběhne, API soubory nepřijme (503 `quota-unavailable`).
+
+**Kvóta – [2026-12-08]** (`functions/_lib/upload-quota.js`). Výchozí limity jsou bezplatný objem R2, takže web bez změny
+nastavení za R2 nic nezaplatí – pokud na účtu nejsou jiné buckety (bezplatný objem platí pro celý účet, funkce vidí jen
+svůj bucket a své operace; pak limity ve WordPressu snižte):
+
+| Limit | Proměnná | Výchozí | Co se počítá |
+|---|---|---|---|
+| uložená data | `UPLOAD_QUOTA_STORAGE_BYTES` | 10 GB | celý bucket `UPLOADS`, i soubory nahrané jinak |
+| přijatá data za měsíc | `UPLOAD_QUOTA_MONTHLY_BYTES` | bez limitu | součet přijatých souborů v kalendářním měsíci UTC (i smazaných) |
+| operace třídy A za měsíc | `UPLOAD_QUOTA_MONTHLY_OPERATIONS` | 1 000 000 | zápis souboru = 1 (i nepovedený), stránka výpisu bucketu = 1 |
+
+R2 neúčtuje přenos dat (příchozí ani odchozí), proto je měsíční limit dat ve výchozím stavu vypnutý – hodí se proti
+zahlcení s volbou „Kdokoli“ (nahrávání a mazání dokola uložená data nezvětší).
+
+- **Rezervace.** Po kontrole požadavku (Origin, `Content-Length`, velikost, relace) API zarezervuje místo pro soubor
+  jedním příkazem `INSERT … SELECT … WHERE` (uložené + rezervované + `Content-Length` ≤ limit u všech tří limitů) v dávce
+  s úklidem prošlých rezervací. D1 příkazy provádí jeden po druhém, takže souběžná nahrávání limit nepřekročí. Po
+  uložení do R2 se skutečná velikost připíše k obsahu bucketu i k měsíci (`commitUpload()`), po chybě R2 se místo
+  uvolní a operace se započítá (`releaseUpload()`). Rezervace spadlého požadavku platí hodinu.
+- **Přepočet bucketu** (`countBucket()`): výpis přes vazbu, nejvýš 20 stránek po 1 000 objektech, se zámkem
+  (`counting_until`, 60 s). Před prvním nahráním (počítají se i starší soubory), jednou za den a při plném úložišti
+  nejvýš jednou za 5 minut (smazané soubory pak uvolní místo). Zápisy dokončené během výpisu zůstanou připočtené
+  (`bytes = výpis + MAX(0, bytes − stav před výpisem)`). Větší bucket se spočítá jen částečně (`complete = 0`) a počítadlo
+  se pak nesníží pod dosavadní hodnotu.
+- **Raději nepřijmout:** bez vazby `DB`, bez tabulek, s nedostupnou D1, se selhaným nebo právě běžícím prvním přepočtem
+  API odpoví 503 `quota-unavailable` (`Retry-After: 60`). Když se uložený soubor nepodaří započítat, návštěvník chybu
+  nedostane – srovná to příští přepočet.
+- **Odpovědi.** `GET /api/upload` má `quota`: `{ storage, monthlyBytes, monthlyOperations, resetsAt }` – kolik do
+  limitů zbývá (`null` = limit vypnutý), `resetsAt` = začátek dalšího měsíce v UTC; bez kvóty `quota: null` (pak se
+  D1 vůbec neptá). Odmítnutý soubor: 507 `storage-full`, 429 `monthly-transfer-exceeded` / `monthly-uploads-exceeded`
+  s `Retry-After` do začátku dalšího měsíce; tělo chyby má `quota` se zbytkem. Modul na webu podle `quota` soubory,
+  které se nevejdou, vůbec neposílá.
+- **Počítadla** (`upload_storage`, `upload_months`, `upload_reservations`) obsahují jen čísla – žádné názvy souborů ani
+  údaje o návštěvnících. Odmítnuté soubory se počítají po měsících (`rejected`), widget Cloudflare ve WordPressu je ukáže
+  (`uploadQuota` v `/api/dashboard`).
 
 **Kde jsou přijaté soubory:** bucket není veřejný a žádná adresa API soubory nevydává. Najdete je v dashboardu (R2 →
 bucket → Objects), nebo `npx wrangler@4.168.0 r2 object get ddt-uploads/<klíč> --remote --file <soubor>`. Klíč objektu je
@@ -469,10 +520,99 @@ bez teček na začátku, nejvýš 200 znaků s příponou).
 | `file-too-large` | 413 | větší než `UPLOAD_MAX_BYTES` (odpověď má i `maxBytes`) |
 | `unauthenticated` | 401 | „jen přihlášení“ bez platné relace |
 | `storage-failed` | 502 | R2 soubor neuložilo |
+| `storage-full` | 507 | [2026-12-08] soubor by překročil kvótu uložených dat (odpověď má `quota`) |
+| `monthly-transfer-exceeded` | 429 | [2026-12-08] soubor by překročil kvótu přijatých dat za měsíc (`quota`, `Retry-After`) |
+| `monthly-uploads-exceeded` | 429 | [2026-12-08] kvóta operací R2 třídy A za měsíc je vyčerpaná (`quota`, `Retry-After`) |
+| `quota-unavailable` | 503 | [2026-12-08] kvótu nejde ověřit (D1, migrace, přepočet bucketu; `Retry-After: 60`) |
 | `server-error` | 500 | jiná nečekaná chyba |
 
 Lokálně: `npx wrangler@4.168.0 pages dev .` (R2 je pak lokální ve složce `.wrangler/`, soubory: `npx wrangler@4.168.0 r2
-object get ddt-uploads/<klíč> --local --file <soubor>`). Testy: `cd .site-checks && node --test file-upload.test.mjs`.
+object get ddt-uploads/<klíč> --local --file <soubor>`; [2026-12-08] lokální D1 pro kvótu: `npx wrangler@4.168.0 d1
+migrations apply DB --local`). Testy: `cd .site-checks && node --test file-upload.test.mjs upload-quota.test.mjs`.
+
+## Oznámení o nových souborech – [2026-12-08]
+
+Volba ve WordPressu ve stejné sekci: **Oznámit vlastníkovi webu nový soubor** – Neoznamovat / E-mailem / Notifikací
+v prohlížeči / Webhookem, s e-mailem ještě **Oznámení e-mailem: příjemce** a **odesílatel**. Pod volbami je panel
+**Oznámení na Cloudflare**, který nastavení posílá do D1. Logika: `functions/_lib/upload-notify.js` (fronta, text
+oznámení, odeslání), `functions/_lib/upload-notify-admin.js` (`/api/upload-notify` pro WordPress), tabulky
+v `migrations/0003_ddt_upload_notify.sql`.
+
+**Proč D1 a ne `wrangler.toml`:** e-mail příjemce, adresa webhooku (je v ní přístupový token) a odběry notifikací do
+repozitáře statického webu nepatří. WordPress během požadavku nic nestahuje (pravidlo šablony), proto nastavení posílá
+prohlížeč administrátora: `GET`/`PUT`/`POST https://<projekt>.pages.dev/api/upload-notify` s tokenem podepsaným
+WordPressem (Ed25519, stejný klíč a tvar jako `/api/dashboard`, scope `ddt-upload-notify`, platnost 5 minut). Adresa
+webhooku se zpátky vrací jen zkrácená (`webhookHint()`), soukromý klíč VAPID vůbec. Cesta je v `ADMIN_API_PATHS`
+(`functions/_lib/zone-settings.js`), takže ji přesměrování `*.pages.dev` → vlastní doména nepřesměruje.
+
+| Způsob | Jak se posílá | Co je potřeba |
+|---|---|---|
+| `email` | REST API Cloudflare Email Sending (`POST /accounts/{účet}/email/sending/send`) – Pages Functions vazbu `send_email` nemají | tajná proměnná `EMAIL_SENDING_API_TOKEN`, příjemce = ověřená cílová adresa účtu, odesílatel na doméně zapnuté v Email Sending |
+| `push` | Web Push (RFC 8030, šifrování RFC 8291, VAPID RFC 8292) do prohlížečů, kde ji vlastník povolil v panelu | nic – klíče VAPID funkce vytvoří sama při prvním `GET` |
+| `webhook` | `POST` JSON na adresu webhooku, tvar podle služby | adresa `https://` (bez jména a hesla, nejvýš 2 000 znaků) |
+
+Tvar webhooku se pozná z adresy (`webhookFormatOf()`): **Discord** (`discord.com/api/webhooks/…`, Markdown jen kolem
+textů webu, zmínky vypnuté), **Slack** (`hooks.slack.com`), **Google Chat** (`chat.googleapis.com`), **Telegram**
+(`api.telegram.org/bot<token>/sendMessage?chat_id=<chat>`), **ntfy** (`ntfy.sh/<téma>` – publikuje JSON na kořen
+serveru), jinak obecný JSON pro Home Assistant, n8n, Make, Mattermost…:
+
+```json
+{ "event": "ddt.upload.files", "test": false, "site": { "name": "…", "url": "…" }, "title": "…", "text": "…",
+  "count": 3, "bytes": 1234567, "files": [ { "name": "…", "size": 123, "contentType": "…", "userName": "…",
+  "uploadedAt": "2026-12-08T10:00:00.000Z" } ], "moreFiles": 0, "filesUrl": "https://dash.cloudflare.com/…" }
+```
+
+**Jedno oznámení za dávku.** `/api/upload` po kontrole kvóty zapíše nahrávání do fronty (`trackUpload()`, s vypnutým
+oznámením nic – nastavení si funkce pamatuje 30 s, aby kvůli tomu nečetla D1 při každém souboru), po uložení do R2
+doplní název, velikost, typ a jméno účtu (`finishUpload()`, po chybě řádek smaže – `abortUpload()`) a v
+`context.waitUntil()` po 8 s zkusí oznámení poslat – odpověď návštěvníkovi to nezdrží. Odešle se, až od posledního
+souboru uplynulo 8 s a žádný se nenahrává, nejpozději ale 2 minuty od nejstaršího čekajícího souboru. Posílá vždy jen
+jeden požadavek (zámek `flushing_until`, 60 s). Oznámení vypíše nejvýš 10 souborů jménem (ostatní počtem), celkovou
+velikost a odkaz na R2 v dashboardu. Nepovedené oznámení se zkusí znovu s dalším souborem, soubory z něj zmizí po 24 h.
+Chyba se zapíše do `upload_notify` (`last_error`, počítadla) a panel ve WordPressu ji ukáže – nahrávání oznámení nikdy
+nezastaví. Bez migrace 0003 se oznámení prostě neposílají.
+
+**Názvy souborů jsou od návštěvníků:** v e-mailu escapované jako HTML (e-mail má i textovou část), v Discordu a Slacku
+bez formátování a zmínek, v Google Chatu bez `<…>`, v Telegramu prostý text.
+
+**Notifikace v prohlížeči.** Panel zaregistruje service worker `js/upload-notify-sw.js` šablony (rozsah jen složka
+`/js/` šablony ve WordPressu – žádnou stránku neovládá ani necachuje), přihlásí odběr s veřejným klíčem VAPID z
+`/api/upload-notify` a pošle ho (`POST { action: 'subscribe' }`). Nejvýš 20 prohlížečů; odběr, který služba push odmítne
+jako neplatný (404/410), funkce smaže sama. Notifikace přijde, i když žádná stránka není otevřená – stačí běžící
+prohlížeč; služba push ji drží nejvýš 24 h (`TTL`) a nedoručenou nahradí novější (`Topic`).
+
+**Jednou na Cloudflare** (jen pro e-mail; notifikace a webhook nic nepotřebují):
+
+1. Dashboard → **Compute → Email Service → Email Sending → Onboard Domain**: zapnout doménu odesílatele (výchozí
+   odesílatel je `noreply@<doména webu>`). Cloudflare přidá záznamy SPF a DKIM, a když doména nemá DMARC, i
+   `p=reject` – zkontrolujte, že tím nepřestanou chodit e-maily odesílané odjinud.
+2. **Email Routing → Destination addresses**: přidat a potvrdit adresu příjemce. Na tarifu Workers Free jde e-mail
+   jen na ověřené adresy účtu (na ně je odesílání zdarma na každém tarifu, [limity](https://developers.cloudflare.com/email-service/platform/limits/)).
+3. API token (My Profile → API Tokens → Create Token → Custom) s oprávněním **Account → Email Sending → Edit** uložit
+   do projektu Pages jako tajnou proměnnou `EMAIL_SENDING_API_TOKEN` (Settings → Variables and Secrets, typ Secret)
+   a znovu nasadit – tajné proměnné dostanou jen nová nasazení.
+4. Tabulky založí migrace `0003_ddt_upload_notify.sql` při nasazení (workflow, `wrangler d1 migrations apply DB
+   --remote`).
+5. Když je zapnuté přesměrování `*.pages.dev` → vlastní doména (Nástroje → Nastavení Cloudflare), uložte ho znovu –
+   výjimka pro `/api/upload-notify` se do pravidla dostane až tím.
+
+Chyby API Email Sending převádí `EMAIL_API_HINTS` na srozumitelný text (např. 10208 = příjemce není ověřená cílová
+adresa, 10204 = doména odesílatele není v Email Sending). Widget Cloudflare na nástěnce WordPressu ukazuje
+`EMAIL_SENDING_API_TOKEN` v „Proměnné a tajné klíče“ (ověří ho přes `tokens/verify`) a varuje, když chybí a oznámení je
+e-mailem.
+
+| Kód chyby `/api/upload-notify` | HTTP | Kdy |
+|---|---|---|
+| `unauthenticated`, `invalid-token`, `expired-token` | 401 | chybí, neplatný nebo prošlý token WordPressu (jako `/api/dashboard`) |
+| `server-misconfigured` | 500 | chybí vazba `DB` |
+| `not-migrated` / `database` | 503 | migrace 0003 ještě neproběhla / D1 neodpověděla |
+| `invalid-request` | 400 | neplatné tělo nebo hodnota (`message` říká která) |
+| `too-many-subscriptions` | 409 | víc než 20 prohlížečů s notifikacemi |
+
+Zkušební oznámení (`POST { action: 'test' }`) jde uloženým způsobem, s ID prohlížeče vždy jen notifikací do něj; do
+počítadel ani `last_error` se nezapisuje. Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, pak
+`npx wrangler@4.168.0 pages dev .`. Testy: `cd .site-checks && node --test upload-notify.test.mjs` (šifrování push ověřené
+příkladem z RFC 8291, D1 jako SQLite v paměti).
 
 ## Jak to funguje
 

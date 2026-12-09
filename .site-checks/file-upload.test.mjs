@@ -4,6 +4,8 @@
 * soubor, „jen přihlášení“ s relací a bez ní (relace nad skutečným schématem z migrations/ v node:sqlite – Node bez
 * node:sqlite tyto testy přeskočí), uložení do R2 (klíč, typ obsahu, metadata, celé tělo), čištění názvu souboru
 * a typu obsahu, chyba R2. Bucket R2 je tu náhrada se stejnou metodou put().
+* [2026-12-08] Kvóta (functions/_lib/upload-quota.js) je tu vypnutá (NO_QUOTA) – testuje ji upload-quota.test.mjs; tady jen
+* stav pro modul (quota v odpovědi GET) a že s kvótou bez databáze API soubor nepřijme. Databáze: d1-memory.mjs.
 *
 * Spouští ho .site-checks/check-site.php (kontrola „testy-api“). Ručně: cd .site-checks && node --test file-upload.test.mjs
 *
@@ -12,7 +14,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { createD1, sqlite } from './d1-memory.mjs';
 import {
 	ACCESS_ANYONE,
 	ACCESS_SIGNED_IN,
@@ -32,6 +34,7 @@ import {
 	maxBytesOf,
 } from '../functions/_lib/upload.js';
 import { SESSION_COOKIE } from '../functions/_lib/session.js';
+import { MONTHLY_BYTES_VARIABLE, MONTHLY_OPERATIONS_VARIABLE, STORAGE_VARIABLE } from '../functions/_lib/upload-quota.js';
 import { sha256, toBase64Url } from '../functions/_lib/webauthn.js';
 
 const ORIGIN = 'https://web.example.cz';
@@ -39,8 +42,11 @@ const ENDPOINT = ORIGIN + '/api/upload';
 const NOW = new Date( '2026-12-04T10:20:30.000Z' );
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
-/** node:sqlite (Node 22.5+, bez přepínače od 22.13) – bez něj se testy s relací přeskočí */
-const sqlite = await import( 'node:sqlite' ).catch( () => null );
+/** @type {Object} [2026-12-08] kvóta vypnutá – všechny limity 0 (výchozí hodnoty = bezplatný objem R2 by potřebovaly D1) */
+const NO_QUOTA = Object.freeze( { [ STORAGE_VARIABLE ]: '0', [ MONTHLY_BYTES_VARIABLE ]: '0', [ MONTHLY_OPERATIONS_VARIABLE ]: '0' } );
+
+/** @type {Object} [2026-12-08] proměnné kvóty chybí = výchozí limity */
+const DEFAULT_QUOTA = Object.freeze( { [ STORAGE_VARIABLE ]: undefined, [ MONTHLY_BYTES_VARIABLE ]: undefined, [ MONTHLY_OPERATIONS_VARIABLE ]: undefined } );
 
 /** Náhrada bucketu R2: put() přečte celé tělo (jako R2) a zapamatuje si klíč, data a volby */
 const createBucket = ( { fail = false } = {} ) => {
@@ -58,24 +64,8 @@ const createBucket = ( { fail = false } = {} ) => {
 	};
 };
 
-/** Databáze se schématem ze všech migrací (migrations/*.sql) v paměti a obal s rozhraním D1: prepare().bind().first() */
-const createDatabase = async () => {
-	const database = new sqlite.DatabaseSync( ':memory:' );
-	const directory = new URL( '../migrations/', import.meta.url );
-	for ( const name of ( await readdir( directory ) ).filter( ( file ) => file.endsWith( '.sql' ) ).sort() ) {
-		database.exec( await readFile( new URL( name, directory ), 'utf8' ) );
-	}
-	let queries = 0;
-	const statement = ( sql, values = [] ) => ( {
-		bind: ( ...next ) => statement( sql, next ),
-		first: async () => {
-			queries++;
-			const row = database.prepare( sql ).get( ...values );
-			return row ? { ...row } : null;
-		},
-	} );
-	return { database, d1: { prepare: ( sql ) => statement( sql ) }, queries: () => queries };
-};
+/** Databáze se schématem ze všech migrací v paměti s rozhraním D1 ([2026-12-08] d1-memory.mjs, dřív vlastní obal jen s first()) */
+const createDatabase = () => createD1();
 
 /** Přihlášený uživatel: účet, relace s platností do expiresAt a cookie s tokenem */
 const signIn = async ( database, { name = 'Jana Nováková', expiresAt = Math.floor( Date.now() / 1000 ) + 3600 } = {} ) => {
@@ -93,7 +83,7 @@ const call = ( { method = 'POST', name = 'fotka.jpg', body = new Uint8Array( [ 1
 		init.headers[ 'Content-Length' ] = String( length ?? body.length );
 	}
 	const url = ENDPOINT + ( name === null ? '' : '?name=' + encodeURIComponent( name ) );
-	return handleRequest( { request: new Request( url, init ), env }, { now: () => NOW, randomId: () => ID } );
+	return handleRequest( { request: new Request( url, init ), env: { ...NO_QUOTA, ...env } }, { now: () => NOW, randomId: () => ID } );
 };
 
 const bodyOf = async ( response ) => JSON.parse( await response.text() );
@@ -124,16 +114,36 @@ test( 'stav pro modul s „kdokoli“ – bez dotazu do databáze', async () => 
 	const database = sqlite ? await createDatabase() : null;
 	const response = await call( { method: 'GET', env: { [ ACCESS_VARIABLE ]: ACCESS_ANYONE, [ MAX_BYTES_VARIABLE ]: '2000000', DB: database?.d1 } } );
 	assert.equal( response.status, 200 );
-	assert.deepEqual( await bodyOf( response ), { version: RESPONSE_VERSION, access: ACCESS_ANYONE, maxBytes: 2_000_000, signedIn: null, user: null } );
+	assert.deepEqual( await bodyOf( response ), { version: RESPONSE_VERSION, access: ACCESS_ANYONE, maxBytes: 2_000_000, signedIn: null, user: null, quota: null } );
 	if ( database ) {
-		assert.equal( database.queries(), 0 );
+		assert.equal( database.queries(), 0 ); // [2026-12-08] i bez kvóty (NO_QUOTA) – s ní by se četla počítadla
 	}
+} );
+
+test( 'stav pro modul s kvótou: kolik zbývá do limitů', { skip: sqlite ? false : 'Node bez node:sqlite' }, async () => { // [2026-12-08]
+	const { database, d1 } = await createDatabase();
+	database.exec( "UPDATE upload_storage SET bytes = 4000000000, objects = 12, counted_at = 1; INSERT INTO upload_months ( month, bytes, uploads, operations ) VALUES ( '2026-12', 50, 2, 7 )" );
+	const body = await bodyOf( await call( { method: 'GET', env: { [ ACCESS_VARIABLE ]: ACCESS_ANYONE, DB: d1, ...DEFAULT_QUOTA } } ) );
+	assert.deepEqual( body.quota, { storage: 6_000_000_000, monthlyBytes: null, monthlyOperations: 999_993, resetsAt: '2027-01-01T00:00:00.000Z' } );
+	// bez databáze nebo s chybou D1 = null (odeslání pak rozhodne API)
+	assert.equal( ( await bodyOf( await call( { method: 'GET', env: { [ ACCESS_VARIABLE ]: ACCESS_ANYONE, ...DEFAULT_QUOTA } } ) ) ).quota, null );
+	const broken = await createD1( { failWhen: () => true } );
+	assert.equal( ( await bodyOf( await call( { method: 'GET', env: { [ ACCESS_VARIABLE ]: ACCESS_ANYONE, DB: broken.d1, ...DEFAULT_QUOTA } } ) ) ).quota, null );
+} );
+
+test( 'POST s kvótou bez databáze: 503 quota-unavailable, nic se neuloží', async () => { // [2026-12-08]
+	const bucket = createBucket();
+	const response = await call( { env: { [ ACCESS_VARIABLE ]: ACCESS_ANYONE, [ BUCKET_BINDING ]: bucket, ...DEFAULT_QUOTA } } );
+	assert.equal( response.status, 503 );
+	assert.equal( response.headers.get( 'Retry-After' ), '60' );
+	assert.equal( ( await bodyOf( response ) ).error, ERRORS.QUOTA_UNAVAILABLE );
+	assert.equal( bucket.objects.length, 0 );
 } );
 
 test( 'stav pro modul s „jen přihlášení“', { skip: sqlite ? false : 'Node bez node:sqlite' }, async () => {
 	const { database, d1 } = await createDatabase();
 	const env = { [ ACCESS_VARIABLE ]: ACCESS_SIGNED_IN, DB: d1 };
-	assert.deepEqual( await bodyOf( await call( { method: 'GET', env } ) ), { version: RESPONSE_VERSION, access: ACCESS_SIGNED_IN, maxBytes: MAX_BYTES_LIMIT, signedIn: false, user: null } );
+	assert.deepEqual( await bodyOf( await call( { method: 'GET', env } ) ), { version: RESPONSE_VERSION, access: ACCESS_SIGNED_IN, maxBytes: MAX_BYTES_LIMIT, signedIn: false, user: null, quota: null } );
 	const cookie = await signIn( database );
 	const signed = await bodyOf( await call( { method: 'GET', env, headers: { Cookie: 'jina=1; ' + cookie } } ) );
 	assert.equal( signed.signedIn, true );

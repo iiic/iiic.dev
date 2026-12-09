@@ -16,7 +16,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 	hourly	</sy:updatePeriod>
 <sy:updateFrequency>
 	1	</sy:updateFrequency>
-<generator>https://wordpress.org/?v=7.1.5</generator>
+<generator>https://wordpress.org/?v=7.2</generator>
 <item>
 <title>Image Info – inspect images and their metadata in Firefox</title>
 <link>https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/</link>

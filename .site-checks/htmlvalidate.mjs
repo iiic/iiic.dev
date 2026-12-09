@@ -15,6 +15,10 @@ export default {
 		'attribute-empty-style': 'off',
 		// HTML5 dovoluje v id cokoli kromě mezer. WordPress do id nadpisů dává zakódovanou diakritiku (co-je-nov%c3%a9ho).
 		'valid-id': [ 'error', { relaxed: true } ],
+		// [2026-12-09] Hodnota atributu bez uvozovek je platné HTML (syntaxe „unquoted attribute value“). Export ji píše
+		// s volbou „Odebrat nepotřebné uvozovky“ jen tam, kde to HTML dovoluje (\DDT\HtmlTagFormatter šablony); doporučená
+		// sada ji jinak hlásí jako chybu stylu. Uvozovky dál hlídá podle „auto“ (dvojité, s " v hodnotě jednoduché).
+		'attr-quotes': [ 'error', { style: 'auto', unquoted: true } ],
 		// [2026-11-25] Pravidla wcag/h30, element-permitted-content, attribute-misuse, unique-landmark, prefer-native-element
 		// a no-implicit-button-type byla od 2026-11-24 jen upozornění. Chyby šablony jsou opravené (README.md šablony, „Změny
 		// a opravy“), takže platí znovu jako chyby podle doporučené sady.

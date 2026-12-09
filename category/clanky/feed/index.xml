@@ -10,13 +10,119 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <atom:link href="https://iiic.dev/category/clanky/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/</link>
 <description>Web tech, pluginy, scripty, knihovny, pure JS, opensource</description>
-<lastBuildDate>Sun, 06 Dec 2026 18:15:25 +0000</lastBuildDate>
+<lastBuildDate>Wed, 09 Dec 2026 14:47:13 +0000</lastBuildDate>
 <language>cs</language>
 <sy:updatePeriod>
 	hourly	</sy:updatePeriod>
 <sy:updateFrequency>
 	1	</sy:updateFrequency>
-<generator>https://wordpress.org/?v=7.1.5</generator>
+<generator>https://wordpress.org/?v=7.2</generator>
+<item>
+<title>Declarative Net Request – manage browser request rules</title>
+<link>https://iiic.dev/declarative-net-request-manage-browser-request-rules/</link>
+<comments>https://iiic.dev/declarative-net-request-manage-browser-request-rules/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Wed, 09 Dec 2026 14:47:12 +0000</pubDate>
+<category><![CDATA[Články]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=534</guid>
+<description><![CDATA[Declarative Net Request is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox&#8217;s declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects [&#8230;]]]></description>
+<content:encoded><![CDATA[
+<p class="wp-block-paragraph"><strong>Declarative Net Request</strong> is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox&#8217;s declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects depend on the sites and request types you select.</p>
+
+
+<div class="wp-block-buttons is-layout-flex wp-block-buttons-is-layout-flex">
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://addons.mozilla.org/cs/firefox/addon/declarative-net-request/">Get Declarative Net Request for Firefox</a></div>
+
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://github.com/iiic/declarativeNetRequest">Source code on GitHub</a></div>
+</div>
+
+
+<h2 class="wp-block-heading">At a glance</h2>
+
+
+<figure class="wp-block-table"><table class="has-fixed-layout"><tbody>
+<tr><th scope="row">Latest version</th><td>1.0.1 (15 November 2026)</td></tr>
+<tr><th scope="row">Browser</th><td>Firefox 109 or later</td></tr>
+<tr><th scope="row">Installation</th><td><a href="https://addons.mozilla.org/cs/firefox/addon/declarative-net-request/">Mozilla Add-ons</a></td></tr>
+<tr><th scope="row">Source code</th><td><a href="https://github.com/iiic/declarativeNetRequest">GitHub repository</a></td></tr>
+<tr><th scope="row">License</th><td>CC BY-SA 4.0</td></tr>
+<tr><th scope="row">Data collection</th><td>The Mozilla Add-ons listing reports no data collection; the project says the module sends no data off the device.</td></tr>
+</tbody></table></figure>
+
+
+<h2 class="wp-block-heading">What the rules can do</h2>
+
+
+<p class="wp-block-paragraph">Rules are created and reviewed in Settings. Each one defines an action, where it applies and which kinds of requests it affects.</p>
+
+
+<ul class="wp-block-list">
+<li><strong>Adjust request behavior</strong> by changing headers or URL parameters, blocking requests, or redirecting HTTP addresses to HTTPS.</li>
+
+<li><strong>Choose a scope</strong> such as a domain, an address pattern or a bookmark folder, and narrow it with exceptions.</li>
+
+<li><strong>Select request types</strong> such as page frames, scripts, stylesheets, images or media.</li>
+
+<li><strong>Filter by response MIME type</strong> using the Content-Type header. Firefox does not yet support the response-header conditions these rules require, so the extension does not send those rules to Firefox.</li>
+</ul>
+
+
+<h2 class="wp-block-heading">Getting started</h2>
+
+
+<p class="wp-block-paragraph">Install the extension from <a href="https://addons.mozilla.org/cs/firefox/addon/declarative-net-request/">Mozilla Add-ons</a>. To make rules work, open the extension&#8217;s Settings and choose <strong>Allow request modification</strong>. Firefox then asks you to grant access to websites; without that permission, the browser cannot apply the rules. Grant it only if you are comfortable with the extension&#8217;s requested access.</p>
+
+
+<figure class="wp-block-image size-full"><img fetchpriority="high" decoding="async" width="700" height="929" src="https://iiic.dev/wp-content/uploads/2026/12/onboarding.png" alt="Welcome page introducing Declarative Net Request and its required request-modification permission." class="wp-image-535"/><figcaption class="wp-element-caption">The onboarding guide explains how to grant the permission needed for rules to apply.</figcaption></figure>
+
+
+<p class="wp-block-paragraph">Review the supplied rules in Settings before relying on them. Some defaults are enabled, including rules for common tracking parameters and a list of domains; other rules are available to enable. The project notes that uncommon privacy-preference headers may make a browser easier to identify. Rules can also change how a site works, so start cautiously and adjust a rule or add an exception if a page is affected.</p>
+
+
+<h2 class="wp-block-heading">See what applies while browsing</h2>
+
+
+<p class="wp-block-paragraph">The toolbar popup and sidebar show rules that target the active page. Depending on the rule and available permissions, you can temporarily suspend it, add the current domain to its exceptions, or review blocked parts of a page. A temporary suspension lasts one hour; an exception remains until you remove it in Settings.</p>
+
+
+<figure class="wp-block-image size-full"><img decoding="async" width="819" height="765" src="https://iiic.dev/wp-content/uploads/2026/12/snapshot-1.png" alt="Overview in the extension sidebar showing the rules that apply to the current page and the event log." class="wp-image-540"/><figcaption class="wp-element-caption">The sidebar brings together page-specific rules, quick actions and the rule event log.</figcaption></figure>
+
+
+<figure class="wp-block-image size-full"><img decoding="async" width="390" height="647" src="https://iiic.dev/wp-content/uploads/2026/12/popup-1.png" alt="Toolbar popup listing the rules that match the current page, with temporary suspension and exception controls." class="wp-image-538"/><figcaption class="wp-element-caption">The popup gives quick access to rules affecting the active page.</figcaption></figure>
+
+
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="949" height="564" src="https://iiic.dev/wp-content/uploads/2026/12/sidebar.png" alt="Sidebar overview of rules matching the current page, with options to suspend a rule or add a domain exception." class="wp-image-539"/><figcaption class="wp-element-caption">The sidebar shows the same page-specific overview as the toolbar popup, with room for an event log.</figcaption></figure>
+
+
+<p class="wp-block-paragraph">The event log is not a complete record of every rule match: Firefox reports blocked requests and HTTP-to-HTTPS redirects, but does not identify every rule it applies. Optional request-monitoring permission is needed for some of the extra page diagnostics.</p>
+
+
+<h2 class="wp-block-heading">Create and maintain rules</h2>
+
+
+<p class="wp-block-paragraph">In Settings, the editor organizes rules into cards. A card describes the action, its targets and the request types it affects; the details also show the declarative rules the browser receives. Use a narrow scope, test one change at a time, and keep an exception for sites where a rule causes problems.</p>
+
+
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="1077" height="1301" src="https://iiic.dev/wp-content/uploads/2026/12/options-1.png" alt="Settings page listing enabled and optional default rules, including tracking parameter removal, request blocking and privacy headers." class="wp-image-537"/><figcaption class="wp-element-caption">Review and toggle the extension’s default rules in Settings.</figcaption></figure>
+
+
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="1062" height="1138" src="https://iiic.dev/wp-content/uploads/2026/12/options-rule-detail.png" alt="Expanded rule editor showing a request-blocking rule, its target scope, request types and generated browser rules." class="wp-image-536"/><figcaption class="wp-element-caption">Each rule’s details show its action, targets, request types and the browser rules it generates.</figcaption></figure>
+
+
+<h2 class="wp-block-heading">Permissions and privacy</h2>
+
+
+<p class="wp-block-paragraph">Access to websites is required for rule modification. Access to bookmarks, notifications, request diagnostics and other features is requested only when you enable the corresponding option. Mozilla&#8217;s listing reports no data collection, and the repository states that the module itself sends nothing off the device.</p>
+
+
+<h2 class="wp-block-heading">Development and license</h2>
+
+
+<p class="wp-block-paragraph">Declarative Net Request is developed in the open on <a href="https://github.com/iiic/declarativeNetRequest">GitHub</a>. The repository includes development instructions and tests; bugs and suggestions can be submitted through the <a href="https://github.com/iiic/declarativeNetRequest/issues/">issue tracker</a>. The project is distributed under <a href="https://github.com/iiic/declarativeNetRequest/blob/main/LICENSE">CC BY-SA 4.0</a>. Screenshots © iiic, CC BY-SA 4.0, from the project repository.</p>
+]]></content:encoded>
+<wfw:commentRss>https://iiic.dev/declarative-net-request-manage-browser-request-rules/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+</item>
 <item>
 <title>Doomscrolling může být hrozbou veřejnému zdraví</title>
 <link>https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</link>
@@ -62,7 +168,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 
 
 
-<figure class="wp-block-image size-full"><img fetchpriority="high" decoding="async" width="1920" height="1550" src="https://iiic.dev/wp-content/uploads/2026/11/style-switch-widget-light-dark.png" alt="A page with the StyleSwitch widget “Barevné schéma” (color scheme) in the sidebar: light with the switch off, and dark with the switch on" class="wp-image-306"/><figcaption class="wp-element-caption">The widget on a Czech site whose theme defines its colors with <code>light-dark()</code>: the light style, and the dark style after a click on the switch.</figcaption></figure>
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="1920" height="1550" src="https://iiic.dev/wp-content/uploads/2026/11/style-switch-widget-light-dark.png" alt="A page with the StyleSwitch widget “Barevné schéma” (color scheme) in the sidebar: light with the switch off, and dark with the switch on" class="wp-image-306"/><figcaption class="wp-element-caption">The widget on a Czech site whose theme defines its colors with <code>light-dark()</code>: the light style, and the dark style after a click on the switch.</figcaption></figure>
 
 
 
@@ -120,7 +226,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 
 
 
-<figure class="wp-block-image size-full"><img decoding="async" width="1551" height="1253" src="https://iiic.dev/wp-content/uploads/2026/11/style-switch-settings.png" alt="The page Settings → StyleSwitch with the sections Styles, Behavior and Cookie" class="wp-image-307"/><figcaption class="wp-element-caption">Settings → StyleSwitch: the style before the visitor chooses, names of the styles, the behavior and the cookie.</figcaption></figure>
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="1551" height="1253" src="https://iiic.dev/wp-content/uploads/2026/11/style-switch-settings.png" alt="The page Settings → StyleSwitch with the sections Styles, Behavior and Cookie" class="wp-image-307"/><figcaption class="wp-element-caption">Settings → StyleSwitch: the style before the visitor chooses, names of the styles, the behavior and the cookie.</figcaption></figure>
 
 
 
@@ -150,7 +256,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 
 
 
-<figure class="wp-block-image size-full"><img decoding="async" width="1680" height="1388" src="https://iiic.dev/wp-content/uploads/2026/11/style-switch-help-page.png" alt="The StyleSwitch help page in the WordPress administration with its contents and the section How it works" class="wp-image-308"/><figcaption class="wp-element-caption">The help page for beginners, opened by the link Help at the plugin on the Plugins screen.</figcaption></figure>
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="1680" height="1388" src="https://iiic.dev/wp-content/uploads/2026/11/style-switch-help-page.png" alt="The StyleSwitch help page in the WordPress administration with its contents and the section How it works" class="wp-image-308"/><figcaption class="wp-element-caption">The help page for beginners, opened by the link Help at the plugin on the Plugins screen.</figcaption></figure>
 
 
 
@@ -1063,34 +1169,6 @@ closingButton.addEventListener( <span class="hljs-string">'click'</span>, ( <spa
 <p>Repositář na Githubu <a href="https://github.com/iiic/dialogic-polyfill">https://github.com/iiic/dialogic-polyfill</a></p>
 ]]></content:encoded>
 <wfw:commentRss>https://iiic.dev/javascript-dialog-stylovani-a-polyfill/feed/index.xml</wfw:commentRss>
-<slash:comments>0</slash:comments>
-</item>
-<item>
-<title>Svoboda pro port 80 (na Windows 10)</title>
-<link>https://iiic.dev/svoboda-pro-port-80-na-windows-10/</link>
-<comments>https://iiic.dev/svoboda-pro-port-80-na-windows-10/#respond</comments>
-<dc:creator><![CDATA[ic]]></dc:creator>
-<pubDate>Sun, 12 May 2019 18:27:00 +0000</pubDate>
-<category><![CDATA[Články]]></category>
-<guid isPermaLink="false">https://iiic.dev/?p=273</guid>
-<description><![CDATA[Anabáze o portu 80 ve Windows 10. Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně … Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají [&#8230;]]]></description>
-<content:encoded><![CDATA[<p><strong>Anabáze o portu 80 ve Windows 10.</strong></p>
-<p>Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně …</p>
-<p>Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají často zbytečně obsáhlé a šílené grafické prostředí tvořené pomocí webview nejsou nic nezvyklého.</p>
-<p><strong>Nejlepší vodítko?</strong> V Hlavičce té 404-ky je <code>server: Microsoft-HTTPAPI/2.0</code> . <strong>To by měl být IIS!</strong></p>
-<p>Průzkum portů pomocí <code>netstat -anb</code> moc nepomohla, ta totiž zjistila, že na portu 80 je &#8222;system&#8220; s PID 4 . Takže průzkum Služeb windows. Tam jsem se chvíli bavil odhadováním, jaká služba by to asi mohla být. Ale nic jako ostatními <a href="https://social.technet.microsoft.com/Forums/ie/en-US/bcc1f713-1fc9-42c9-8b9e-0a172d34c1c6/microsofthttpapi20-listening-on-port-80-in-new-windows-10-installation-why?forum=win10itpronetworking">na netu</a> doporučované &#8222;Web Deployment Agent Service&#8220; ani &#8222;World Wide Web Publishing Service&#8220;, ani &#8222;SQL Server Reporting Services&#8220; tam nemám. Jenže vůbec názvy služeb jsou přeložené do češtiny, takže trocha improvizace a zkoušení vypínání všeho co má v názvu web či http či sql. Nepomohlo <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f641.png" alt="🙁" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-<p>Všude na internetu doporučují IIS, jenže ten ani nemám nainstalovaný. Ale OK, zkontroluji to znovu… takže <code>appwiz.cpl</code> tam &#8222;Zapnout nebo vypnout funkce Windows&#8220;, a skutečně &#8222;Internetová Informační služba&#8220; kompletně odinstalována, ani žádná z mnoha součástí v systému není.</p>
-<p>Že by tam byl nějaký pozůstatek ? Jedna z internetových rad je IIS nainstalovat a následně odinstalovat, čímž by se mělo všechno odebrat. Tak hurá do toho.</p>
-<p>Po instalaci je skutečně na localhostu nějaký obsah (jiný než 404-ka). Pomocí <code>IISAdmin</code> se dá dokonce ovládat… tak jak ho vypnout? <code>net stop http</code>. A skutenčně, po vypnutí je port 80 svobodný a volný <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f642.png" alt="🙂" class="wp-smiley" style="height: 1em; max-height: 1em;" /> .</p>
-<p>Takže je tu čas IIS zase odebrat. Což vyžaduje následně restart Windows, ale poté NE!!! Port 80 zase blokovaný. Zkouším tedy znovu zastavit IIS jenže <code>IISAdmin</code> příkazy nefungují. Pochopitelně, nemám totiž IIS. Ani <code>net stop http</code> nefunguje.</p>
-<p>Naštěstí <a href="https://support.microsoft.com/en-us/help/2597817/http-service-cannot-be-stopped-when-the-microsoft-web-deployment-servi">Microsoft přesně k tomu má nějakou nápovědu</a>, kde se dozvím, že si to můžu nechat opravit automaticky, nebo snadno spustit script v Powershell-u. Takže samozřejmě powershell script. Ten ale selže na tom, že nemám nainstalované <code>MsDepSvc</code>, no nic, tak skvělé a úžasné &#8222;Automatic FIX&#8220;… ajaj &#8222;Microsoft Easy Fix solutions are no longer supported&#8220;, no nic, tudy cesta nepovede. <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f641.png" alt="🙁" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-<p>Prostě nejde ovládat IIS, když ho nemám. Takže co? To mám mít nainstalovaný IIS, abych ho mohl vždy vypnout a použít jiný server (nGinx)? Sice by to takhle šlo, ale smysl to moc nedává. <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f600.png" alt="😀" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-<p>Zase se tedy zaměřuji na hlavičku <code>Microsoft-HttpApi/2.0</code> . Google vrací na první pozici SERP-u stránku <a href="https://stackoverflow.com/questions/35277668/get-request-to-iis-returns-microsoft-httpapi-2-0">https://stackoverflow.com/questions/35277668/get-request-to-iis-returns-microsoft-httpapi-2-0</a> . Kde se dozvím, že hlavičku mohu vypnout, což sice není to, co jsem chtěl, ale alezpoň mi to může napovědět jestli to sakra je a nebo není ten IIS ! A ono jo, změnou v registru mohu hlavičku zrušit. Na localhostu stále 404, ale už bez hlavičky, která mě sem dovedla. To vypadá nadějně!</p>
-<p>Takže na stejné cestě v registru windows mohou být i další ovládací prvky. A je jich plno, dokumentace je bohatá.</p>
-<p>A konečně to hlavní, v <code>regedit</code> na cestě <code>HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\HTTP</code> je retrězec type <code>REG_DWORD</code> pojmenovaný <code>Start</code> a má binární hodnotu <code>3</code> … změnou na <code>4</code> se konečně(!) ten pozůstatek či runtime (či jak to nazvat) IIS nenastartuje a port 80 je můj.</p>
-<p>Není to sice tak elegantní, jako možnost přijít na ten zlobivý kus software a úplně ho odebrat, ale i jeho vypnutí mi bude muset stačit. Snad mě nebude budit ze sna, že tam někde ta mrcha je a číhá na svůj čas <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f600.png" alt="😀" class="wp-smiley" style="height: 1em; max-height: 1em;" /></p>
-]]></content:encoded>
-<wfw:commentRss>https://iiic.dev/svoboda-pro-port-80-na-windows-10/feed/index.xml</wfw:commentRss>
 <slash:comments>0</slash:comments>
 </item>
 </channel>

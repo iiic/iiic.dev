@@ -17,7 +17,6 @@
         "/robots.txt",
         "/wp-content/*",
         "/wp-includes/*",
-        "/wp-sitemap-index.xsl",
         "/wp-sitemap-posts-organization-1.xml",
         "/wp-sitemap-posts-page-1.xml",
         "/wp-sitemap-posts-post-1.xml",
@@ -25,7 +24,6 @@
         "/wp-sitemap-taxonomies-link_category-1.xml",
         "/wp-sitemap-taxonomies-post_tag-1.xml",
         "/wp-sitemap-users-1.xml",
-        "/wp-sitemap.xml",
-        "/wp-sitemap.xsl"
+        "/wp-sitemap.xml"
     ]
 }

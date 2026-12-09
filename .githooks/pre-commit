@@ -13,18 +13,47 @@
 # [2026-11-25] HTML linter html-validate spouští přímo .site-checks/check-site.php (dříve druhý krok tohoto skriptu), takže
 # jeho nálezy jdou přeskočit v .site-checks/ignore.txt stejně jako ostatní. Bez instalace (npm ci --prefix .site-checks)
 # nebo bez Node.js ho check-site.php přeskočí s upozorněním.
+#
+# [2026-12-09] Tajné údaje (hesla, klíče, tokeny): check-site.php je hledá v souborech webu vždy (kontrola tajne-udaje)
+# a když je na počítači nainstalovaný gitleaks (příkaz gitleaks v PATH, nebo cesta k němu v proměnné DDT_GITLEAKS),
+# prohledá i všechny soubory připravené ke commitu se stejným nastavením jako workflow .github/workflows/secret-scan.yml
+# na GitHubu (.github/gitleaks.toml, výjimky v .site-checks/.gitleaksignore). Bez gitleaks se tato část tiše přeskočí –
+# na GitHubu běží vždy, tam už je ale commit venku.
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
+
+chyba=0
 
 # Kontroly statického webu v PHP 8.4+. Export předá cestu k php.exe v DDT_STATIC_EXPORT_PHP.
 php="${DDT_STATIC_EXPORT_PHP:-php}"
 if command -v "$php" >/dev/null 2>&1; then
-	"$php" .site-checks/check-site.php && exit 0
+	"$php" .site-checks/check-site.php || chyba=1
 else
 	echo "PHP nenalezeno (php v PATH nebo proměnná DDT_STATIC_EXPORT_PHP), kontroly statického webu nejde spustit." >&2
+	chyba=1
 fi
+
+# [2026-12-09] gitleaks nad soubory připravenými ke commitu (git diff --staged). Hodnoty nevypisuje (--redact), jen pravidlo,
+# soubor, řádek a otisk pro .site-checks/.gitleaksignore. Návratový kód 3 = nálezy, jiný než 0 = chyba nástroje.
+gitleaks="${DDT_GITLEAKS:-gitleaks}"
+if command -v "$gitleaks" >/dev/null 2>&1; then
+	echo
+	echo "Tajné údaje v souborech commitu (gitleaks):"
+	kod=0
+	"$gitleaks" git --pre-commit --staged --redact --verbose --no-banner --no-color --exit-code 3 \
+		--config .github/gitleaks.toml --gitleaks-ignore-path .site-checks/.gitleaksignore . || kod=$?
+	if [ "$kod" -eq 3 ]; then
+		echo "gitleaks našel tajné údaje (výpis výše). Skutečný tajný údaj odstraňte a zneplatněte, jinak otisk nálezu (Fingerprint) zapište do .site-checks/.gitleaksignore." >&2
+		chyba=1
+	elif [ "$kod" -ne 0 ]; then
+		echo "gitleaks skončil chybou (návratový kód $kod) – zkontrolujte .github/gitleaks.toml a .site-checks/.gitleaksignore." >&2
+		chyba=1
+	fi
+fi
+
+[ "$chyba" -eq 0 ] && exit 0
 
 # Text první věty hledá export (\VARS\STATIC_EXPORT::CHECKS_FAILED_TEXT), měnit jen spolu s ním.
 echo
-echo "Kontroly statického webu neprošly, commit se neprovedl. Chyby opravte, nebo je přeskočte v .site-checks/ignore.txt (viz .site-checks/README.md)." >&2
+echo "Kontroly statického webu neprošly, commit se neprovedl. Chyby opravte, nebo je přeskočte v .site-checks/ignore.txt (gitleaks: .site-checks/.gitleaksignore, viz .site-checks/README.md)." >&2
 exit 1

@@ -32,6 +32,7 @@ import {
 	isoTime,
 	r2ClassOf,
 	readBucket,
+	readUploadQuota,
 	secretFacts,
 	shapeAnalytics,
 	shapeR2,
@@ -41,6 +42,8 @@ import {
 	verifyWordpressToken,
 } from '../functions/_lib/dashboard.js';
 import { toBase64Url } from '../functions/_lib/webauthn.js';
+import { STORAGE_VARIABLE, MONTHLY_OPERATIONS_VARIABLE } from '../functions/_lib/upload-quota.js';
+import { createD1, sqlite } from './d1-memory.mjs';
 
 const ORIGIN = 'https://projekt.pages.dev';
 const ACCOUNT = '0123456789abcdef0123456789abcdef';
@@ -680,4 +683,42 @@ test( 'R2: celá odpověď s vazbou UPLOADS bez API tokenu a s chybou výpisu', 
 	const failingUploads = failing.variables.items.find( ( item ) => item.name === 'UPLOADS' );
 	assert.equal( failingUploads.check.works, false );
 	assert.equal( failingUploads.check.error.code, ERRORS.BUCKET );
+} );
+
+test( 'kvóta přijímání souborů: počítadla z D1 bez názvů souborů, výpis bucketu se připočte k operacím', { skip: sqlite ? false : 'Node bez node:sqlite' }, async () => { // [2026-12-08]
+	const time = Math.floor( Date.parse( '2026-12-08T12:00:00Z' ) / 1000 );
+	const { d1, database } = await createD1();
+	database.exec( `UPDATE upload_storage SET bytes = 3000, objects = 2, counted_at = ${ time - 60 }, complete = 1;
+		INSERT INTO upload_months ( month, bytes, uploads, operations, rejected ) VALUES ( '2026-12', 1200, 2, 5, 1 ), ( '2026-11', 999, 9, 99, 9 );
+		INSERT INTO upload_reservations ( id, month, bytes, expires_at ) VALUES ( 'a', '2026-12', 400, ${ time + 100 } ), ( 'stara', '2026-12', 9999, ${ time - 1 } );` );
+	const bucket = fakeBucket( [ { key: 'uploads/2026-12-08/id/tajna-smlouva.pdf', size: 3000, uploaded: new Date( time * 1000 ) } ] );
+	const env = { UPLOADS: bucket, DB: d1, [ STORAGE_VARIABLE ]: '5000', [ MONTHLY_OPERATIONS_VARIABLE ]: '0' };
+	const quota = await readUploadQuota( env, time );
+	assert.deepEqual( quota, {
+		limits: { storage: 5000, monthlyBytes: 0, monthlyOperations: 0 },
+		month: '2026-12',
+		storage: { bytes: 3000, objects: 2, countedAt: isoTime( time - 60 ), complete: true },
+		monthly: { bytes: 1200, uploads: 2, operations: 5, rejected: 1 },
+		reserved: { bytes: 400, uploads: 1, monthBytes: 400, monthUploads: 1 }, // propadlá rezervace se nepočítá
+		remaining: { storage: 1600, monthlyBytes: null, monthlyOperations: null },
+	} );
+	// stránka výpisu bucketu pro nástěnku = operace třídy A do počítadla (z paměti instance už ne)
+	await readBucket( env, time );
+	await readBucket( env, time + 1 );
+	assert.equal( ( await readUploadQuota( env, time ) ).monthly.operations, 6 );
+	// celá odpověď: kvóta tam je, názvy souborů ne
+	const report = await buildReport( env, { account: '', project: '', database: '' }, time );
+	assert.equal( report.uploadQuota.storage.bytes, 3000 );
+	assert.equal( JSON.stringify( report ).includes( 'tajna-smlouva' ), false );
+	// bez vazby UPLOADS (přijímání vypnuté) nic, bez D1 a bez migrace chyba
+	assert.equal( await readUploadQuota( { DB: d1 }, time ), null );
+	assert.equal( ( await readUploadQuota( { UPLOADS: bucket }, time ) ).error.code, ERRORS.NOT_CONFIGURED );
+	const old = await createD1();
+	old.database.exec( 'DROP TABLE upload_months' );
+	const missing = await readUploadQuota( { UPLOADS: bucket, DB: old.d1 }, time );
+	assert.equal( missing.error.code, ERRORS.NOT_MIGRATED );
+	assert.deepEqual( missing.limits, { storage: 10_000_000_000, monthlyBytes: 0, monthlyOperations: 1_000_000 } );
+	// dashboard bez tabulek kvóty dál funguje (připočtení operací se tiše vynechá)
+	clearCaches();
+	assert.equal( ( await readBucket( { UPLOADS: bucket, DB: old.d1 }, time ) ).objects, 1 );
 } );

@@ -1,0 +1,158 @@
+# [2026-12-09] Nastavení nástroje gitleaks pro hledání uniklých tajných údajů (hesla, klíče, tokeny) v repozitáři
+# statického webu. Spouští ho workflow .github/workflows/secret-scan.yml (na GitHubu, celá historie všech větví)
+# a [2026-12-09] i .githooks/pre-commit před commitem, když je gitleaks na počítači nainstalovaný.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/gitleaks.toml). Export „Vygenerovat
+# statické soubory“ ho kopíruje do repozitáře statického webu a další export ho přepíše – upravovat ho ve šabloně.
+# Nález, který tajný údaj není (nebo už je zneplatněný), se přeskočí v souboru .site-checks/.gitleaksignore v repozitáři
+# statického webu (otisk nálezu na řádek, postup je v .site-checks/README.md) – ten export nevytváří ani nepřepisuje.
+#
+# Platí výchozí pravidla gitleaks (přes 200 druhů tokenů a klíčů: GitHub, AWS, Slack, Stripe, soukromé klíče PEM…)
+# a k nim pravidla pro tento web níže. Regulární výrazy jsou v syntaxi Go (RE2): bez lookahead a zpětných odkazů.
+# Soubor jménem gitleaks.toml výchozí nastavení gitleaks samo přeskakuje, takže jeho výrazy nehlásí samy sebe.
+
+title = "Statický web ze šablony domdocument-template"
+minVersion = "v8.25.0" # [[allowlists]] s targetRules
+
+[extend]
+useDefault = true
+
+# ---------- Tajné hodnoty API na Cloudflare Pages (functions/README.md) ----------
+
+# Soukromý klíč ve tvaru JWK – soukromá část "d". Takhle vypadá SSO_PRIVATE_KEY (node .site-checks/sso-keygen.mjs),
+# i když je vložený v HTML (&quot;) nebo v řetězci JSON (\"). Veřejný klíč (jen "x") se nehlásí.
+[[rules]]
+id = "ddt-soukromy-klic-jwk"
+description = "Soukromý klíč JWK (část d) – třeba SSO_PRIVATE_KEY pro přihlášení do WordPressu účtem z D1"
+regex = '''(?:"|\\"|&quot;|&#0*34;|&#[xX]0*22;)d(?:"|\\"|&quot;|&#0*34;|&#[xX]0*22;)\s*:\s*(?:"|\\"|&quot;|&#0*34;|&#[xX]0*22;)([A-Za-z0-9_-]{32,})(?:"|\\"|&quot;|&#0*34;|&#[xX]0*22;)'''
+entropy = 3.5
+
+# Hodnota tajné proměnné projektu Pages nebo repozitáře přiřazená přímo v souboru (.dev.vars, wrangler.toml [vars],
+# YAML, JSON, článek…). Odkazy na hodnotu (${{ secrets.… }}, $PROMENNA, <token>) výraz nepřijme – nezačínají písmenem
+# ani číslicí. SSO_PRIVATE_KEY je JSON a hlídá ho pravidlo ddt-soukromy-klic-jwk. Mezery jen [ \t]: \s by přeskočilo
+# i konec řádku a ve zmenšeném kódu (case'DASHBOARD_API_TOKEN':) by za hodnotu vzalo další řádek.
+[[rules]]
+id = "ddt-tajna-promenna"
+description = "Hodnota tajné proměnné API (Cloudflare, GitHub) přímo v souboru – patří jen do tajných hodnot projektu Pages nebo repozitáře"
+regex = '''\b(?:CLOUDFLARE_API_TOKEN|DASHBOARD_API_TOKEN|DASHBOARD_GITHUB_TOKEN|ZONE_SETTINGS_API_TOKEN|EMAIL_SENDING_API_TOKEN|GITLEAKS_LICENSE)(?:["'\x60]|&quot;|&#0*3[49];)?[ \t]*(?:=|:)[ \t]*(?:["'\x60]|&quot;|&#0*3[49];)?([A-Za-z0-9][A-Za-z0-9_+/.=-]{19,})'''
+entropy = 3
+keywords = [
+    "cloudflare_api_token",
+    "dashboard_api_token",
+    "dashboard_github_token",
+    "zone_settings_api_token",
+    "email_sending_api_token",
+    "gitleaks_license",
+]
+
+# Soukromý klíč PKCS #8 v base64 bez řádků -----BEGIN … PRIVATE KEY----- (ty hlídá výchozí pravidlo private-key):
+# Ed25519 a X25519 (MC4CAQAw…), EC P-256/P-384 (MIG…GByqGSM49AgE…, MEEC…), RSA (MII…IBADANBgkqhkiG9w0BAQEFAASC…).
+[[rules]]
+id = "ddt-soukromy-klic-pkcs8"
+description = "Soukromý klíč PKCS #8 v base64 (Ed25519, X25519, EC nebo RSA)"
+regex = '''\b(MC4CAQAwBQYDK2V[wu]BCIEI[A-Za-z0-9+/]{43}|MIG[A-Za-z0-9+/]AgEAMB[A-Za-z0-9+/]GByqGSM49AgE[A-Za-z0-9+/]{100,}={0,2}|MEECAQAwEwYHKoZIzj0CAQYIKoZIzj0DAQcEJzAlAgEBBCA[A-Za-z0-9+/]{43}=?|MII[A-Za-z0-9+/]{3}IBADANBgkqhkiG9w0BAQEFAASC[A-Za-z0-9+/]{100,}={0,2})'''
+keywords = ["mc4caqaw", "mig", "meecaqaw", "mii"]
+
+# Adresy webhooků pro oznámení o přijatých souborech (functions/_lib/upload-notify.js; nastavení je jen v D1) – kdo adresu
+# zná, posílá do kanálu zprávy. Slack hlídá výchozí pravidlo slack-webhook-url, výchozí pravidlo pro Telegram poznává
+# token jen za názvem proměnné, ne v adrese API.
+[[rules]]
+id = "ddt-webhook-discord"
+description = "Adresa webhooku Discordu (s tokenem)"
+regex = '''discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/([A-Za-z0-9_-]{60,})'''
+keywords = ["discord.com/api/webhooks/", "discordapp.com/api/webhooks/"]
+
+[[rules]]
+id = "ddt-webhook-google-chat"
+description = "Adresa webhooku Google Chat (s parametrem token)"
+regex = '''chat\.googleapis\.com/v1/spaces/[A-Za-z0-9_-]+/messages\?[^\s"'<>]*?token=([A-Za-z0-9_%-]{20,})'''
+keywords = ["chat.googleapis.com/v1/spaces/"]
+
+[[rules]]
+id = "ddt-token-telegram"
+description = "Token bota Telegramu v adrese API"
+regex = '''api\.telegram\.org/(?:file/)?bot([0-9]{5,16}:A[A-Za-z0-9_-]{34})'''
+keywords = ["api.telegram.org/bot", "api.telegram.org/file/bot"]
+
+# ---------- WordPress ----------
+
+# Klíče a „salt“ z wp-config.php (podepisují přihlašovací cookie – kdo je zná, přihlásí se bez hesla) a heslo databáze,
+# i vložené do článku (&#039;, &quot;). Hodnoty z wp-config-sample.php se nehlásí.
+[[rules]]
+id = "ddt-wordpress-klice"
+description = "Klíč, salt nebo heslo databáze z wp-config.php"
+regex = '''define\(\s*(?:['"]|&#0*39;|&#[xX]0*27;|&apos;|&quot;|&#0*34;|&#[xX]0*22;)(?:AUTH_KEY|SECURE_AUTH_KEY|LOGGED_IN_KEY|NONCE_KEY|AUTH_SALT|SECURE_AUTH_SALT|LOGGED_IN_SALT|NONCE_SALT|DB_PASSWORD)(?:['"]|&#0*39;|&#[xX]0*27;|&apos;|&quot;|&#0*34;|&#[xX]0*22;)\s*,\s*(?:['"]|&#0*39;|&#[xX]0*27;|&apos;|&quot;|&#0*34;|&#[xX]0*22;)(.+?)(?:['"]|&#0*39;|&#[xX]0*27;|&apos;|&quot;|&#0*34;|&#[xX]0*22;)\s*\)'''
+keywords = ["auth_key", "secure_auth", "logged_in_key", "nonce_key", "_salt", "db_password"]
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:put your unique phrase here|password_here|)$''']
+
+# Přihlašovací cookie WordPressu (wordpress_logged_in_<md5>=uživatel|platnost|token|podpis), třeba ve vloženém výpisu
+# požadavku HTTP – s ní se kdokoli přihlásí, dokud platí.
+[[rules]]
+id = "ddt-wordpress-cookie"
+description = "Přihlašovací cookie WordPressu"
+regex = '''\bwordpress_(?:logged_in|sec)_[0-9a-f]{32}=([^;\s"'<>&]{20,})'''
+keywords = ["wordpress_logged_in_", "wordpress_sec_"]
+
+# ---------- Soubory, které do repozitáře nepatří nikdy (ani jednou v historii) ----------
+# Hlásí se podle cesty, i bez obsahu. Na web nepatří ani podle kontroly zakazane-soubory v .site-checks/check-site.php,
+# ta ale hlídá jen aktuální soubory webu – tato pravidla i nástroje repozitáře a všechny commity.
+
+[[rules]]
+id = "ddt-soubor-s-tajnymi-hodnotami"
+description = "Soubor s lokálními tajnými hodnotami (.dev.vars pro wrangler, .env)"
+path = '''(?i)(?:^|/)(?:\.dev\.vars|\.env)(?:\.[^/]+)?$'''
+[[rules.allowlists]]
+paths = ['''(?i)(?:^|/)\.env\.(?:example|sample|dist|template)$''']
+
+[[rules]]
+id = "ddt-lokalni-data-wrangleru"
+description = "Lokální data wrangleru (.wrangler/) – databáze D1 s účty, přístupovými klíči a relacemi z vývoje API"
+path = '''(?:^|/)\.wrangler/'''
+
+[[rules]]
+id = "ddt-konfigurace-wordpressu"
+description = "Konfigurace WordPressu (wp-config.php) – heslo databáze, klíče a salt"
+path = '''(?i)(?:^|/)wp-config[^/]*\.php$'''
+[[rules.allowlists]]
+paths = ['''(?i)(?:^|/)wp-config-sample\.php$''']
+
+[[rules]]
+id = "ddt-zaloha-databaze"
+description = "Záloha nebo soubor databáze (SQL, SQLite, zálohy pluginů WordPressu) – účty, e-maily, hesla"
+path = '''(?i)(?:\.(?:sql|sqlite3?|db|wpress)(?:\.(?:gz|bz2|xz|zip|7z))?$|(?:^|/)wp-content/(?:ai1wm-backups|updraft|backwpup-[^/]*|backups-dup-[^/]*)/)'''
+[[rules.allowlists]]
+# Thumbs.db: náhledy Windows (kontrola zbytecne-soubory). migrations/*.sql: schéma databáze D1 ze šablony, bez dat.
+paths = ['''(?i)(?:^|/)thumbs\.db$''', '''^migrations/[^/]+\.sql$''']
+
+[[rules]]
+id = "ddt-soubor-s-klicem"
+description = "Soubor se soukromým klíčem nebo úložiště klíčů a hesel (SSH, PEM, PuTTY, Java, KeePass)"
+path = '''(?i)(?:^|/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|[^/]+\.(?:pem|key|ppk|jks|keystore|kdbx))$'''
+
+[[rules]]
+id = "ddt-soubor-s-pristupovymi-udaji"
+description = "Soubor s přístupovými údaji (.htpasswd, .git-credentials, .netrc, .pgpass, .pypirc, credentials.json)"
+path = '''(?i)(?:^|/)(?:\.htpasswd|\.git-credentials|[._]netrc|\.pgpass|\.pypirc|credentials\.json|service[-_]account[^/]*\.json)$'''
+
+[[rules]]
+id = "ddt-protokol-chyb"
+description = "Protokol chyb PHP nebo WordPressu (debug.log) – cesty na serveru, dotazy, někdy i osobní údaje"
+path = '''(?i)(?:^|/)(?:debug\.log|error_log|php_errors?\.log)$'''
+
+# ---------- Výjimky pro výchozí pravidla ----------
+
+# Výchozí pravidla, která hledají hodnotu za klíčovým slovem (secret=…, cloudflare…), hlásila zmenšený kód šablony
+# (volba exportu „Zmenšit bílé znaky“): `secret=section===SECTIONS.SECRETS` a id prvku
+# 'ddt-nastenka-cloudflare-provoz-nastaveni' (náhodou 40 znaků jako token Cloudflare). Tokeny ani hesla nikdy
+# neobsahují porovnání === nebo == následované písmenem (base64 má = jen na konci) a nejsou to malá slova spojená
+# pomlčkami.
+[[allowlists]]
+description = "Porovnání ve zmenšeném JavaScriptu a id/třídy prvků HTML"
+targetRules = ["generic-api-key", "cloudflare-api-key", "cloudflare-global-api-key"]
+regexTarget = "secret"
+regexes = [
+    '''={2,3}[A-Za-z_]''',
+    '''^[a-z]+(?:-[a-z]+){2,}$''',
+]

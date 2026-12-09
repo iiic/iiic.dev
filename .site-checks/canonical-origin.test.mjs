@@ -19,6 +19,7 @@ import {
 	wrongHostMessage,
 } from '../functions/_lib/canonical-origin.js';
 import { ACCESS_ANYONE, ACCESS_VARIABLE, BUCKET_BINDING, ERRORS as UPLOAD_ERRORS, handleRequest } from '../functions/_lib/upload.js';
+import { MONTHLY_BYTES_VARIABLE, MONTHLY_OPERATIONS_VARIABLE, STORAGE_VARIABLE } from '../functions/_lib/upload-quota.js';
 import { onRequest as authRequest } from '../functions/api/auth/[[route]].js';
 
 const SITE = 'https://web.example.cz';
@@ -48,7 +49,10 @@ test( 'proměnná CANONICAL_ORIGINS a rozhodnutí podle adresy požadavku', () =
 
 test( 'přijímání souborů: na *.pages.dev 403 wrong-host (i GET), na hlavní adrese a lokálně dál', async () => {
 	const objects = [];
-	const env = { ...ENV, [ ACCESS_VARIABLE ]: ACCESS_ANYONE, [ BUCKET_BINDING ]: { put: async ( key ) => { objects.push( key ); return { key }; } } };
+	const env = {
+		...ENV, [ ACCESS_VARIABLE ]: ACCESS_ANYONE, [ BUCKET_BINDING ]: { put: async ( key ) => { objects.push( key ); return { key }; } },
+		[ STORAGE_VARIABLE ]: '0', [ MONTHLY_BYTES_VARIABLE ]: '0', [ MONTHLY_OPERATIONS_VARIABLE ]: '0', // [2026-12-08] kvóta vypnutá – bez D1 (testuje ji upload-quota.test.mjs)
+	};
 	const upload = ( origin, method = 'POST' ) => handleRequest( {
 		request: new Request( origin + '/api/upload?name=a.txt', method === 'POST'
 			? { method, headers: { Origin: origin, 'Content-Length': '3' }, body: new Uint8Array( [ 1, 2, 3 ] ) }

@@ -634,7 +634,7 @@ test( 'přesměrování .pages.dev: seznam, položka, výraz, adresa webu z toke
 	assert.equal( redirectListName( 'iiic-dev' ), 'ddt_pages_iiic_dev' );
 	assert.ok( redirectListName( 'a'.repeat( 58 ) ).length <= 50 );
 	assert.deepEqual( redirectItem( PROJECT, 'example.cz' ), { redirect: { source_url: 'projekt.pages.dev/', target_url: 'https://example.cz/', status_code: 301, include_subdomains: true, subpath_matching: true, preserve_path_suffix: true, preserve_query_string: true } } );
-	assert.equal( redirectExpression( 'ddt_pages_x' ), '(http.request.full_uri in $ddt_pages_x) and not (http.request.uri.path in {"/api/dashboard" "/api/dashboard/github" "/api/dashboard/referrers" "/api/dashboard/traffic" "/api/users" "/api/zone-settings"})' );
+	assert.equal( redirectExpression( 'ddt_pages_x' ), '(http.request.full_uri in $ddt_pages_x) and not (http.request.uri.path in {"/api/dashboard" "/api/dashboard/github" "/api/dashboard/referrers" "/api/dashboard/traffic" "/api/upload-notify" "/api/users" "/api/zone-settings"})' );
 	assert.deepEqual( redirectRule( 'ddt_pages_x' ).action_parameters, { from_list: { name: 'ddt_pages_x', key: 'http.request.full_uri' } } );
 	assert.equal( siteOf( { site: 'Example.CZ' } ), 'example.cz' );
 	for ( const site of [ undefined, '', 'localhost', 'projekt.pages.dev', 'https://example.cz', 'example.cz/x', 'exa mple.cz', '-x.cz', 42 ] ) {

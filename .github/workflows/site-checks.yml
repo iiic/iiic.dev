@@ -7,6 +7,10 @@
 # - Jen GitHub: GitHub Pages (úloha deploy),
 # - GitHub + Cloudflare, web i API na Cloudflare Pages: jen úloha cloudflare (GitHub Pages se nenasazuje),
 # - GitHub + Cloudflare, web na GitHub Pages a API na Cloudflare Pages: obě úlohy.
+# [2026-12-09] Souběžně s kontrolami hledá uniklé tajné údaje (hesla, klíče, tokeny) v celé historii repozitáře – workflow
+# .github/workflows/secret-scan.yml (gitleaks, úloha secret-scan). Zveřejnění čeká na kontroly i na něj.
+# [2026-12-09] Certifikát a TLS živého webu kontroluje samostatný workflow .github/workflows/tls-check.yml (každý den
+# a po změně domény) – zveřejnění neblokuje, stav certifikátu na commitu nezávisí.
 # Bez souboru jen GitHub Pages. Úloha cloudflare nasadí web i s API přihlašování přístupovými klíči (functions/) na Cloudflare
 # Pages a předtím spustí migrace databáze D1 (migrations/). Potřebuje wrangler.toml (vytváří ho export) a tajné hodnoty
 # repozitáře CLOUDFLARE_API_TOKEN a CLOUDFLARE_ACCOUNT_ID – postup je ve functions/README.md. (Dříve GitHub Pages vypínala
@@ -111,9 +115,15 @@ jobs:
           path: ${{ runner.temp }}/site
           include-hidden-files: true # i soubory a složky s tečkou na začátku (.nojekyll, .well-known…)
 
+  # [2026-12-09] Uniklé tajné údaje v celé historii repozitáře (gitleaks) – samostatný workflow, který běží i každý den
+  # a ručně; tady ho spouští každý push a pull request.
+  secret-scan:
+    name: Tajné údaje
+    uses: ./.github/workflows/secret-scan.yml
+
   deploy:
     name: Zveřejnění na GitHub Pages
-    needs: checks # jen když kontroly prošly
+    needs: [ checks, secret-scan ] # jen když kontroly prošly a [2026-12-09] v historii nejsou tajné údaje
     if: needs.checks.outputs.github_pages == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -131,7 +141,7 @@ jobs:
   # [2026-11-25] Web a API přihlašování přístupovými klíči na Cloudflare Pages (functions/README.md).
   cloudflare:
     name: Zveřejnění na Cloudflare Pages (web a API přihlašování)
-    needs: checks # jen když kontroly (i testy API) prošly
+    needs: [ checks, secret-scan ] # jen když kontroly (i testy API) prošly a [2026-12-09] v historii nejsou tajné údaje
     if: needs.checks.outputs.cloudflare == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15

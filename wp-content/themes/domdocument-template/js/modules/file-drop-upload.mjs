@@ -34,8 +34,12 @@ UNAUTHENTICATED:'unauthenticated',
 DISABLED:'upload-disabled',
 WRONG_HOST:'wrong-host',
 RATE_LIMITED:'rate-limited',
+STORAGE_FULL:'storage-full',
+MONTHLY_TRANSFER:'monthly-transfer-exceeded',
+MONTHLY_UPLOADS:'monthly-uploads-exceeded',
 UNKNOWN:'unknown',
 });
+const QUOTA_ERRORS=Object.freeze([ERRORS.STORAGE_FULL,ERRORS.MONTHLY_TRANSFER,ERRORS.MONTHLY_UPLOADS]);
 const STATUS_ERRORS=Object.freeze([ERRORS.DISABLED,ERRORS.WRONG_HOST,ERRORS.RATE_LIMITED]);
 const importVerified=(path)=>new Promise((resolve,reject)=>
 {
@@ -67,6 +71,7 @@ class FileDropUpload
 #overlayTimer=null;
 #internalDrag=false;
 #maxBytes;
+#quota=null;
 #view=null;
 #running=false;
 #cancelled=false;
@@ -195,6 +200,36 @@ if(file.size===0){
 return ERRORS.EMPTY;
 }
 return this.#maxBytes>0&&file.size>this.#maxBytes?ERRORS.TOO_LARGE:null;
+}
+#quotaOf(value)
+{
+if(!value||typeof value!=='object'){
+return null;
+}
+const number=(item)=>Number.isFinite(item)&&item>=0?item:null;
+return{storage:number(value.storage),monthlyBytes:number(value.monthlyBytes),monthlyOperations:number(value.monthlyOperations)};
+}
+#quotaRejectionOf(file)
+{
+const quota=this.#quota;
+if(!quota){
+return null;
+}
+if(quota.storage!==null&&file.size>quota.storage){
+return ERRORS.STORAGE_FULL;
+}
+if(quota.monthlyBytes!==null&&file.size>quota.monthlyBytes){
+return ERRORS.MONTHLY_TRANSFER;
+}
+return quota.monthlyOperations!==null&&quota.monthlyOperations<1?ERRORS.MONTHLY_UPLOADS:null;
+}
+#consumeQuota(size)
+{
+const quota=this.#quota;
+if(quota){
+const minus=(value,amount)=>value===null?null:Math.max(0,value-amount);
+this.#quota={storage:minus(quota.storage,size),monthlyBytes:minus(quota.monthlyBytes,size),monthlyOperations:minus(quota.monthlyOperations,1)};
+}
 }
 #open()
 {
@@ -340,6 +375,7 @@ this.#setStatus(shown?'':s.texts.statusFailed);
 return this.#finish(view);
 }
 const data=status.data;
+this.#quota=this.#quotaOf(data.quota);
 if(Number.isFinite(data.maxBytes)&&data.maxBytes>0&&(this.#maxBytes===0||data.maxBytes<this.#maxBytes)){
 this.#maxBytes=data.maxBytes;
 for(const entry of this.#waiting()){
@@ -365,6 +401,11 @@ if(!entry){
 break;
 }
 entry.attempted=true;
+const overQuota=this.#quotaRejectionOf(entry.file);
+if(overQuota){
+this.#setError(entry,overQuota);
+continue;
+}
 const result=await this.#upload(entry);
 if(result===ERRORS.UNAUTHENTICATED){
 this.#signInNeeded(view);
@@ -431,11 +472,15 @@ request.addEventListener('load',()=>
 {
 if(request.status===201){
 result=null;
+this.#consumeQuota(Number(request.response?.file?.size)||entry.file.size);
 this.#setProgress(entry,1);
 this.#setState(entry,STATES.DONE);
 return;
 }
 const code=typeof request.response?.error==='string'?request.response.error:null;
+if(QUOTA_ERRORS.includes(code)){
+this.#quota=this.#quotaOf(request.response.quota)??this.#quota;
+}
 result=code&&s.texts.errors[code]?code:({413:ERRORS.TOO_LARGE,401:ERRORS.UNAUTHENTICATED,404:ERRORS.DISABLED,429:ERRORS.RATE_LIMITED}[request.status]??ERRORS.UNKNOWN);
 if(result===ERRORS.UNAUTHENTICATED){
 this.#setState(entry,STATES.NOT_SENT);

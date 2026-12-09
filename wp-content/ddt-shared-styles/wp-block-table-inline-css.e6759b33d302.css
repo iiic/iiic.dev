@@ -11,13 +11,13 @@ solid;padding:.5em}.wp-block-table
 .has-fixed-layout
 td,.wp-block-table
 .has-fixed-layout
-th{word-break:break-word}.wp-block-table.aligncenter,.wp-block-table.alignleft,.wp-block-table.alignright{display:table;width:auto}.wp-block-table.aligncenter
+th{overflow-wrap:anywhere;word-break:normal}.wp-block-table.aligncenter,.wp-block-table.alignleft,.wp-block-table.alignright{display:table;width:auto}.wp-block-table.aligncenter
 td,.wp-block-table.aligncenter
 th,.wp-block-table.alignleft
 td,.wp-block-table.alignleft
 th,.wp-block-table.alignright
 td,.wp-block-table.alignright
-th{word-break:break-word}.wp-block-table
+th{overflow-wrap:anywhere;word-break:normal}.wp-block-table
 .has-subtle-light-gray-background-color{background-color:#f3f4f5}.wp-block-table
 .has-subtle-pale-green-background-color{background-color:#e9fbe5}.wp-block-table
 .has-subtle-pale-blue-background-color{background-color:#e7f5fe}.wp-block-table

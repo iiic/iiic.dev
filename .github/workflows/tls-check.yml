@@ -1,0 +1,81 @@
+# [2026-12-09] Kontrola certifikátů a TLS živého statického webu (.site-checks/tls-check.mjs): každý den, ručně (Actions →
+# Kontrola certifikátů a TLS → Run workflow, i s dalšími doménami) a po změně domény (CNAME, .github/hosting.env) nebo
+# samotné kontroly. Na doméně z CNAME, její variantě s www / bez www a doméně API (API_HOST v .github/hosting.env) ověří:
+# certifikát (důvěryhodnost, úplnost řetězce, doménu, expiraci, sílu klíče a podpisu, SCT, Must-Staple), zneplatnění
+# certifikátů řetězce u certifikační autority (CRL a OCSP s ověřením podpisu, důvod – např. kompromitace klíče), uniklé
+# klíče (pwnedkeys.com), protokoly a šifry (TLS 1.3, zastaralé TLS 1.0/1.1, bez forward secrecy, slabé DH), přesměrování
+# http:// → https://, HSTS, záznamy CAA, certifikáty domény a subdomén v Certificate Transparency (Cert Spotter – vydané
+# cizí CA = možné zneužití domény), registraci domény (RDAP – expirace, pozastavení, DNSSEC) a /.well-known/security.txt.
+#
+# Nic nezveřejňuje a zveřejnění webu neblokuje – stav certifikátu nezávisí na commitu. Chyba (např. certifikát vyprší do
+# 14 dní, je zneplatněný, jeho klíč unikl, doména propadá) ukončí běh chybou a GitHub pošle e-mail (u plánovaných běhů
+# tomu, kdo naposledy změnil tento soubor – export ho pushuje pod účtem vlastníka repozitáře). Varování a doporučení jsou
+# v souhrnu běhu (Actions → běh → Summary).
+#
+# Volitelné nastavení repozitáře (Settings → Secrets and variables → Actions):
+# - proměnná DDT_TLS_HOSTS: další domény ke kontrole oddělené mezerou (např. subdomény s jinými službami),
+# - proměnná DDT_TLS_CAS: další certifikační autority, které pro doménu smí vydávat (domény ze záznamu CAA, např. sectigo.com)
+#   – jinak se jejich certifikáty v Certificate Transparency hlásí jako podezřelé,
+# - proměnná DDT_TLS_SKIP_SERVICES = true: bez služeb třetích stran (Cert Spotter, pwnedkeys.com, rdap.org, hstspreload.org),
+# - tajná hodnota CERTSPOTTER_API_TOKEN: API klíč sslmate.com – bez něj Cert Spotter povolí 100 dotazů za hodinu, na běh stačí.
+# GitHub plánované workflow vypne, když se v repozitáři 60 dní nic nepushne (export pushuje, takže obvykle ne) – pak ho
+# zapněte v Actions → Kontrola certifikátů a TLS → Enable workflow.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/tls-check.yml). Export
+# „Vygenerovat statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Kontrola certifikátů a TLS
+
+on:
+  schedule:
+    - cron: '17 5 * * *' # každý den v 5:17 UTC
+  workflow_dispatch:
+    inputs:
+      hosts:
+        description: 'Další domény ke kontrole (oddělené mezerou)'
+        required: false
+        default: ''
+  push:
+    paths:
+      - CNAME
+      - .github/hosting.env
+      - .github/workflows/tls-check.yml
+      - .site-checks/tls-check.mjs
+      - .site-checks/tls-check.test.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tls-check
+  cancel-in-progress: true
+
+jobs:
+  tls:
+    name: Certifikáty a TLS
+    # push jen na výchozí větvi (živý web odpovídá jí); plánovaný běh nemá v github.event údaje o repozitáři
+    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Testy kontroly (bez internetu)
+        run: node --test .site-checks/tls-check.test.mjs
+
+      - name: Kontrola živého webu
+        run: node .site-checks/tls-check.mjs
+        env:
+          # domény z ručního spuštění a z proměnné repozitáře (přes env, ne přímo do příkazu – vstup by mohl obsahovat příkazy)
+          DDT_TLS_HOSTS: ${{ inputs.hosts }} ${{ vars.DDT_TLS_HOSTS }}
+          DDT_TLS_CAS: ${{ vars.DDT_TLS_CAS }}
+          DDT_TLS_SKIP_SERVICES: ${{ vars.DDT_TLS_SKIP_SERVICES }}
+          CERTSPOTTER_API_TOKEN: ${{ secrets.CERTSPOTTER_API_TOKEN }}

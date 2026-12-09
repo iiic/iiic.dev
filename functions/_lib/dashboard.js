@@ -32,6 +32,9 @@
 *   r2          [2026-12-08] bucket přijímaných souborů přes vazbu UPLOADS (bez API tokenu, readBucket()): počet souborů,
 *               velikost, poslední nahrání a kolik souborů přibylo za RECENT_DAYS dní. Názvy souborů v odpovědi nejsou –
 *               odpověď ukládá WordPress do databáze (a ta jde do gitu); soubory jsou v administraci Cloudflare.
+*   uploadQuota [2026-12-08] kvóta přijímání souborů (readUploadQuota(), počítadla v D1 – functions/_lib/upload-quota.js):
+*               limity z proměnných běžícího nasazení, obsah bucketu podle počítadla, přijato, operace a odmítnuté soubory
+*               za měsíc, rozpracovaná nahrávání a kolik do limitů zbývá; null = nasazení nemá vazbu UPLOADS.
 * Část, která selže (chybí oprávnění tokenu, projekt neexistuje…), má místo dat { error: { code, message } } – ostatní
 * části se vrátí i tak.
 *
@@ -47,6 +50,16 @@
 
 import { fromBase64Url } from './webauthn.js';
 import { SsoKeyError, importSsoPrivateKey } from './sso-token.js';
+// [2026-12-08] kvóta přijímání souborů – počítadla v D1 (modul bez dalších importů, relace a upload.js do API nástěnky netahá)
+import {
+	MONTHLY_BYTES_VARIABLE as QUOTA_MONTHLY_BYTES_VARIABLE,
+	MONTHLY_OPERATIONS_VARIABLE as QUOTA_MONTHLY_OPERATIONS_VARIABLE,
+	STORAGE_VARIABLE as QUOTA_STORAGE_VARIABLE,
+	limitsOf as quotaLimitsOf,
+	readUsage as readQuotaUsage,
+	recordOperations as recordQuotaOperations,
+	remainingOf as quotaRemainingOf,
+} from './upload-quota.js';
 
 /** @type {String} \VARS\ANALYTICS::TOKEN_SCOPE (do 27. 11. 2026 \VARS\DASHBOARD_WIDGET::CLOUDFLARE_TOKEN_SCOPE) */
 export const TOKEN_SCOPE = 'ddt-dashboard';
@@ -103,6 +116,7 @@ export const ERRORS = Object.freeze( { // kódy chyb – stejné klíče má mod
 	DISABLED: 'disabled', // datová sada GraphQL na tomto účtu není
 	DATABASE: 'database', // dotaz do D1 přes vazbu selhal
 	BUCKET: 'bucket', // [2026-12-08] výpis bucketu R2 přes vazbu UPLOADS selhal
+	NOT_MIGRATED: 'not-migrated', // [2026-12-08] tabulky kvóty v D1 chybí – migrace 0002 ještě neproběhla
 	TIMEOUT: 'timeout',
 	NO_ZONE: 'no-zone', // [2026-11-27] /api/dashboard/traffic: projekt nemá vlastní doménu v zóně Cloudflare (functions/_lib/dashboard-traffic.js)
 	ZONE_ACCESS: 'zone-access', // token nemá přístup k zóně (oprávnění Zone → Analytics → Read)
@@ -188,6 +202,7 @@ export const VARIABLE_USES = Object.freeze( {
 	SECURITY: 'security', // [2026-12-04] Content-Security-Policy s nonce pro stránky webu (functions/_lib/csp-nonce.js)
 	UPLOADS: 'uploads', // [2026-12-04] přijímání souborů přetažením na stránku do R2 (functions/_lib/upload.js)
 	CANONICAL: 'canonical', // [2026-12-04] hlavní adresy, na kterých API přijímá zápisy (functions/_lib/canonical-origin.js)
+	NOTIFY: 'notify', // [2026-12-08] oznámení vlastníkovi webu o přijatých souborech e-mailem (functions/_lib/upload-notify.js)
 	OTHER: 'other', // proměnná, kterou šablona nezná
 } );
 
@@ -215,9 +230,16 @@ export const VARIABLES = Object.freeze( [
 	{ name: 'UPLOADS', kind: VARIABLE_KINDS.BINDING, use: VARIABLE_USES.UPLOADS, toml: true },
 	{ name: 'UPLOAD_ACCESS', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
 	{ name: 'UPLOAD_MAX_BYTES', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
+	// [2026-12-08] kvóta přijímání souborů (functions/_lib/upload-quota.js), export je zapisuje spolu s ostatními
+	{ name: QUOTA_STORAGE_VARIABLE, kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
+	{ name: QUOTA_MONTHLY_BYTES_VARIABLE, kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
+	{ name: QUOTA_MONTHLY_OPERATIONS_VARIABLE, kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
 	// [2026-12-04] zapisuje export s hostingem „web i API na Cloudflare Pages“ nebo s API na vlastní adrese (CANONICAL_ORIGINS_VARIABLE
 	// ve functions/_lib/canonical-origin.js)
 	{ name: 'CANONICAL_ORIGINS', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.CANONICAL, toml: true },
+	// [2026-12-08] API token pro Cloudflare Email Sending – oznámení o přijatých souborech e-mailem (EMAIL_TOKEN_VARIABLE
+	// ve functions/_lib/upload-notify.js); tajná proměnná, export ji nezapisuje
+	{ name: 'EMAIL_SENDING_API_TOKEN', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.NOTIFY, toml: false, preview: true },
 ] );
 
 /** @type {RegExp} [2026-12-02] vazby a proměnné, které přidává Cloudflare samo (ASSETS = statické soubory webu) – v přehledu nejsou */
@@ -1145,9 +1167,53 @@ export const readBucket = async function ( /** @type {Object} */ env, /** @type 
 		};
 
 		bucketCache.set( R2_BINDING, { expires: time + CACHE_SECONDS, result } );
+		if ( env.DB && typeof env.DB.batch === 'function' ) { // [2026-12-08] stránky výpisu jsou operace třídy A – do měsíčního počítadla kvóty
+			await recordQuotaOperations( env.DB, time, pages ).catch( () => null ); // bez tabulek kvóty (migrace 0002) nic
+		}
 		return result;
 	} catch ( error ) {
 		return { error: { code: ERRORS.BUCKET, message: shortText( error?.message ?? error ) } };
+	}
+};
+
+/**
+* [2026-12-08] Kvóta přijímání souborů: počítadla z D1 (functions/_lib/upload-quota.js) a limity z proměnných běžícího nasazení.
+* Žádné názvy souborů – jen čísla.
+*
+* @returns {Promise<Object|null>} null = nasazení nemá vazbu UPLOADS (přijímání vypnuté); { limits, error } = počítadla nejde
+* přečíst (NOT_MIGRATED – migrace 0002 neproběhla)
+*/
+export const readUploadQuota = async function ( /** @type {Object} */ env, /** @type {Number} */ time = now() )
+{
+	if ( !env?.[ R2_BINDING ] ) {
+		return null;
+	}
+
+	/** @type {Object} */
+	const limits = quotaLimitsOf( env );
+
+	if ( !env.DB || typeof env.DB.batch !== 'function' ) {
+		return { limits, error: { code: ERRORS.NOT_CONFIGURED, message: 'Chybí vazba DB na databázi D1 – počítadla kvóty jsou v ní a bez nich web soubory nepřijme.' } };
+	}
+	try {
+
+		/** @type {Object} */
+		const usage = await readQuotaUsage( env.DB, time );
+
+		return {
+			limits,
+			month: usage.month,
+			storage: { ...usage.storage, countedAt: usage.storage.countedAt > 0 ? isoTime( usage.storage.countedAt ) : null },
+			monthly: usage.monthly,
+			reserved: usage.reserved,
+			remaining: quotaRemainingOf( limits, usage ),
+		};
+	} catch ( error ) {
+
+		/** @type {String} */
+		const message = shortText( error?.message ?? error );
+
+		return { limits, error: { code: /no such table/i.test( message ) ? ERRORS.NOT_MIGRATED : ERRORS.DATABASE, message } };
 	}
 };
 
@@ -1646,6 +1712,7 @@ export const checkTokens = async function ( /** @type {Object} */ env, /** @type
 	const checks = {
 		DASHBOARD_API_TOKEN: ( /** @type {String} */ token ) => verifyCloudflareToken( token, claims.account ),
 		ZONE_SETTINGS_API_TOKEN: ( /** @type {String} */ token ) => verifyCloudflareToken( token, claims.account ),
+		EMAIL_SENDING_API_TOKEN: ( /** @type {String} */ token ) => verifyCloudflareToken( token, claims.account ), // [2026-12-08]
 		DASHBOARD_GITHUB_TOKEN: ( /** @type {String} */ token ) => checkGithubToken( token, claims.repository ?? '', time ),
 	};
 
@@ -1745,6 +1812,7 @@ const variableCheck = function ( /** @type {String} */ name, /** @type {*} */ va
 				},
 			} : null;
 		case 'ZONE_SETTINGS_API_TOKEN':
+		case 'EMAIL_SENDING_API_TOKEN': // [2026-12-08]
 		case 'DASHBOARD_GITHUB_TOKEN':
 			return tokens[ name ] ?? null;
 		default:
@@ -1860,7 +1928,7 @@ const reportCache = new Map();
 */
 export const buildReport = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {Number} */ time = now() )
 {
-	const [ settings, database, bucket ] = await Promise.all( [ readSettings( env ), readDatabase( env, time ), readBucket( env, time ) ] ); // [2026-12-08] + bucket R2
+	const [ settings, database, bucket, uploadQuota ] = await Promise.all( [ readSettings( env ), readDatabase( env, time ), readBucket( env, time ), readUploadQuota( env, time ) ] ); // [2026-12-08] + bucket R2, kvóta
 
 	/** @type {Object} */
 	const report = {
@@ -1870,6 +1938,7 @@ export const buildReport = async function ( /** @type {Object} */ env, /** @type
 		settings,
 		database,
 		r2: bucket, // [2026-12-08]
+		uploadQuota, // [2026-12-08]
 	};
 
 	// [2026-12-02] údaje z API Cloudflare a ověření tokenů souběžně, z obojího pak přehled proměnných
