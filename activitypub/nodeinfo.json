@@ -1,0 +1,28 @@
+{
+    "version": "2.1",
+    "software": {
+        "name": "domdocument-template",
+        "version": "1.5"
+    },
+    "protocols": [
+        "activitypub"
+    ],
+    "services": {
+        "inbound": [],
+        "outbound": [
+            "rss2.0"
+        ]
+    },
+    "openRegistrations": false,
+    "usage": {
+        "users": {
+            "total": 1,
+            "activeHalfyear": 1,
+            "activeMonth": 1
+        },
+        "localPosts": 13
+    },
+    "metadata": {
+        "nodeName": "iiic.dev"
+    }
+}

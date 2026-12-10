@@ -1,0 +1,39 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/276.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "O CSP v 2020",
+    "summary": "To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z \"nepodporováno nikde\" do seznamu… (naneštěstí) toho co není v…",
+    "content": "<p>To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z \"nepodporováno nikde\" do seznamu… (naneštěstí) toho co není v…</p><p><a href=\"https://iiic.dev/o-csp-v-2020/\">https://iiic.dev/o-csp-v-2020/</a></p>",
+    "contentMap": {
+        "cs-CZ": "<p>To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z \"nepodporováno nikde\" do seznamu… (naneštěstí) toho co není v…</p><p><a href=\"https://iiic.dev/o-csp-v-2020/\">https://iiic.dev/o-csp-v-2020/</a></p>"
+    },
+    "url": "https://iiic.dev/o-csp-v-2020/",
+    "published": "2020-05-03T10:57:24Z",
+    "updated": "2026-11-27T18:37:45Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "sensitive": false
+}

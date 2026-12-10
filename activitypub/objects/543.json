@@ -1,0 +1,38 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/543.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "Image Info – inspect images and their metadata in Firefox",
+    "summary": "Image Info is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images,…",
+    "content": "<p>Image Info is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images,…</p><p><a href=\"https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/\">https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/</a></p>",
+    "contentMap": {
+        "cs-CZ": "<p>Image Info is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images,…</p><p><a href=\"https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/\">https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/</a></p>"
+    },
+    "url": "https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/",
+    "published": "2026-12-06T18:24:20Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "sensitive": false
+}

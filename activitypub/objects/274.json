@@ -1,0 +1,39 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/274.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "Javascript dialog stylování a polyfill",
+    "summary": "Celý polyfill je v jediné souboru dialogicPolyfill.mjs . Do stránky ho vložíte například takto: &lt; script type = \"module\" src = \"/dialogicPolyfill.mjs\" crossorigin = \"anonymous\" integrity = \"sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0=\" &gt; &lt;/ script &gt; Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN:…",
+    "content": "<p>Celý polyfill je v jediné souboru dialogicPolyfill.mjs . Do stránky ho vložíte například takto: &lt; script type = \"module\" src = \"/dialogicPolyfill.mjs\" crossorigin = \"anonymous\" integrity = \"sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0=\" &gt; &lt;/ script &gt; Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN:…</p><p><a href=\"https://iiic.dev/javascript-dialog-stylovani-a-polyfill/\">https://iiic.dev/javascript-dialog-stylovani-a-polyfill/</a></p>",
+    "contentMap": {
+        "cs-CZ": "<p>Celý polyfill je v jediné souboru dialogicPolyfill.mjs . Do stránky ho vložíte například takto: &lt; script type = \"module\" src = \"/dialogicPolyfill.mjs\" crossorigin = \"anonymous\" integrity = \"sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0=\" &gt; &lt;/ script &gt; Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN:…</p><p><a href=\"https://iiic.dev/javascript-dialog-stylovani-a-polyfill/\">https://iiic.dev/javascript-dialog-stylovani-a-polyfill/</a></p>"
+    },
+    "url": "https://iiic.dev/javascript-dialog-stylovani-a-polyfill/",
+    "published": "2019-09-11T01:31:16Z",
+    "updated": "2026-11-27T18:38:04Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "sensitive": false
+}

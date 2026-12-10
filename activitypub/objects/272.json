@@ -1,0 +1,39 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/272.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "Neznámá must-have aplikace pro Android?",
+    "summary": "Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! :) A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k…",
+    "content": "<p>Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! :) A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k…</p><p><a href=\"https://iiic.dev/neznama-must-have-aplikace-pro-android/\">https://iiic.dev/neznama-must-have-aplikace-pro-android/</a></p>",
+    "contentMap": {
+        "cs-CZ": "<p>Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! :) A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k…</p><p><a href=\"https://iiic.dev/neznama-must-have-aplikace-pro-android/\">https://iiic.dev/neznama-must-have-aplikace-pro-android/</a></p>"
+    },
+    "url": "https://iiic.dev/neznama-must-have-aplikace-pro-android/",
+    "published": "2014-05-07T18:27:00Z",
+    "updated": "2026-11-27T18:38:16Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "sensitive": false
+}

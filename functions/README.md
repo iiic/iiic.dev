@@ -34,6 +34,12 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `.site-checks/file-upload.test.mjs` | [2026-12-04] testy `/api/upload` (vypnuté přijímání, Origin, velikost, „jen přihlášení“ nad schématem z `migrations/`, uložení do R2, čištění názvu) |
 | `functions/_lib/upload-quota.js`, `migrations/0002_ddt_upload_quota.sql` | [2026-12-08] kvóta přijímání souborů – uložená data v bucketu, přijatá data a operace R2 třídy A za měsíc, počítadla v D1 (sekce „Přijímání souborů do R2“, část „Kvóta“ níže) |
 | `.site-checks/upload-quota.test.mjs`, `.site-checks/d1-memory.mjs` | [2026-12-08] testy kvóty (limity, přepočet bucketu, souběžná nahrávání, nový měsíc, nedostupná D1) a sdílená D1 pro testy – SQLite v paměti (`node:sqlite`) se schématem ze všech `migrations/*.sql` |
+| `functions/api/activitypub/inbox.js`, `followers.js`, `deliver.js`, `functions/_lib/activitypub.js`, `activitypub-inbox.js`, `activitypub-delivery.js`, `http-signature.js` | [2026-12-10] fediverzum (ActivityPub): schránka účtu webu, počet sledujících, rozesílání článků sledujícím a podpisy HTTP (sekce „Fediverzum (ActivityPub)“ níže) |
+| `migrations/0004_ddt_activitypub.sql` | [2026-12-10] sledující, klíče cizích účtů, stav rozeslaných článků, fronta doručování a reakce z fediverza (odpovědi, oblíbení, sdílení) |
+| `.site-checks/activitypub.test.mjs` | [2026-12-10] testy fediverza (podpisy i proti `node:crypto`, schránka, rozesílání nad schématem z `migrations/`, skript workflow, API pro WordPress) |
+| `functions/api/activitypub-comments.js`, `functions/api/dashboard/activitypub.js`, `functions/_lib/activitypub-admin.js` | [2026-12-10] odpovědi z fediverza pro komentáře WordPressu a počty pro widget „Fediverzum“ na nástěnce (sekce „Fediverzum (ActivityPub)“, část „Pro WordPress: komentáře a nástěnka“ níže) |
+| `.site-checks/activitypub-keygen.mjs` | [2026-12-10] klíče RSA účtu webu (veřejný pro WordPress, soukromý pro Cloudflare) a token rozesílání |
+| `.site-checks/activitypub-deliver.mjs`, `.github/workflows/activitypub-delivery.yml` | [2026-12-10] rozesílání po nasazení a každé 2 hodiny – **export je dává jen se zapnutým fediverzem** |
 
 Složky `functions/` a `migrations/` i soubory `.gitignore` a `wrangler.toml` pochází ze šablony
 (`static-export/repository/`, `wrangler.toml` z nastavení), každý export je přepíše – měnit je ve WordPressu.
@@ -153,6 +159,9 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `UPLOAD_QUOTA_MONTHLY_BYTES` | 0 | [2026-12-08] kvóta: nejvýš tolik bajtů přijme API za kalendářní měsíc (UTC); `0` = bez limitu (R2 přenos neúčtuje). **Zapisuje ji export** |
 | `UPLOAD_QUOTA_MONTHLY_OPERATIONS` | 1000000 | [2026-12-08] kvóta: nejvýš tolik operací R2 třídy A (zápisy souborů, stránky výpisu bucketu) za kalendářní měsíc (bezplatný objem R2); `0` = bez limitu. **Zapisuje ji export** |
 | `CANONICAL_ORIGINS` | – | [2026-12-04] hlavní adresy (origin, oddělené mezerou nebo čárkou), na kterých API přijme soubory (`/api/upload`) a zápisy přihlašování (`/api/auth/*`). Jinde (`*.pages.dev`, adresy nasazení – tam neplatí pravidla zóny) odpoví 403 `wrong-host`, `localhost` projde. Prázdná = bez pojistky. **Zapisuje ji export** (adresa webu s hostingem „GitHub + Cloudflare“ a adresa API vyplněná celou adresou, nikdy `*.pages.dev`; `functions/_lib/canonical-origin.js`) |
+| `ACTIVITYPUB_ACTOR` | – | [2026-12-10] adresa profilu účtu webu ve fediverzu (`https://<doména>/activitypub/actor.json`, zároveň ID účtu); bez ní Functions fediverza odpoví 404. **Zapisuje ji export** se zapnutou volbou „Účet webu ve fediverzu“ (sekce „Fediverzum (ActivityPub)“) |
+| `ACTIVITYPUB_PRIVATE_KEY` | – | [2026-12-10] **tajná** proměnná: soukromý klíč RSA (PKCS#8 PEM, i na jednom řádku s `\n`) k veřejnému klíči v profilu – podpisy HTTP. Vytvoří ho `.site-checks/activitypub-keygen.mjs` |
+| `ACTIVITYPUB_DELIVERY_TOKEN` | – | [2026-12-10] **tajná** proměnná: token, kterým workflow volá `/api/activitypub/deliver`; stejná hodnota je v tajemstvích repozitáře na GitHubu |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
 
@@ -645,6 +654,112 @@ Zkušební oznámení (`POST { action: 'test' }`) jde uloženým způsobem, s ID
 počítadel ani `last_error` se nezapisuje. Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, pak
 `npx wrangler@4.168.0 pages dev .`. Testy: `cd .site-checks && node --test upload-notify.test.mjs` (šifrování push ověřené
 příkladem z RFC 8291, D1 jako SQLite v paměti).
+
+## Fediverzum (ActivityPub) – [2026-12-10]
+
+Volby ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – fediverzum (ActivityPub)**
+(účet zapnout, jméno, typ, nabízet v adresáři, veřejný klíč). Web pak má jeden účet `@jméno@doména` (výchozí jméno `web`),
+který jde sledovat z Mastodonu a dalších serverů fediverza; nové články dostanou sledující do časové osy. Mastodon
+u typu `Article` ukáže titulek, výňatek a odkaz na web (celý text zůstává na webu).
+
+**Statické soubory z exportu** (bez Functions, `\FUNCTIONS\ACTIVITYPUB` v šabloně): profil `activitypub/actor.json`
+(jeho adresa je ID účtu), články `activitypub/objects/<ID příspěvku>.json` (smazaný nebo skrytý článek = `Tombstone`),
+`outbox.json` (posledních 20 článků), `following.json`, `nodeinfo.json`, seznam pro rozesílání `delivery.json`,
+`/.well-known/webfinger` a `/.well-known/nodeinfo` (nástroj Soubory .well-known je ukazuje v části „Soubory z dalších
+nastavení šablony“), bloky v `_headers` s typem `application/activity+json` (Mastodon jiný nepřijme) a CORS, na úvodní
+stránce `<link rel="me">` (ověřený odkaz „Web“ v profilu) a `<link rel="alternate">`, u článků
+`<meta name="fediverse:creator">` (Mastodon 4.3+ ukáže účet jako autora v náhledu odkazu) a ve `wrangler.toml`
+proměnnou `ACTIVITYPUB_ACTOR`. Jen s hostingem „web i API na Cloudflare Pages“ a s webem na `https://` v kořeni domény.
+
+**Functions** (tabulky v `migrations/0004_ddt_activitypub.sql`):
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/activitypub/inbox` | schránka účtu i sdílená schránka: ověří podpis HTTP; Follow → sledující a Accept, Undo, Delete, Update profilu; odpovědi na články, oblíbení a sdílení uloží do `ap_interactions`. Odpověď 202, chyba podpisu 401, chybějící migrace 503 (server zkusí znovu) |
+| `GET /api/activitypub/followers` | kolekce sledujících – jen počet (`totalItems`), seznam účtů web nevydává |
+| `POST /api/activitypub/deliver` | rozesílání (jen s tokenem `ACTIVITYPUB_DELIVERY_TOKEN`): porovná `delivery.json` nasazeného webu s D1, sledujícím pošle Create / Update / Delete a doručí frontu |
+| `GET /api/activitypub-comments` | [2026-12-10] odpovědi z `ap_interactions` pro komentáře WordPressu – jen s tokenem WordPressu (scope `ddt-activitypub-comments`), část „Pro WordPress“ níže |
+| `GET /api/dashboard/activitypub` | [2026-12-10] počty pro widget „Fediverzum“ na nástěnce a stránku Analytická data – token nástěnky (scope `ddt-dashboard`) |
+
+### Jednorázové nastavení
+
+1. Klíče: v repozitáři statického webu `node .site-checks/activitypub-keygen.mjs` – vypíše veřejný klíč, soukromý klíč
+   a token rozesílání (nikam je neukládá).
+2. WordPress: veřejný klíč do **Fediverzum: veřejný klíč (PEM)**, případně jméno účtu, pak zapnout **Účet webu
+   ve fediverzu** a uložit. Stav pod volbou řekne, co chybí (hosting, adresa webu, klíč). Soukromý klíč ani token do
+   WordPressu nepatří – jeho databáze jde do gitu.
+3. Cloudflare Pages: tajné proměnné `ACTIVITYPUB_PRIVATE_KEY` a `ACTIVITYPUB_DELIVERY_TOKEN` (Workers & Pages → projekt →
+   Settings → Variables and Secrets → Add, typ Secret, prostředí Production – nebo `npx wrangler@4.168.0 pages secret put …`,
+   na výzvu vložit soukromý klíč jako jeden řádek, který keygen vypíše). Tajná proměnná platí až pro další nasazení.
+4. GitHub: tajemství repozitáře `ACTIVITYPUB_DELIVERY_TOKEN` se stejnou hodnotou (Settings → Secrets and variables →
+   Actions).
+5. Export a push: workflow nasadí web i Functions, provede migraci 0004 a po něm workflow **Fediverzum – rozesílání**
+   zapíše stav článků (první běh nic neposílá – stávající články by noví sledující dostali všechny najednou).
+6. Zkouška: na Mastodonu vyhledat `@jméno@doména` → Sledovat. Zelenou fajfku u odkazu „Web“ Mastodon ověří, když profil
+   znovu načte (při změně profilu, jinak do několika dní).
+
+**Ochrana zóny Cloudflare:** výzvy (Bot Fight Mode, režim Pod útokem, Browser Integrity Check, Managed Challenge
+z pravidel WAF) servery fediverza nevyřeší – doručování a stahování profilu pak selhává. Bot Fight Mode na tarifu Free jde
+jen vypnout (pravidlem ho vynechat nejde), Super Bot Fight Mode (Pro a vyšší) a vlastní pravidla jdou pro
+`/api/activitypub/`, `/activitypub/` a `/.well-known/` vynechat pravidlem Skip. Rate limiting z nástroje Nastavení
+Cloudflare s cestou „celé API“ počítá i doručování z velkých serverů (posílají z několika adres) – Mastodon po 429
+zkusí doručit znovu, s fediverzem je ale lepší volba „přijímání souborů a přihlašování“.
+
+### Jak to funguje
+
+- Podpisy HTTP (`functions/_lib/http-signature.js`): draft-cavage s `rsa-sha256`, hlavička `Digest` (SHA-256), čas
+  12 hodin zpět a 1 hodinu dopředu. Profily cizích účtů se stahují podepsaným GET (servery s „authorized fetch“ jinak
+  neodpoví), klíč se uloží do `ap_actors` na 7 dní; podpis, který s uloženým klíčem nesedí, profil stáhne znovu
+  (výměna klíče). Starší klíče „RSA PUBLIC KEY“ (PKCS#1) projdou také.
+- Schránka: Follow se přijímá automaticky (`manuallyApprovesFollowers: false`), Accept jde hned po odpovědi
+  (`waitUntil`); nepovede-li se, doručí ho rozesílání. Delete neznámého účtu se přijme bez stahování profilu (servery je
+  posílají hromadně a profil už neexistuje). Smazaný účet zmizí ze sledujících i s obsahem svých reakcí.
+- Rozesílání: verze článku = čas poslední úpravy (Update jde jen po skutečné úpravě, ne po změně šablony), profil se
+  pozná podle otisku `actor.json`. Delete jen pro články, které export uvede jako smazané – článek, který z `delivery.json`
+  jen zmizí (pokažený export), se u sledujících nemaže. Jedna aktivita jde na server jednou (sdílená schránka).
+  Na jedno volání 5 změn a 5 doručení (bezplatný tarif: 50 podrequestů, 50 dotazů D1 a ~10 ms CPU, podpis RSA stojí asi
+  1 ms) – skript workflow volá znovu, dokud fronta není prázdná, nejvýš 40×. Nedoručené se opakuje za 5, 10, 20… minut
+  (nejvýš 24 hodin, plánovaný běh každé 2 hodiny) a po 8 pokusech zahodí; odpověď 4xx kromě 401, 408 a 429 hned.
+- Reakce (`ap_interactions`): odpovědi na článek nebo na už uloženou odpověď, oblíbení a sdílení článku a jejich
+  Update / Delete / Undo. Ukládá se viditelnost (`public` / `unlisted` / `private` – neveřejné na web nepatří) a obsah tak,
+  jak přišel (HTML nevyčištěné). [2026-12-10] Do WordPressu je vydává `/api/activitypub-comments` (část „Pro WordPress“
+  níže), HTML čistí WordPress.
+- Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, tajné hodnoty do `.dev.vars`, pak
+  `npx wrangler@4.168.0 pages dev .` – schránka a rozesílání odpovídají jen na doméně účtu nebo na `localhost`. Testy:
+  `cd .site-checks && node --test activitypub.test.mjs`.
+
+**Omezení:** změna domény = nový účet (sledující nepřejdou, přesun `Move` zatím není); změna jména účet zachová
+(ID je adresa profilu), hledání podle starého jména ale přestane fungovat. Smazaný článek
+zveřejněný znovu: Mastodon si smazané ID pamatuje a nový Create nemusí přijmout. Bez přímých zpráv, bez zmínek mimo
+vlákna článků, web nikoho nesleduje. Podpisy RFC 9421 a klíče Ed25519 zatím ne (Mastodon je serverům, které je
+neohlásí, neposílá). Ověřeno testy s podvrženými servery a v `wrangler pages dev` (workerd, lokální D1); se skutečným
+Mastodonem a na produkčním Cloudflare zatím ne.
+
+### Pro WordPress: komentáře a nástěnka – [2026-12-10]
+
+Obě trasy volá prohlížeč administrátora (WordPress během požadavku nic nestahuje) s tokenem podepsaným WordPressem
+(JWT EdDSA, ověření jako u `/api/dashboard` v `functions/_lib/dashboard.js`), bez cookies a bez Referer. Odpověď má
+`Access-Control-Allow-Origin: *` a `Cache-Control: no-store`; bez zapnutého fediverza (`ACTIVITYPUB_ACTOR`) 404, bez
+migrace 0004 chyba 500 s textem, že migrace chybí. Cesty jsou v `ADMIN_API_PATHS` (`functions/_lib/zone-settings.js`) – **s přesměrováním `.pages.dev`
+založeným před 10. 12. 2026 kliknout v nástroji Nastavení Cloudflare na „Opravit přesměrování“**, jinak je přesměrování
+pošle na vlastní doménu a prohlížeč odpověď nedostane.
+
+- `GET /api/activitypub-comments?since=&after=&limit=` – odpovědi (`ap_interactions` typu reply) změněné po kurzoru,
+  seřazené podle času poslední změny (přijetí, úprava, smazání) a ID. `limit` 1–50, výchozí 20. Odpověď
+  `{ version, generatedAt, actor, items, next: { since, after }, more }` – `next` je kurzor za poslední položkou, `more`
+  říká, že je další stránka. Změny z posledních 2 s se ještě nevydávají (`SETTLE_SECONDS` – zápis se stejným časem
+  by kurzor přeskočil). Položka: ID odpovědi, článek webu (`object` – i u odpovědi na odpověď), `inReplyTo`,
+  viditelnost, autor (ID, `@jméno@server`, jméno, profil, avatar z uloženého profilu), HTML obsah tak, jak přišel,
+  `summary` (upozornění na obsah), `sensitive`, jazyk, adresa, `published`, čas změny. **Soukromá nebo smazaná
+  odpověď jen s ID** (`visibility: private` / `deleted: true`) – WordPress takový komentář smaže, obsah se nevydá.
+- `GET /api/dashboard/activitypub` – jen počty: sledující (celkem, počet serverů, noví za 7 a 30 dní, 20 serverů
+  s nejvíc sledujícími – jen domény), reakce celkem (oblíbení, sdílení, veřejné a soukromé odpovědi), 20 objektů
+  s nejvíc reakcemi, 30 dní po dnech (sledování, oblíbení, sdílení, odpovědi) a rozesílání (fronta, k odeslání hned,
+  opakované, další pokus, 10 nedoručení s počtem pokusů a chybou, první a poslední běh, počet objektů a smazaných).
+  V textu chyby se adresy zkrátí na server (`https://server/…`, `withoutPaths()`) – v cestě schránky je jméno účtu.
+  Odpověď ukládá WordPress do databáze (a ta jde do gitu), proto žádné účty ani jména sledujících.
+- WordPress ze stránky odpovědí dělá komentáře s moderováním (`\FUNCTIONS\ACTIVITYPUB_COMMENTS` ve `functions.php`
+  šablony, README šablony „Fediverzum (ActivityPub)“ → „Komentáře z fediverza“), počty ukazuje widget „Fediverzum“.
 
 ## Jak to funguje
 

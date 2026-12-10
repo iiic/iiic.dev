@@ -1,0 +1,39 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/280.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "Subresource integrity check u javascriptových modulů",
+    "summary": "Includováná v javascriptu: &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; První řádek selže (kvůli špatnému subresource integrity integrity=\"sha256-bad-integrity\" ), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &lt;script type=\"module\" src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; (povšimněte si type=\"module\" ) všechny myslitelné pokusy o vložení stejného souboru poté…",
+    "content": "<p>Includováná v javascriptu: &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; První řádek selže (kvůli špatnému subresource integrity integrity=\"sha256-bad-integrity\" ), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &lt;script type=\"module\" src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; (povšimněte si type=\"module\" ) všechny myslitelné pokusy o vložení stejného souboru poté…</p><p><a href=\"https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/\">https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/</a></p>",
+    "contentMap": {
+        "cs-CZ": "<p>Includováná v javascriptu: &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; První řádek selže (kvůli špatnému subresource integrity integrity=\"sha256-bad-integrity\" ), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &lt;script type=\"module\" src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; (povšimněte si type=\"module\" ) všechny myslitelné pokusy o vložení stejného souboru poté…</p><p><a href=\"https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/\">https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/</a></p>"
+    },
+    "url": "https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/",
+    "published": "2020-01-08T16:18:08Z",
+    "updated": "2026-11-27T18:37:54Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "sensitive": false
+}

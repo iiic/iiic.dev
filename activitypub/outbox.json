@@ -1,0 +1,530 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/outbox.json",
+    "type": "OrderedCollection",
+    "totalItems": 13,
+    "orderedItems": [
+        {
+            "id": "https://iiic.dev/activitypub/objects/534.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2026-12-09T14:47:12Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/534.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Declarative Net Request – manage browser request rules",
+                "summary": "Declarative Net Request is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox's declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects…",
+                "content": "<p>Declarative Net Request is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox's declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects…</p><p><a href=\"https://iiic.dev/declarative-net-request-manage-browser-request-rules/\">https://iiic.dev/declarative-net-request-manage-browser-request-rules/</a></p>",
+                "contentMap": {
+                    "en": "<p>Declarative Net Request is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox's declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects…</p><p><a href=\"https://iiic.dev/declarative-net-request-manage-browser-request-rules/\">https://iiic.dev/declarative-net-request-manage-browser-request-rules/</a></p>"
+                },
+                "url": "https://iiic.dev/declarative-net-request-manage-browser-request-rules/",
+                "published": "2026-12-09T14:47:12Z",
+                "updated": "2026-12-09T14:47:13Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "attachment": [
+                    {
+                        "type": "Image",
+                        "mediaType": "image/png",
+                        "url": "https://iiic.dev/wp-content/uploads/2026/12/popup-1.png",
+                        "name": "Toolbar popup listing the rules that match the current page, with temporary suspension and exception controls.",
+                        "width": 390,
+                        "height": 647
+                    }
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/543.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2026-12-06T18:24:20Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/543.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Image Info – inspect images and their metadata in Firefox",
+                "summary": "Image Info is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images,…",
+                "content": "<p>Image Info is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images,…</p><p><a href=\"https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/\">https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>Image Info is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images,…</p><p><a href=\"https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/\">https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/</a></p>"
+                },
+                "url": "https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/",
+                "published": "2026-12-06T18:24:20Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/431.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2026-11-27T08:06:23Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/431.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Doomscrolling může být hrozbou veřejnému zdraví",
+                "summary": "TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…",
+                "content": "<p>TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…</p><p><a href=\"https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/\">https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…</p><p><a href=\"https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/\">https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</a></p>"
+                },
+                "url": "https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/",
+                "published": "2026-11-27T08:06:23Z",
+                "updated": "2026-12-06T18:15:25Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "tag": [
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/doomscrolling/",
+                        "name": "#doomscrolling"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/medicina/",
+                        "name": "#Medicína"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/psychologie/",
+                        "name": "#psychologie"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/science/",
+                        "name": "#science"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/socialni-site/",
+                        "name": "#sociálnísítě"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/veda/",
+                        "name": "#věda"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/zdravi/",
+                        "name": "#Zdraví"
+                    }
+                ],
+                "attachment": [
+                    {
+                        "type": "Image",
+                        "mediaType": "image/png",
+                        "url": "https://iiic.dev/wp-content/uploads/2026/11/CnP_25062025_223049.png",
+                        "name": "Doomscrolling může být hrozbou veřejnému zdraví",
+                        "width": 800,
+                        "height": 450
+                    }
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/302.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2026-11-26T16:25:20Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/302.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "StyleSwitch – a light / dark mode switch for WP or pure JS",
+                "summary": "StyleSwitch lets visitors switch a website between a light and a dark color scheme and remembers the choice. A WordPress plugin with a widget, and a standalone JavaScript library without dependencies.",
+                "content": "<p>StyleSwitch lets visitors switch a website between a light and a dark color scheme and remembers the choice. A WordPress plugin with a widget, and a standalone JavaScript library without dependencies.</p><p><a href=\"https://iiic.dev/style-switch/\">https://iiic.dev/style-switch/</a></p>",
+                "contentMap": {
+                    "en": "<p>StyleSwitch lets visitors switch a website between a light and a dark color scheme and remembers the choice. A WordPress plugin with a widget, and a standalone JavaScript library without dependencies.</p><p><a href=\"https://iiic.dev/style-switch/\">https://iiic.dev/style-switch/</a></p>"
+                },
+                "url": "https://iiic.dev/style-switch/",
+                "published": "2026-11-26T16:25:20Z",
+                "updated": "2026-11-27T19:57:23Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "attachment": [
+                    {
+                        "type": "Image",
+                        "mediaType": "image/png",
+                        "url": "https://iiic.dev/wp-content/uploads/2026/11/style-switch-banner.png",
+                        "name": "StyleSwitch",
+                        "width": 1024,
+                        "height": 332
+                    }
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/525.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2026-10-06T10:27:12Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/525.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "tabGroups – automatically organize Firefox tabs by day",
+                "summary": "tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15…",
+                "content": "<p>tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15…</p><p><a href=\"https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/\">https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/</a></p>",
+                "contentMap": {
+                    "en": "<p>tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15…</p><p><a href=\"https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/\">https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/</a></p>"
+                },
+                "url": "https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/",
+                "published": "2026-10-06T10:27:12Z",
+                "updated": "2026-12-06T18:15:02Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "attachment": [
+                    {
+                        "type": "Image",
+                        "mediaType": "image/png",
+                        "url": "https://iiic.dev/wp-content/uploads/2026/12/snapshot.png",
+                        "name": "Firefox tabs arranged into time-based groups in the browser tab strip.",
+                        "width": 986,
+                        "height": 46
+                    }
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/290.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2020-12-31T19:30:41Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/290.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "demo: http auth v obrázku",
+                "summary": "Ukázka stránky s vloženým zdrojem (obrázkem), který vyvolává autentizační dialog no jejda. První uvidíte autentizační dialog, až potom obrázek. Je to logické, protože dialog se ukáže už v době, kdy se přenesly zatím jen hlavičky HTTP protokolu a zastaví další vykreslování obrázku, který bude teprve následovat. Podívejte se na hlavičky, je to zajímavé. V době…",
+                "content": "<p>Ukázka stránky s vloženým zdrojem (obrázkem), který vyvolává autentizační dialog no jejda. První uvidíte autentizační dialog, až potom obrázek. Je to logické, protože dialog se ukáže už v době, kdy se přenesly zatím jen hlavičky HTTP protokolu a zastaví další vykreslování obrázku, který bude teprve následovat. Podívejte se na hlavičky, je to zajímavé. V době…</p><p><a href=\"https://iiic.dev/demo-http-auth-v-obrazku/\">https://iiic.dev/demo-http-auth-v-obrazku/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>Ukázka stránky s vloženým zdrojem (obrázkem), který vyvolává autentizační dialog no jejda. První uvidíte autentizační dialog, až potom obrázek. Je to logické, protože dialog se ukáže už v době, kdy se přenesly zatím jen hlavičky HTTP protokolu a zastaví další vykreslování obrázku, který bude teprve následovat. Podívejte se na hlavičky, je to zajímavé. V době…</p><p><a href=\"https://iiic.dev/demo-http-auth-v-obrazku/\">https://iiic.dev/demo-http-auth-v-obrazku/</a></p>"
+                },
+                "url": "https://iiic.dev/demo-http-auth-v-obrazku/",
+                "published": "2020-12-31T19:30:41Z",
+                "updated": "2026-11-27T18:37:39Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/276.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2020-05-03T10:57:24Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/276.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "O CSP v 2020",
+                "summary": "To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z \"nepodporováno nikde\" do seznamu… (naneštěstí) toho co není v…",
+                "content": "<p>To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z \"nepodporováno nikde\" do seznamu… (naneštěstí) toho co není v…</p><p><a href=\"https://iiic.dev/o-csp-v-2020/\">https://iiic.dev/o-csp-v-2020/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z \"nepodporováno nikde\" do seznamu… (naneštěstí) toho co není v…</p><p><a href=\"https://iiic.dev/o-csp-v-2020/\">https://iiic.dev/o-csp-v-2020/</a></p>"
+                },
+                "url": "https://iiic.dev/o-csp-v-2020/",
+                "published": "2020-05-03T10:57:24Z",
+                "updated": "2026-11-27T18:37:45Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/285.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2020-04-15T09:08:41Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/285.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Startovač vlastní widget do webové stránky",
+                "summary": "https://creativecommons.org/licenses/by-sa/4.0/legalcode CC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe , document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs . Ten vložit do stránky a spustit takto nějak: &lt; div id = \"startovac-canvas\"…",
+                "content": "<p>https://creativecommons.org/licenses/by-sa/4.0/legalcode CC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe , document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs . Ten vložit do stránky a spustit takto nějak: &lt; div id = \"startovac-canvas\"…</p><p><a href=\"https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/\">https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>https://creativecommons.org/licenses/by-sa/4.0/legalcode CC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe , document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs . Ten vložit do stránky a spustit takto nějak: &lt; div id = \"startovac-canvas\"…</p><p><a href=\"https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/\">https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/</a></p>"
+                },
+                "url": "https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/",
+                "published": "2020-04-15T09:08:41Z",
+                "updated": "2026-11-27T18:37:48Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/280.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2020-01-08T16:18:08Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/280.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Subresource integrity check u javascriptových modulů",
+                "summary": "Includováná v javascriptu: &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; První řádek selže (kvůli špatnému subresource integrity integrity=\"sha256-bad-integrity\" ), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &lt;script type=\"module\" src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; (povšimněte si type=\"module\" ) všechny myslitelné pokusy o vložení stejného souboru poté…",
+                "content": "<p>Includováná v javascriptu: &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; První řádek selže (kvůli špatnému subresource integrity integrity=\"sha256-bad-integrity\" ), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &lt;script type=\"module\" src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; (povšimněte si type=\"module\" ) všechny myslitelné pokusy o vložení stejného souboru poté…</p><p><a href=\"https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/\">https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>Includováná v javascriptu: &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; &lt;script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; První řádek selže (kvůli špatnému subresource integrity integrity=\"sha256-bad-integrity\" ), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &lt;script type=\"module\" src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"&gt;&lt;/script&gt; (povšimněte si type=\"module\" ) všechny myslitelné pokusy o vložení stejného souboru poté…</p><p><a href=\"https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/\">https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/</a></p>"
+                },
+                "url": "https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/",
+                "published": "2020-01-08T16:18:08Z",
+                "updated": "2026-11-27T18:37:54Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/275.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2019-10-10T17:27:00Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/275.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Uzamkněte webové formuláře po odeslání :)",
+                "summary": "TL;DR verze V prohlížečích je zapnuté automatické vyplňování formulářů. Může uživateli uložit špatné hodnoty. Zvlášť v případě přihlášení když uloží špatné jméno/heslo je to velká nepříjemnost. Může se to stát snáze než si myslíte. A i zabránit tomu můžete snadno; Není moc scriptů u kterých by se dalo říct že jsou univerzální a jsou potřeba…",
+                "content": "<p>TL;DR verze V prohlížečích je zapnuté automatické vyplňování formulářů. Může uživateli uložit špatné hodnoty. Zvlášť v případě přihlášení když uloží špatné jméno/heslo je to velká nepříjemnost. Může se to stát snáze než si myslíte. A i zabránit tomu můžete snadno; Není moc scriptů u kterých by se dalo říct že jsou univerzální a jsou potřeba…</p><p><a href=\"https://iiic.dev/uzamknete-webove-formulare-po-odeslani/\">https://iiic.dev/uzamknete-webove-formulare-po-odeslani/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>TL;DR verze V prohlížečích je zapnuté automatické vyplňování formulářů. Může uživateli uložit špatné hodnoty. Zvlášť v případě přihlášení když uloží špatné jméno/heslo je to velká nepříjemnost. Může se to stát snáze než si myslíte. A i zabránit tomu můžete snadno; Není moc scriptů u kterých by se dalo říct že jsou univerzální a jsou potřeba…</p><p><a href=\"https://iiic.dev/uzamknete-webove-formulare-po-odeslani/\">https://iiic.dev/uzamknete-webove-formulare-po-odeslani/</a></p>"
+                },
+                "url": "https://iiic.dev/uzamknete-webove-formulare-po-odeslani/",
+                "published": "2019-10-10T17:27:00Z",
+                "updated": "2026-11-27T18:37:58Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/274.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2019-09-11T01:31:16Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/274.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Javascript dialog stylování a polyfill",
+                "summary": "Celý polyfill je v jediné souboru dialogicPolyfill.mjs . Do stránky ho vložíte například takto: &lt; script type = \"module\" src = \"/dialogicPolyfill.mjs\" crossorigin = \"anonymous\" integrity = \"sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0=\" &gt; &lt;/ script &gt; Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN:…",
+                "content": "<p>Celý polyfill je v jediné souboru dialogicPolyfill.mjs . Do stránky ho vložíte například takto: &lt; script type = \"module\" src = \"/dialogicPolyfill.mjs\" crossorigin = \"anonymous\" integrity = \"sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0=\" &gt; &lt;/ script &gt; Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN:…</p><p><a href=\"https://iiic.dev/javascript-dialog-stylovani-a-polyfill/\">https://iiic.dev/javascript-dialog-stylovani-a-polyfill/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>Celý polyfill je v jediné souboru dialogicPolyfill.mjs . Do stránky ho vložíte například takto: &lt; script type = \"module\" src = \"/dialogicPolyfill.mjs\" crossorigin = \"anonymous\" integrity = \"sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0=\" &gt; &lt;/ script &gt; Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN:…</p><p><a href=\"https://iiic.dev/javascript-dialog-stylovani-a-polyfill/\">https://iiic.dev/javascript-dialog-stylovani-a-polyfill/</a></p>"
+                },
+                "url": "https://iiic.dev/javascript-dialog-stylovani-a-polyfill/",
+                "published": "2019-09-11T01:31:16Z",
+                "updated": "2026-11-27T18:38:04Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/273.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2019-05-12T18:27:00Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/273.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Svoboda pro port 80 (na Windows 10)",
+                "summary": "Anabáze o portu 80 ve Windows 10. Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně … Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají…",
+                "content": "<p>Anabáze o portu 80 ve Windows 10. Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně … Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají…</p><p><a href=\"https://iiic.dev/svoboda-pro-port-80-na-windows-10/\">https://iiic.dev/svoboda-pro-port-80-na-windows-10/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>Anabáze o portu 80 ve Windows 10. Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně … Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají…</p><p><a href=\"https://iiic.dev/svoboda-pro-port-80-na-windows-10/\">https://iiic.dev/svoboda-pro-port-80-na-windows-10/</a></p>"
+                },
+                "url": "https://iiic.dev/svoboda-pro-port-80-na-windows-10/",
+                "published": "2019-05-12T18:27:00Z",
+                "updated": "2026-11-27T18:38:09Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/272.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2014-05-07T18:27:00Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/272.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Neznámá must-have aplikace pro Android?",
+                "summary": "Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! :) A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k…",
+                "content": "<p>Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! :) A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k…</p><p><a href=\"https://iiic.dev/neznama-must-have-aplikace-pro-android/\">https://iiic.dev/neznama-must-have-aplikace-pro-android/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! :) A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k…</p><p><a href=\"https://iiic.dev/neznama-must-have-aplikace-pro-android/\">https://iiic.dev/neznama-must-have-aplikace-pro-android/</a></p>"
+                },
+                "url": "https://iiic.dev/neznama-must-have-aplikace-pro-android/",
+                "published": "2014-05-07T18:27:00Z",
+                "updated": "2026-11-27T18:38:16Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "sensitive": false
+            }
+        }
+    ]
+}

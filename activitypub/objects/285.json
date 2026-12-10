@@ -1,0 +1,39 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/285.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "Startovač vlastní widget do webové stránky",
+    "summary": "https://creativecommons.org/licenses/by-sa/4.0/legalcode CC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe , document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs . Ten vložit do stránky a spustit takto nějak: &lt; div id = \"startovac-canvas\"…",
+    "content": "<p>https://creativecommons.org/licenses/by-sa/4.0/legalcode CC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe , document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs . Ten vložit do stránky a spustit takto nějak: &lt; div id = \"startovac-canvas\"…</p><p><a href=\"https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/\">https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/</a></p>",
+    "contentMap": {
+        "cs-CZ": "<p>https://creativecommons.org/licenses/by-sa/4.0/legalcode CC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe , document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs . Ten vložit do stránky a spustit takto nějak: &lt; div id = \"startovac-canvas\"…</p><p><a href=\"https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/\">https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/</a></p>"
+    },
+    "url": "https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/",
+    "published": "2020-04-15T09:08:41Z",
+    "updated": "2026-11-27T18:37:48Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "sensitive": false
+}

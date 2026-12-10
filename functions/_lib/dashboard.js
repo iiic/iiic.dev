@@ -203,6 +203,7 @@ export const VARIABLE_USES = Object.freeze( {
 	UPLOADS: 'uploads', // [2026-12-04] přijímání souborů přetažením na stránku do R2 (functions/_lib/upload.js)
 	CANONICAL: 'canonical', // [2026-12-04] hlavní adresy, na kterých API přijímá zápisy (functions/_lib/canonical-origin.js)
 	NOTIFY: 'notify', // [2026-12-08] oznámení vlastníkovi webu o přijatých souborech e-mailem (functions/_lib/upload-notify.js)
+	ACTIVITYPUB: 'activitypub', // [2026-12-10] účet webu ve fediverzu (functions/_lib/activitypub.js)
 	OTHER: 'other', // proměnná, kterou šablona nezná
 } );
 
@@ -240,6 +241,11 @@ export const VARIABLES = Object.freeze( [
 	// [2026-12-08] API token pro Cloudflare Email Sending – oznámení o přijatých souborech e-mailem (EMAIL_TOKEN_VARIABLE
 	// ve functions/_lib/upload-notify.js); tajná proměnná, export ji nezapisuje
 	{ name: 'EMAIL_SENDING_API_TOKEN', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.NOTIFY, toml: false, preview: true },
+	// [2026-12-10] fediverzum (ACTOR_VARIABLE, PRIVATE_KEY_SECRET a DELIVERY_TOKEN_SECRET ve functions/_lib/activitypub.js): profil zapisuje
+	// export jen se zapnutou volbou, soukromý klíč je PEM – začátek by byl jen hlavička, ukáže se jen otisk
+	{ name: 'ACTIVITYPUB_ACTOR', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.ACTIVITYPUB, toml: true },
+	{ name: 'ACTIVITYPUB_PRIVATE_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.ACTIVITYPUB, toml: false, preview: false },
+	{ name: 'ACTIVITYPUB_DELIVERY_TOKEN', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.ACTIVITYPUB, toml: false, preview: true },
 ] );
 
 /** @type {RegExp} [2026-12-02] vazby a proměnné, které přidává Cloudflare samo (ASSETS = statické soubory webu) – v přehledu nejsou */

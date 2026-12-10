@@ -16,6 +16,7 @@ UPLOAD_MAX_BYTES = "100000000" # největší přijatý soubor v bajtech
 UPLOAD_QUOTA_STORAGE_BYTES = "10000000000" # kvóta: uložená data v bucketu v bajtech, 0 = bez limitu
 UPLOAD_QUOTA_MONTHLY_BYTES = "0" # kvóta: přijatá data za kalendářní měsíc (UTC) v bajtech, 0 = bez limitu
 UPLOAD_QUOTA_MONTHLY_OPERATIONS = "1000000" # kvóta: operace R2 třídy A za měsíc, 0 = bez limitu
+ACTIVITYPUB_ACTOR = "https://iiic.dev/activitypub/actor.json" # profil účtu webu ve fediverzu; bez proměnné Functions /api/activitypub/* odpoví 404
 
 [[d1_databases]]
 binding = "DB"

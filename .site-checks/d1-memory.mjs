@@ -4,8 +4,8 @@
 * chyba vrátí všechny příkazy zpět jako v D1). Výsledky mají tvar D1: { success, results, meta: { changes, last_row_id } }.
 * Parametry ?1, ?2… (číslované) i ? fungují jako v D1.
 *
-* Používají ho .site-checks/upload-quota.test.mjs a file-upload.test.mjs. Node bez node:sqlite (starší než 22.5): sqlite je
-* null a testy nad databází se přeskočí.
+* Používají ho .site-checks/upload-quota.test.mjs, file-upload.test.mjs a [2026-12-10] activitypub.test.mjs. Node bez
+* node:sqlite (starší než 22.5): sqlite je null a testy nad databází se přeskočí.
 *
 * Soubor pochází ze šablony domdocument-template (static-export/repository/.site-checks/), upravovat ho ve šabloně.
 */
@@ -15,8 +15,8 @@ import { readFile, readdir } from 'node:fs/promises';
 /** @type {Object|null} node:sqlite (Node 22.5+, bez přepínače od 22.13) */
 export const sqlite = await import( 'node:sqlite' ).catch( () => null );
 
-/** @type {RegExp} příkaz, který vrací řádky (ostatní vrací jen počet změn) */
-const READ_PATTERN = /^\s*(?:SELECT|WITH|PRAGMA)\b/i;
+/** @type {RegExp} příkaz, který vrací řádky (ostatní vrací jen počet změn); [2026-12-10] i INSERT / UPDATE / DELETE … RETURNING */
+const READ_PATTERN = /^\s*(?:SELECT|WITH|PRAGMA)\b|\bRETURNING\b/i;
 
 /**
 * @param {Object} options failWhen( sql ) → true = příkaz vyhodí chybu jako nedostupná D1

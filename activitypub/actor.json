@@ -1,0 +1,53 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        "https://w3id.org/security/v1",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/actor.json",
+    "type": "Organization",
+    "preferredUsername": "ic",
+    "name": "iiic.dev",
+    "summary": "<p>Web tech, pluginy, scripty, knihovny, pure JS, opensource</p>",
+    "url": "https://iiic.dev/",
+    "inbox": "https://iiic.dev/api/activitypub/inbox",
+    "outbox": "https://iiic.dev/activitypub/outbox.json",
+    "followers": "https://iiic.dev/api/activitypub/followers",
+    "following": "https://iiic.dev/activitypub/following.json",
+    "endpoints": {
+        "sharedInbox": "https://iiic.dev/api/activitypub/inbox"
+    },
+    "publicKey": {
+        "id": "https://iiic.dev/activitypub/actor.json#main-key",
+        "owner": "https://iiic.dev/activitypub/actor.json",
+        "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtYSNcGvC7ntbQjYqTt3i\nG31to8n5n6Ui4iOj18Ournm40UQhS0zWWpuNOEjUhj/EysRRPuuteLCa1DW/HfTT\necYNIG/MCx1i+cW2/wGtZA36HUGtrqLo77m6UTSWQNAvjbzD1L2F1tcHNZ4bzSHY\ncce6WpQyx89gUcCH7Aq52+cuLo7nTzhPRInIUYiEDKsMOLPKuv9yqk+ut+PXXbY1\nIlwLdb+M0hpJnWmTu1oIfsVE0UWm1hQqdQzW5TdTTo3aSmMRaxMdjEbrPbNjxlU5\nUwZYGajtd2sbTiJNwRdpq2d1F+c5ugrqq6k6E1TKoHZrC4x8qJFzCPwLcbl2Nw1R\n0QIDAQAB\n-----END PUBLIC KEY-----\n"
+    },
+    "manuallyApprovesFollowers": false,
+    "discoverable": true,
+    "indexable": true,
+    "attributionDomains": [
+        "iiic.dev"
+    ],
+    "attachment": [
+        {
+            "type": "PropertyValue",
+            "name": "Web",
+            "value": "<a href=\"https://iiic.dev/\" rel=\"me\">iiic.dev</a>"
+        }
+    ],
+    "published": "2014-05-07T18:27:00Z"
+}

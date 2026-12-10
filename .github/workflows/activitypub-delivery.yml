@@ -1,0 +1,78 @@
+# [2026-12-10] Rozesílání článků sledujícím ve fediverzu (ActivityPub). Skript .site-checks/activitypub-deliver.mjs zavolá
+# Function /api/activitypub/deliver (functions/_lib/activitypub-delivery.js): ta porovná activitypub/delivery.json
+# nasazeného webu se stavem v D1 a sledujícím pošle Create (nový článek), Update (upravený článek nebo profil) a Delete
+# (smazaný článek), podepsané klíčem webu.
+#
+# Kdy běží:
+# - po dokončení workflow „Kontroly a zveřejnění statického webu“ (site-checks.yml) na výchozí větvi – tedy po nasazení
+#   exportu s novými nebo upravenými články,
+# - každé 2 hodiny – opakování nedoručeného (server sledujícího byl nedostupný) a přijetí sledování (Accept), které se
+#   nepovedlo poslat hned,
+# - ručně: Actions → Fediverzum – rozesílání → Run workflow.
+#
+# Potřebuje tajemství repozitáře ACTIVITYPUB_DELIVERY_TOKEN (Settings → Secrets and variables → Actions) se stejnou
+# hodnotou jako tajná proměnná projektu Cloudflare Pages – obojí vypíše node .site-checks/activitypub-keygen.mjs.
+# Bez něj workflow jen upozorní a skončí úspěšně. Postup: functions/README.md, „Fediverzum (ActivityPub)“.
+#
+# Export tento soubor do repozitáře dává jen se zapnutým fediverzem ve WordPressu (sekce „Statický web – fediverzum
+# (ActivityPub)“) – po vypnutí ho při dalším exportu smaže. Plánovaný běh trvá kolem 20 sekund; u soukromého repozitáře
+# se počítá do minut GitHub Actions (u veřejného ne). GitHub plánované workflow vypne, když se v repozitáři 60 dní nic
+# nepushne (export pushuje, takže obvykle ne) – pak ho zapněte v Actions → Fediverzum – rozesílání → Enable workflow.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/activitypub-delivery.yml).
+# Export „Vygenerovat statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Fediverzum – rozesílání
+
+on:
+  workflow_run:
+    workflows: [ 'Kontroly a zveřejnění statického webu' ] # name: ze site-checks.yml
+    types: [ completed ]
+  schedule:
+    - cron: '41 */2 * * *' # každé 2 hodiny ve 41. minutě (UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: activitypub-delivery
+  cancel-in-progress: false # rozběhnuté rozesílání se nepřerušuje, další běh počká
+
+jobs:
+  deliver:
+    name: Rozesílání sledujícím
+    # Po site-checks.yml jen po úspěšném běhu z pushe nebo ručního spuštění na výchozí větvi tohoto repozitáře (ne pull
+    # request ani fork) – jen tehdy se web nasazuje. Stáhne se výchozí větev, ne kód z běhu, který workflow spustil.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Rozesílání (.site-checks/activitypub-deliver.mjs)
+        # Po nasazení skript nejdřív počká, až web vydává stejný activitypub/delivery.json jako commit (nejvýš 3 minuty),
+        # plánovaný a ruční běh rozesílá hned.
+        run: |
+          if [ "$UDALOST" = workflow_run ]; then
+            node .site-checks/activitypub-deliver.mjs
+          else
+            node .site-checks/activitypub-deliver.mjs --no-wait
+          fi
+        env:
+          UDALOST: ${{ github.event_name }}
+          ACTIVITYPUB_DELIVERY_TOKEN: ${{ secrets.ACTIVITYPUB_DELIVERY_TOKEN }}

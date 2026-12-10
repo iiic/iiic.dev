@@ -1,0 +1,86 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/431.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "Doomscrolling může být hrozbou veřejnému zdraví",
+    "summary": "TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…",
+    "content": "<p>TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…</p><p><a href=\"https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/\">https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</a></p>",
+    "contentMap": {
+        "cs-CZ": "<p>TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…</p><p><a href=\"https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/\">https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</a></p>"
+    },
+    "url": "https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/",
+    "published": "2026-11-27T08:06:23Z",
+    "updated": "2026-12-06T18:15:25Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "tag": [
+        {
+            "type": "Hashtag",
+            "href": "https://iiic.dev/tag/doomscrolling/",
+            "name": "#doomscrolling"
+        },
+        {
+            "type": "Hashtag",
+            "href": "https://iiic.dev/tag/medicina/",
+            "name": "#Medicína"
+        },
+        {
+            "type": "Hashtag",
+            "href": "https://iiic.dev/tag/psychologie/",
+            "name": "#psychologie"
+        },
+        {
+            "type": "Hashtag",
+            "href": "https://iiic.dev/tag/science/",
+            "name": "#science"
+        },
+        {
+            "type": "Hashtag",
+            "href": "https://iiic.dev/tag/socialni-site/",
+            "name": "#sociálnísítě"
+        },
+        {
+            "type": "Hashtag",
+            "href": "https://iiic.dev/tag/veda/",
+            "name": "#věda"
+        },
+        {
+            "type": "Hashtag",
+            "href": "https://iiic.dev/tag/zdravi/",
+            "name": "#Zdraví"
+        }
+    ],
+    "attachment": [
+        {
+            "type": "Image",
+            "mediaType": "image/png",
+            "url": "https://iiic.dev/wp-content/uploads/2026/11/CnP_25062025_223049.png",
+            "name": "Doomscrolling může být hrozbou veřejnému zdraví",
+            "width": 800,
+            "height": 450
+        }
+    ],
+    "sensitive": false
+}

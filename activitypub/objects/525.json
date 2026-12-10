@@ -1,0 +1,49 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/525.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "tabGroups – automatically organize Firefox tabs by day",
+    "summary": "tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15…",
+    "content": "<p>tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15…</p><p><a href=\"https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/\">https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/</a></p>",
+    "contentMap": {
+        "en": "<p>tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15…</p><p><a href=\"https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/\">https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/</a></p>"
+    },
+    "url": "https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/",
+    "published": "2026-10-06T10:27:12Z",
+    "updated": "2026-12-06T18:15:02Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "attachment": [
+        {
+            "type": "Image",
+            "mediaType": "image/png",
+            "url": "https://iiic.dev/wp-content/uploads/2026/12/snapshot.png",
+            "name": "Firefox tabs arranged into time-based groups in the browser tab strip.",
+            "width": 986,
+            "height": 46
+        }
+    ],
+    "sensitive": false
+}

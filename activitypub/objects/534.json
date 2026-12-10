@@ -1,0 +1,49 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/534.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "Declarative Net Request – manage browser request rules",
+    "summary": "Declarative Net Request is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox's declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects…",
+    "content": "<p>Declarative Net Request is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox's declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects…</p><p><a href=\"https://iiic.dev/declarative-net-request-manage-browser-request-rules/\">https://iiic.dev/declarative-net-request-manage-browser-request-rules/</a></p>",
+    "contentMap": {
+        "en": "<p>Declarative Net Request is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox's declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects…</p><p><a href=\"https://iiic.dev/declarative-net-request-manage-browser-request-rules/\">https://iiic.dev/declarative-net-request-manage-browser-request-rules/</a></p>"
+    },
+    "url": "https://iiic.dev/declarative-net-request-manage-browser-request-rules/",
+    "published": "2026-12-09T14:47:12Z",
+    "updated": "2026-12-09T14:47:13Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "attachment": [
+        {
+            "type": "Image",
+            "mediaType": "image/png",
+            "url": "https://iiic.dev/wp-content/uploads/2026/12/popup-1.png",
+            "name": "Toolbar popup listing the rules that match the current page, with temporary suspension and exception controls.",
+            "width": 390,
+            "height": 647
+        }
+    ],
+    "sensitive": false
+}

@@ -15,6 +15,9 @@ Testy a lintery výstupu exportu „Vygenerovat statické soubory“ (WordPress,
   – na GitHubu každý den, ručně a po změně domény: expirace, zneplatnění, uniklé klíče, protokoly, HSTS, CAA, certifikáty
   domény v Certificate Transparency, registrace domény. Zveřejnění neblokuje. Podrobnosti v sekci
   [Certifikáty a TLS](#certifikáty-a-tls--2026-12-09).
+- [2026-12-10] **rozesílání článků sledujícím ve fediverzu** (`.github/workflows/activitypub-delivery.yml`,
+  `.site-checks/activitypub-deliver.mjs`) – jen se zapnutým účtem webu ve fediverzu: po nasazení, každé 2 hodiny
+  a ručně zavolá `/api/activitypub/deliver`. Popis ve `functions/README.md`, sekce „Fediverzum (ActivityPub)“.
 
 [2026-11-25] **Kam se zveřejňuje** určuje soubor `.github/hosting.env`, který vytváří export z nastavení WordPressu
 **Hosting statického webu** (Nastavení → Standalone template parts & options):
@@ -69,6 +72,10 @@ node .site-checks/tls-check.mjs --skip-services
 node .site-checks/tls-check.mjs example.cz api.example.cz
 # … a její testy (bez internetu; spouští je i check-site.php s testy API):
 node --test .site-checks/tls-check.test.mjs
+# [2026-12-10] fediverzum: klíče a token (functions/README.md, „Fediverzum (ActivityPub)“), testy, ruční rozesílání:
+node .site-checks/activitypub-keygen.mjs
+node --test .site-checks/activitypub.test.mjs
+ACTIVITYPUB_DELIVERY_TOKEN=… node .site-checks/activitypub-deliver.mjs --no-wait
 ```
 
 Bez instalace html-validate (nebo bez Node.js) se HTML linter přeskočí s upozorněním a commit to nezastaví. Na GitHubu

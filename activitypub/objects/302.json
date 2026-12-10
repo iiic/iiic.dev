@@ -1,0 +1,49 @@
+{
+    "@context": [
+        "https://www.w3.org/ns/activitystreams",
+        {
+            "toot": "http://joinmastodon.org/ns#",
+            "schema": "http://schema.org#",
+            "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+            "discoverable": "toot:discoverable",
+            "indexable": "toot:indexable",
+            "attributionDomains": {
+                "@id": "toot:attributionDomains",
+                "@type": "@id"
+            },
+            "PropertyValue": "schema:PropertyValue",
+            "value": "schema:value",
+            "Hashtag": "as:Hashtag",
+            "sensitive": "as:sensitive"
+        }
+    ],
+    "id": "https://iiic.dev/activitypub/objects/302.json",
+    "type": "Article",
+    "attributedTo": "https://iiic.dev/activitypub/actor.json",
+    "name": "StyleSwitch – a light / dark mode switch for WP or pure JS",
+    "summary": "StyleSwitch lets visitors switch a website between a light and a dark color scheme and remembers the choice. A WordPress plugin with a widget, and a standalone JavaScript library without dependencies.",
+    "content": "<p>StyleSwitch lets visitors switch a website between a light and a dark color scheme and remembers the choice. A WordPress plugin with a widget, and a standalone JavaScript library without dependencies.</p><p><a href=\"https://iiic.dev/style-switch/\">https://iiic.dev/style-switch/</a></p>",
+    "contentMap": {
+        "en": "<p>StyleSwitch lets visitors switch a website between a light and a dark color scheme and remembers the choice. A WordPress plugin with a widget, and a standalone JavaScript library without dependencies.</p><p><a href=\"https://iiic.dev/style-switch/\">https://iiic.dev/style-switch/</a></p>"
+    },
+    "url": "https://iiic.dev/style-switch/",
+    "published": "2026-11-26T16:25:20Z",
+    "updated": "2026-11-27T19:57:23Z",
+    "to": [
+        "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+        "https://iiic.dev/api/activitypub/followers"
+    ],
+    "attachment": [
+        {
+            "type": "Image",
+            "mediaType": "image/png",
+            "url": "https://iiic.dev/wp-content/uploads/2026/11/style-switch-banner.png",
+            "name": "StyleSwitch",
+            "width": 1024,
+            "height": 332
+        }
+    ],
+    "sensitive": false
+}

@@ -1,0 +1,21 @@
+# Hlavičky pro Cloudflare Pages. Soubor vytváří export „Vygenerovat statické soubory“ šablony domdocument-template
+# z dat ve WordPressu. Ruční změny další export přepíše.
+
+# Fediverzum (ActivityPub): typ obsahu profilu, článků, WebFingeru a NodeInfo – servery fediverza jiný typ odmítnou.
+/activitypub/*
+  Content-Type: application/activity+json
+  Access-Control-Allow-Origin: *
+
+/activitypub/nodeinfo.json
+  ! Content-Type
+  Content-Type: application/json
+
+/.well-known/webfinger
+  ! Content-Type
+  Content-Type: application/jrd+json
+  Access-Control-Allow-Origin: *
+
+/.well-known/nodeinfo
+  ! Content-Type
+  Content-Type: application/json
+  Access-Control-Allow-Origin: *
