@@ -46,7 +46,7 @@
         {
             "type": "PropertyValue",
             "name": "Web",
-            "value": "<a href=\"https://iiic.dev/\" rel=\"me\">iiic.dev</a>"
+            "value": "<a href=\"https://iiic.dev/\" rel=\"me nofollow noopener noreferrer\" target=\"_blank\" translate=\"no\"><span class=\"invisible\">https://</span><span>iiic.dev/</span></a>"
         }
     ],
     "published": "2014-05-07T18:27:00Z"

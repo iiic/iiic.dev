@@ -19,3 +19,8 @@
   ! Content-Type
   Content-Type: application/json
   Access-Control-Allow-Origin: *
+
+# Zmínky z jiných webů: kam posílat oznámení Webmention a pingback (Cloudflare hlavičku Link spojí s hlavičkou jazykových verzí).
+/*
+  Link: <https://iiic.dev/api/webmention>; rel="webmention"
+  X-Pingback: https://iiic.dev/api/pingback

@@ -761,6 +761,42 @@ pošle na vlastní doménu a prohlížeč odpověď nedostane.
 - WordPress ze stránky odpovědí dělá komentáře s moderováním (`\FUNCTIONS\ACTIVITYPUB_COMMENTS` ve `functions.php`
   šablony, README šablony „Fediverzum (ActivityPub)“ → „Komentáře z fediverza“), počty ukazuje widget „Fediverzum“.
 
+## Zmínky z jiných webů (Webmention a pingback) – [2026-12-11]
+
+Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – zmínky z jiných webů
+(Webmention a pingback)** → **Přijímat zmínky z jiných webů (Webmention a pingback)**. Export pak zapíše do `wrangler.toml`
+proměnnou `MENTIONS_ORIGIN` (hlavní adresa webu, `https://doména`), do `_headers` pro všechny adresy hlavičky
+`Link: <https://doména/api/webmention>; rel="webmention"` a `X-Pingback: https://doména/api/pingback` a článkům
+s povolenými pingbacky do `<head>` `<link rel="webmention">` a `<link rel="pingback">`. Bez proměnné odpoví všechny tři
+trasy 404. Kód: `functions/_lib/mentions.js`, tabulka `mentions` v `migrations/0005_ddt_mentions.sql` (dvojice zdroj → cíl
+je unikátní). Podrobně README šablony, sekce stejného názvu.
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/webmention` | [Webmention](https://www.w3.org/TR/webmention/): formulář `source` + `target` (`application/x-www-form-urlencoded`, nejvýš 8 KiB) → 202 `{ status: "accepted" }`, chyba JSON `{ error, message }` (400, 413, 415, 429, 503). CORS `*` |
+| `POST /api/pingback` | [pingback](https://www.hixie.ch/specs/pingback/pingback) přes XML-RPC `pingback.ping( source, target )` (nejvýš 16 KiB, bez DOCTYPE a entit) → `methodResponse`, nebo `fault` s kódem ze specifikace (16, 32, 33, 48 – už zaregistrováno, 49, 50, chyby XML-RPC −32700…). Ne `/xmlrpc.php` – ten blokuje pravidlo WAF `ddt-block-xmlrpc` |
+| `GET /api/mentions` | zmínky pro WordPress – jen s tokenem WordPressu (scope `ddt-mentions`), jen na `*.pages.dev` (je v `ADMIN_API_PATHS`) |
+
+**Příjem** (obě veřejné trasy, jen na hlavní adrese nebo `localhost` – na `*.pages.dev` 403, tam neplatí pravidla zóny):
+zdroj musí být `http(s)` mimo tento web (bez přihlašovacích údajů, nejvýš 2 000 znaků), cíl adresa tohoto webu (http
+i https – uloží se s hlavní adresou). Cíl Function ověří přes `env.ASSETS` (bez požadavku ven): stránka 200 `text/html`
+s `<link rel="webmention">` v `<head>` (nejvýš 3 přesměrování v rámci webu) – jinak 400 `target-not-found` /
+`target-not-supported`. **Zdroj nestahuje** – to dělá WordPress (úloha na pozadí): Function, která by po každém oznámení
+stáhla cizí adresu, by šla zneužít k zahlcení cizích webů. Limity: 30 nových zmínek z jedné domény zdroje za hodinu
+(429), 500 nových za 24 hodin celkem (503 s `Retry-After`); opakované oznámení existující dvojice jen posune čas změny
+a zvýší počet (WordPress zdroj ověří znovu – úprava nebo smazání podle specifikace Webmention). Pingback stejné dvojice
+podruhé = fault 48 (specifikace), Webmention vždy 202. Chybějící migrace → 503 s nápovědou.
+
+**Pro WordPress:** `GET /api/mentions?since=&after=&limit=` (prohlížeč administrátora, token jako u `/api/dashboard`, bez
+cookies) – zmínky změněné po kurzoru seřazené podle času změny a ID, `limit` 1–100 (výchozí 50), změny z posledních 2 s
+až příště. Odpověď `{ version, generatedAt, origin, items: [ { id, kind, source, target, receivedAt, updatedAt, count } ],
+next: { since, after }, more }`. Zmínky v D1 zůstávají (WordPress si pamatuje kurzor). **S přesměrováním `.pages.dev`
+založeným před 11. 12. 2026 kliknout v nástroji Nastavení Cloudflare na „Opravit přesměrování“.**
+
+Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, `MENTIONS_ORIGIN=http://localhost:8788` do `.dev.vars`,
+pak `npx wrangler@4.168.0 pages dev .` a `curl -i -d source=https://example.org/x -d target=http://localhost:8788/<článek>/
+http://localhost:8788/api/webmention`. Testy: `cd .site-checks && node --test mentions.test.mjs`.
+
 ## Jak to funguje
 
 - Registrace: widget pošle jméno, API vrátí výzvu a volby pro `navigator.credentials.create()` (klíč uložený
