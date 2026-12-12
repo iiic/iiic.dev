@@ -797,6 +797,60 @@ Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, `MENTIONS_ORIG
 pak `npx wrangler@4.168.0 pages dev .` a `curl -i -d source=https://example.org/x -d target=http://localhost:8788/<článek>/
 http://localhost:8788/api/webmention`. Testy: `cd .site-checks && node --test mentions.test.mjs`.
 
+## Publikování z aplikací (Micropub a IndieAuth) – [2026-12-11]
+
+Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – publikování z aplikací
+(Micropub)** → **Publikovat z aplikací (Micropub a IndieAuth)**. Export pak zapíše do `wrangler.toml` proměnné
+`MICROPUB_ORIGIN` (hlavní adresa webu `https://doména` = identita „me“ i vydavatel IndieAuth), `MICROPUB_AUTHORS` (ID
+účtů D1 oddělená mezerou – jen ty smí aplikaci povolit, kontroluje se i při každém použití tokenu), `MICROPUB_PERMALINK`
+(struktura odkazů WordPressu) a `MICROPUB_TIMEZONE` (`Europe/Prague` nebo `+01:00`) a vazbu `UPLOADS` na bucket R2;
+do `_headers` hlavičku `Link` úvodní stránky se čtyřmi službami níže a vytvoří stránku souhlasu `/povoleni-aplikace/`.
+Bez `MICROPUB_ORIGIN` odpoví všechny trasy 404. Kód: `functions/_lib/indieauth.js` a `micropub.js`, tabulky
+`indieauth_codes`, `indieauth_tokens`, `micropub_posts` a `micropub_media` v `migrations/0006_ddt_micropub.sql` (kódy
+a tokeny jen jako SHA-256). Podrobně README šablony, sekce stejného názvu.
+
+| Trasa | Co dělá |
+|---|---|
+| `GET /api/indieauth/metadata` | [metadata IndieAuth](https://indieauth.spec.indieweb.org/#indieauth-server-metadata) (`rel="indieauth-metadata"`): `issuer` = `MICROPUB_ORIGIN/`, adresy služeb, `code_challenge_methods_supported: ["S256"]`, scopes. CORS `*` |
+| `GET /api/indieauth/authorize` | žádost aplikace → 302 na `/povoleni-aplikace/` se stejnými parametry (`rel="authorization_endpoint"`) |
+| `POST /api/indieauth/authorize` | kód s oprávněním jen `profile` → `{ me, profile }` (přihlášení adresou webu bez tokenu) |
+| `POST /api/indieauth/consent` | jen stránka souhlasu (hlavička `Origin` = adresa webu, cookie relace přihlašování): JSON `{ action: check \| approve \| deny, query, scopes }` → kdo je přihlášený, údaje aplikace / `{ redirect }` zpět do aplikace s `code`, `state`, `iss` nebo `error=access_denied` |
+| `POST /api/indieauth/token` | `grant_type=authorization_code` (PKCE, `client_id` a `redirect_uri` jako u žádosti, kód 10 minut a jednou) nebo `refresh_token` (vymění oba tokeny, oprávnění jen stejná nebo menší) → `{ access_token, token_type, scope, me, expires_in, refresh_token }` (s oprávněním `profile` i `profile`); starší `action=revoke` taky |
+| `POST /api/indieauth/revoke` | odvolá token i celé povolení (přístupový i obnovovací token), vždy 200 |
+| `POST /api/indieauth/introspect` | stav tokenu (`active`, `me`, `client_id`, `scope`, `exp`) – jen s tokenem v `Authorization: Bearer` |
+| `GET /api/micropub?q=config` | `{ "media-endpoint", "syndicate-to": [], "post-types" }` (media endpoint jen s vazbou `UPLOADS`); `q=syndicate-to` taky, `q=source` zatím 400 |
+| `POST /api/micropub` | nový příspěvek (`h=entry`): `application/x-www-form-urlencoded`, JSON (`type`, `properties`, `content: [{ html }]`, `photo: [{ value, alt }]`) nebo `multipart/form-data` s fotkami (nejvýš 50 MB, vyžaduje `Content-Length`). Oprávnění `create` (nebo `draft` = vždy koncept) → **202** + `Location` (předpovězená adresa) |
+| `POST /api/micropub/media` | media endpoint: pole `file`, oprávnění `media` nebo `create` → **201** + `Location` |
+| `GET /api/micropub/media/<uuid>.<přípona>` | fotka z R2 (`nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, cache na rok) |
+| `GET /api/micropub/queue` | příspěvky pro WordPress – jen s tokenem WordPressu (scope `ddt-micropub`), jen na `*.pages.dev` (je v `ADMIN_API_PATHS`) |
+
+**Token** smí být v hlavičce `Authorization: Bearer` i v poli `access_token` těla (Micropub to vyžaduje), u `GET` i v adrese.
+Chyby ve tvaru specifikací: `{ error, error_description }` – `unauthorized` / `invalid_token` 401, `insufficient_scope`
+403, `invalid_request` 400, `forbidden` 403, `invalid_grant` 400. Veřejné trasy přijímají jen na hlavní adrese nebo
+`localhost`, na `*.pages.dev` 403 `wrong-host` (soubory z R2 na jakékoli adrese).
+
+**Nový příspěvek:** podporované vlastnosti `name`, `content` (text nebo HTML), `summary`, `category` (adresy osob se
+vynechají), `photo` (adresa nebo soubor v multipart, nejvýš 10), `published`, `post-status` (`published` / `draft`),
+`visibility` (`public` / `private`; `unlisted` 400), příkazy `mp-slug`. Odpovědi, lajky, sdílení, záložky, citace, RSVP,
+video, audio a check-in → 400 s vysvětlením, `action=update|delete|undelete` taky. Adresa: slug z `mp-slug`, názvu nebo
+prvních slov textu (jako `sanitize_title()` WordPressu), rezervovaná slova a čistá čísla dostanou `-1`, obsazená adresa
+(v D1 nebo soubor nasazeného webu – `env.ASSETS`) `-2` až `-20`; struktura odkazů s `%post_id%`, `%category%` apod. adresu
+předpovědět neumí – `Location` je pak úvodní stránka. Limity: 50 příspěvků za 24 h na účet, 200 celkem (429), 100 fotek
+za 24 h na účet; fotky jen JPEG, PNG, GIF, WebP a AVIF podle obsahu (SVG ne), nejvýš 20 MB, kvóta R2 jako u přijímání
+souborů (507 / 503).
+
+**Pro WordPress:** `GET /api/micropub/queue?after=&limit=` (export, token jako u `/api/dashboard`) – příspěvky s ID větším
+než `after`, `limit` 1–50 (výchozí 20). Odpověď `{ version, generatedAt, origin, items: [ { id, uid, userId, clientId,
+path, url, slug, status, published, receivedAt, properties } ], next: { after }, more }`. Příspěvky v D1 zůstávají
+(WordPress si pamatuje kurzor a `uid`). **S přesměrováním `.pages.dev` založeným před 11. 12. 2026 kliknout v nástroji
+Nastavení Cloudflare na „Opravit přesměrování“.**
+
+Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, do `.dev.vars` `MICROPUB_ORIGIN=http://localhost:8788`
+a `MICROPUB_AUTHORS=<ID účtu z tabulky users>`, pak `npx wrangler@4.168.0 pages dev .` a `curl
+http://localhost:8788/api/indieauth/metadata`. Aplikace na `127.0.0.1` / `localhost` Function nestahuje (údaje aplikace
+na počítači uživatele z Cloudflare nejsou vidět) – adresa pro návrat pak musí být na stejné adrese jako aplikace.
+Testy: `cd .site-checks && node --test micropub.test.mjs`.
+
 ## Jak to funguje
 
 - Registrace: widget pošle jméno, API vrátí výzvu a volby pro `navigator.credentials.create()` (klíč uložený

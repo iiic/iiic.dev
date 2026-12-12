@@ -18,6 +18,10 @@ UPLOAD_QUOTA_MONTHLY_BYTES = "0" # kvóta: přijatá data za kalendářní měs�
 UPLOAD_QUOTA_MONTHLY_OPERATIONS = "1000000" # kvóta: operace R2 třídy A za měsíc, 0 = bez limitu
 ACTIVITYPUB_ACTOR = "https://iiic.dev/activitypub/actor.json" # profil účtu webu ve fediverzu; bez proměnné Functions /api/activitypub/* odpoví 404
 MENTIONS_ORIGIN = "https://iiic.dev" # hlavní adresa webu pro Webmention a pingback; bez proměnné Functions /api/webmention, /api/pingback a /api/mentions odpoví 404
+MICROPUB_ORIGIN = "https://iiic.dev" # hlavní adresa webu = identita autora a vydavatel IndieAuth; bez proměnné Functions /api/micropub* a /api/indieauth/* odpoví 404
+MICROPUB_AUTHORS = "FOsAqYje4ARm3GuGIIrGiRle5nNm_3KAjF5zg-dhtrU" # účty D1 propojené s uživateli WordPressu, kteří smí publikovat – jen ty povolí aplikaci
+MICROPUB_PERMALINK = "/%postname%/" # struktura odkazů – podle ní Function předpoví adresu nového příspěvku
+MICROPUB_TIMEZONE = "Europe/Prague" # časové pásmo webu (datum v adrese příspěvku)
 
 [[d1_databases]]
 binding = "DB"

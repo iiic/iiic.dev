@@ -176,7 +176,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 
 		const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 		const URL_SCHEMES = [ 'http', 'https' ]; // jiná schémata (mailto:, tel:, data:, javascript:…) se nekontrolují
-		const ORIGIN_ONLY_RELS = [ 'preconnect', 'dns-prefetch', 'webmention', 'pingback' ]; // <link href> jen s doménou – soubor to není; [2026-12-11] + adresy pro oznámení Webmention a pingback (Pages Functions /api/webmention a /api/pingback, ne soubory webu)
+		const ORIGIN_ONLY_RELS = [ 'preconnect', 'dns-prefetch', 'webmention', 'pingback', 'micropub', 'indieauth-metadata', 'authorization_endpoint', 'token_endpoint' ]; // <link href> jen s doménou – soubor to není; [2026-12-11] + adresy pro oznámení Webmention a pingback (Pages Functions /api/webmention a /api/pingback, ne soubory webu); [2026-12-11] + služby Micropub a IndieAuth (/api/micropub, /api/indieauth/*)
 		const LOADING_RELS = [ 'stylesheet', 'icon', 'apple-touch-icon', 'apple-touch-icon-precomposed', 'mask-icon', 'preload', 'modulepreload', 'prefetch', 'manifest' ]; // <link>, který prohlížeč stahuje
 		const URL_ATTRIBUTE_SELECTOR = '[href], [src], [srcset], [imagesrcset], [poster], object[data], [action], [formaction], blockquote[cite], q[cite], del[cite], ins[cite], meta[content]';
 		const URL_ATTRIBUTES = [ 'href', 'src', 'poster', 'action', 'formaction', 'cite' ];

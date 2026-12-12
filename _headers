@@ -24,3 +24,12 @@
 /*
   Link: <https://iiic.dev/api/webmention>; rel="webmention"
   X-Pingback: https://iiic.dev/api/pingback
+
+# Publikování z aplikací: služby Micropub a IndieAuth na úvodní stránce, stránka povolení aplikace bez rámů a bez odkazujícího.
+/
+  Link: <https://iiic.dev/api/micropub>; rel="micropub", <https://iiic.dev/api/indieauth/metadata>; rel="indieauth-metadata", <https://iiic.dev/api/indieauth/authorize>; rel="authorization_endpoint", <https://iiic.dev/api/indieauth/token>; rel="token_endpoint"
+
+/povoleni-aplikace/
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Referrer-Policy: no-referrer

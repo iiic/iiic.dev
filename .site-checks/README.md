@@ -78,6 +78,8 @@ node --test .site-checks/activitypub.test.mjs
 ACTIVITYPUB_DELIVERY_TOKEN=… node .site-checks/activitypub-deliver.mjs --no-wait
 # [2026-12-11] zmínky z jiných webů (Webmention a pingback – functions/README.md, stejnojmenná sekce):
 node --test .site-checks/mentions.test.mjs
+# [2026-12-11] publikování z aplikací (Micropub a IndieAuth – functions/README.md, stejnojmenná sekce):
+node --test .site-checks/micropub.test.mjs
 ```
 
 Bez instalace html-validate (nebo bez Node.js) se HTML linter přeskočí s upozorněním a commit to nezastaví. Na GitHubu
