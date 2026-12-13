@@ -23,6 +23,7 @@
         "/wp-sitemap-posts-post-1.xml",
         "/wp-sitemap-taxonomies-category-1.xml",
         "/wp-sitemap-taxonomies-link_category-1.xml",
+        "/wp-sitemap-taxonomies-post_format-1.xml",
         "/wp-sitemap-taxonomies-post_tag-1.xml",
         "/wp-sitemap-users-1.xml",
         "/wp-sitemap.xml"

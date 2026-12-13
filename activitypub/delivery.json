@@ -54,6 +54,14 @@
         {
             "id": "https://iiic.dev/activitypub/objects/534.json",
             "version": "2026-12-09T14:47:13Z"
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/728.json",
+            "version": "2026-12-12T10:48:00Z"
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/722.json",
+            "version": "2026-12-13T18:31:38Z"
         }
     ],
     "deleted": []

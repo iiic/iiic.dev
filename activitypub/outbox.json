@@ -19,8 +19,117 @@
     ],
     "id": "https://iiic.dev/activitypub/outbox.json",
     "type": "OrderedCollection",
-    "totalItems": 13,
+    "totalItems": 15,
     "orderedItems": [
+        {
+            "id": "https://iiic.dev/activitypub/objects/722.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2026-12-13T18:18:28Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/722.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "🐔 BRUSEL UŽ NÁM MLUVÍ I DO TOHO, CO SMÍ SEŽRAT SLEPICE!",
+                "summary": "Co to na nás ten Brusel zase chystá? A proč vlastně nám tak škodí? Doplnění kontextu k nejnovější slepičí kauze. Na sociálních sítích jste mohli o víkentu zpozorovat oprávněné zloby na další zákaz co se chystá na nás z té zlé Evropské unie. Protože ono to občas bývá tak, že je to ve skutečnosti trochu…",
+                "content": "<p>Co to na nás ten Brusel zase chystá? A proč vlastně nám tak škodí? Doplnění kontextu k nejnovější slepičí kauze. Na sociálních sítích jste mohli o víkentu zpozorovat oprávněné zloby na další zákaz co se chystá na nás z té zlé Evropské unie. Protože ono to občas bývá tak, že je to ve skutečnosti trochu…</p><p><a href=\"https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/\">https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>Co to na nás ten Brusel zase chystá? A proč vlastně nám tak škodí? Doplnění kontextu k nejnovější slepičí kauze. Na sociálních sítích jste mohli o víkentu zpozorovat oprávněné zloby na další zákaz co se chystá na nás z té zlé Evropské unie. Protože ono to občas bývá tak, že je to ve skutečnosti trochu…</p><p><a href=\"https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/\">https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/</a></p>"
+                },
+                "url": "https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/",
+                "published": "2026-12-13T18:18:28Z",
+                "updated": "2026-12-13T18:31:38Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "tag": [
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/byrokracie/",
+                        "name": "#byrokracie"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/legislativa/",
+                        "name": "#legislativa"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/silenstvi/",
+                        "name": "#šílenství"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/zdravotnictvi/",
+                        "name": "#zdravotnictví"
+                    }
+                ],
+                "attachment": [
+                    {
+                        "type": "Image",
+                        "mediaType": "image/png",
+                        "url": "https://iiic.dev/wp-content/uploads/2026/12/Snimek-obrazovky-2026-12-13-174506.png",
+                        "name": "Snímek úvodu článku z iDnes doplněný citací, jak je obsah článku disinterpretován na sociálních sítích.",
+                        "width": 985,
+                        "height": 843
+                    }
+                ],
+                "sensitive": false
+            }
+        },
+        {
+            "id": "https://iiic.dev/activitypub/objects/728.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2026-12-12T10:48:00Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/728.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Příspěvek přes Quill, jako první pokus s diakritikou.",
+                "summary": "Příspěvek přes Quill, jako první pokus s diakritikou.",
+                "content": "<p>Příspěvek přes Quill, jako první pokus s diakritikou.</p><p><a href=\"https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/\">https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>Příspěvek přes Quill, jako první pokus s diakritikou.</p><p><a href=\"https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/\">https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/</a></p>"
+                },
+                "url": "https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/",
+                "published": "2026-12-12T10:48:00Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "tag": [
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/tag/",
+                        "name": "#tag"
+                    },
+                    {
+                        "type": "Hashtag",
+                        "href": "https://iiic.dev/tag/veda/",
+                        "name": "#věda"
+                    }
+                ],
+                "sensitive": false
+            }
+        },
         {
             "id": "https://iiic.dev/activitypub/objects/534.json#create",
             "type": "Create",
