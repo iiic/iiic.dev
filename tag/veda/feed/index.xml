@@ -10,28 +10,13 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <atom:link href="https://iiic.dev/tag/veda/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/</link>
 <description>Web tech, pluginy, scripty, knihovny, pure JS, opensource</description>
-<lastBuildDate>Sat, 12 Dec 2026 10:48:00 +0000</lastBuildDate>
+<lastBuildDate>Sun, 06 Dec 2026 18:15:25 +0000</lastBuildDate>
 <language>cs</language>
 <sy:updatePeriod>
 	hourly	</sy:updatePeriod>
 <sy:updateFrequency>
 	1	</sy:updateFrequency>
 <generator>https://wordpress.org/?v=7.2</generator>
-<item>
-<title>Příspěvek přes Quill, jako první pokus s diakritikou.</title>
-<link>https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/</link>
-<comments>https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/#respond</comments>
-<dc:creator><![CDATA[ic]]></dc:creator>
-<pubDate>Sat, 12 Dec 2026 10:48:00 +0000</pubDate>
-<category><![CDATA[Nezařazené]]></category>
-<category><![CDATA[tag]]></category>
-<category><![CDATA[věda]]></category>
-<guid isPermaLink="false">https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/</guid>
-<description><![CDATA[Příspěvek přes Quill, jako první pokus s diakritikou.]]></description>
-<content:encoded><![CDATA[<p class="wp-block-paragraph">Příspěvek přes Quill, jako první pokus s diakritikou.</p>]]></content:encoded>
-<wfw:commentRss>https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/feed/index.xml</wfw:commentRss>
-<slash:comments>0</slash:comments>
-</item>
 <item>
 <title>Doomscrolling může být hrozbou veřejnému zdraví</title>
 <link>https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</link>

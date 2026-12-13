@@ -19,7 +19,7 @@
     ],
     "id": "https://iiic.dev/activitypub/outbox.json",
     "type": "OrderedCollection",
-    "totalItems": 15,
+    "totalItems": 14,
     "orderedItems": [
         {
             "id": "https://iiic.dev/activitypub/objects/722.json#create",
@@ -81,50 +81,6 @@
                         "name": "Snímek úvodu článku z iDnes doplněný citací, jak je obsah článku disinterpretován na sociálních sítích.",
                         "width": 985,
                         "height": 843
-                    }
-                ],
-                "sensitive": false
-            }
-        },
-        {
-            "id": "https://iiic.dev/activitypub/objects/728.json#create",
-            "type": "Create",
-            "actor": "https://iiic.dev/activitypub/actor.json",
-            "published": "2026-12-12T10:48:00Z",
-            "to": [
-                "https://www.w3.org/ns/activitystreams#Public"
-            ],
-            "cc": [
-                "https://iiic.dev/api/activitypub/followers"
-            ],
-            "object": {
-                "id": "https://iiic.dev/activitypub/objects/728.json",
-                "type": "Article",
-                "attributedTo": "https://iiic.dev/activitypub/actor.json",
-                "name": "Příspěvek přes Quill, jako první pokus s diakritikou.",
-                "summary": "Příspěvek přes Quill, jako první pokus s diakritikou.",
-                "content": "<p>Příspěvek přes Quill, jako první pokus s diakritikou.</p><p><a href=\"https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/\">https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/</a></p>",
-                "contentMap": {
-                    "cs-CZ": "<p>Příspěvek přes Quill, jako první pokus s diakritikou.</p><p><a href=\"https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/\">https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/</a></p>"
-                },
-                "url": "https://iiic.dev/prispevek-pres-quill-jako-prvni-pokus/",
-                "published": "2026-12-12T10:48:00Z",
-                "to": [
-                    "https://www.w3.org/ns/activitystreams#Public"
-                ],
-                "cc": [
-                    "https://iiic.dev/api/activitypub/followers"
-                ],
-                "tag": [
-                    {
-                        "type": "Hashtag",
-                        "href": "https://iiic.dev/tag/tag/",
-                        "name": "#tag"
-                    },
-                    {
-                        "type": "Hashtag",
-                        "href": "https://iiic.dev/tag/veda/",
-                        "name": "#věda"
                     }
                 ],
                 "sensitive": false
