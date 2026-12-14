@@ -47,7 +47,37 @@
             "type": "PropertyValue",
             "name": "Web",
             "value": "<a href=\"https://iiic.dev/\" rel=\"me nofollow noopener noreferrer\" target=\"_blank\" translate=\"no\"><span class=\"invisible\">https://</span><span>iiic.dev/</span></a>"
+        },
+        {
+            "type": "PropertyValue",
+            "name": "Github",
+            "value": "<a href=\"https://github.com/iiic\" rel=\"me nofollow noopener noreferrer\" target=\"_blank\" translate=\"no\"><span class=\"invisible\">https://</span><span>github.com/iiic</span></a>"
+        },
+        {
+            "type": "PropertyValue",
+            "name": "Keybase",
+            "value": "<a href=\"https://keybase.io/iiic\" rel=\"me nofollow noopener noreferrer\" target=\"_blank\" translate=\"no\"><span class=\"invisible\">https://</span><span>keybase.io/iiic</span></a>"
+        },
+        {
+            "type": "PropertyValue",
+            "name": "Reddit",
+            "value": "<a href=\"https://www.reddit.com/user/iiiic/\" rel=\"me nofollow noopener noreferrer\" target=\"_blank\" translate=\"no\"><span class=\"invisible\">https://www.</span><span>reddit.com/user/iiiic/</span></a>"
         }
     ],
-    "published": "2014-05-07T18:27:00Z"
+    "published": "2014-05-07T18:27:00Z",
+    "icon": {
+        "type": "Image",
+        "mediaType": "image/jpeg",
+        "url": "https://iiic.dev/wp-content/uploads/2026/12/c236ca1d9ec72d2b.jpg",
+        "name": "já… s helmou a lanem",
+        "width": 400,
+        "height": 400
+    },
+    "image": {
+        "type": "Image",
+        "mediaType": "image/jpeg",
+        "url": "https://iiic.dev/wp-content/uploads/2026/12/860047048_10236386773398339_3664905157617343350_n.jpg",
+        "width": 1204,
+        "height": 1600
+    }
 }
