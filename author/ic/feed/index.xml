@@ -10,7 +10,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <atom:link href="https://iiic.dev/author/ic/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/</link>
 <description>Web tech, pluginy, scripty, knihovny, pure JS, opensource</description>
-<lastBuildDate>Sun, 13 Dec 2026 18:31:38 +0000</lastBuildDate>
+<lastBuildDate>Tue, 15 Dec 2026 14:50:28 +0000</lastBuildDate>
 <language>cs</language>
 <sy:updatePeriod>
 	hourly	</sy:updatePeriod>
@@ -22,7 +22,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <link>https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/</link>
 <comments>https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/#respond</comments>
 <dc:creator><![CDATA[ic]]></dc:creator>
-<pubDate>Sun, 13 Dec 2026 18:18:28 +0000</pubDate>
+<pubDate>Tue, 15 Dec 2026 09:03:05 +0000</pubDate>
 <category><![CDATA[Články]]></category>
 <category><![CDATA[byrokracie]]></category>
 <category><![CDATA[legislativa]]></category>
@@ -57,7 +57,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 
 
 
-<p class="wp-block-paragraph">Když se hlasovalo o směrnici <a href="https://www.zakonyprolidi.cz/pravoeu/dokument?celex=32004R0852" data-type="link" data-id="https://www.zakonyprolidi.cz/pravoeu/dokument?celex=32004R0852">(ES) č. 1069/2009</a>, na úrovni Evropského parlamentu, <a href="https://eur-lex.europa.eu/legal-content/cs/HIS/?uri=oj:JOL_2009_300_R_0001_01">Česká republika byla pro</a> (nevyužili ani možnost se zdržet, ani hlasovat proti). A později jde nařízení do Evropského parlamentu, kde europoslanci hlasují po fraktích… byli také všichni čeští Europoslanci pro. Tam dokonce často v rozporu se zbytkem frakce, kdy třeba <strong>IND/DEM</strong> <em>(Nezávislost a demokracie)</em> a <strong>NI</strong> <em>(Nezařazení poslanci)</em> byli někteří členové proti, <a href="https://eur-lex.europa.eu/legal-content/MT/TXT/HTML/?uri=CELEX:C2009/252E/04">ale i díky našim Europoslancům jsme ty zamítavé hlasy přehlasovali a bylo po našem.</a></p>
+<p class="wp-block-paragraph">Když se hlasovalo o směrnici <a href="https://www.zakonyprolidi.cz/pravoeu/dokument?celex=32004R0852" data-type="link" data-id="https://www.zakonyprolidi.cz/pravoeu/dokument?celex=32004R0852">(ES) č. 1069/2009</a>, na úrovni Evropské rady, <a href="https://eur-lex.europa.eu/legal-content/cs/HIS/?uri=oj:JOL_2009_300_R_0001_01">Česká republika byla pro</a> (nevyužili ani možnost se zdržet, ani hlasovat proti). A později jde nařízení do Evropského parlamentu, kde europoslanci hlasují po fraktích… byli také všichni čeští Europoslanci pro. Tam dokonce často v rozporu se zbytkem frakce, kdy třeba <strong>IND/DEM</strong> <em>(Nezávislost a demokracie)</em> a <strong>NI</strong> <em>(Nezařazení poslanci)</em> byli někteří členové proti, <a href="https://eur-lex.europa.eu/legal-content/MT/TXT/HTML/?uri=CELEX:C2009/252E/04">ale i díky našim Europoslancům jsme ty zamítavé hlasy přehlasovali a bylo po našem.</a></p>
 
 
 
@@ -185,6 +185,10 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 
 <ol class="wp-block-list">
 <li><a href="https://www.idnes.cz/ekonomika/zahranicni/zbytky-od-obeda-slepicim-nedavejte-unijni-predpis-plati-i-pro-domaci-chovy.A261207_150659_eko-zahranicni_jla">https://www.idnes.cz/ekonomika/zahranicni/zbytky-od-obeda-slepicim-nedavejte-unijni-predpis-plati-i-pro-domaci-chovy.A261207_150659_eko-zahranicni_jla</a></li>
+
+
+
+<li><a href="https://www.lidovky.cz/byznys/zbytky-od-obeda-slepicim-nedavejte-unijni-predpis-plati-i-pro-domaci-chovy.A261212_150051_ln_ekonomika_lkar">https://www.lidovky.cz/byznys/zbytky-od-obeda-slepicim-nedavejte-unijni-predpis-plati-i-pro-domaci-chovy.A261212_150051_ln_ekonomika_lkar</a></li>
 
 
 

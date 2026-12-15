@@ -25,7 +25,7 @@
             "id": "https://iiic.dev/activitypub/objects/722.json#create",
             "type": "Create",
             "actor": "https://iiic.dev/activitypub/actor.json",
-            "published": "2026-12-13T18:18:28Z",
+            "published": "2026-12-15T09:03:05Z",
             "to": [
                 "https://www.w3.org/ns/activitystreams#Public"
             ],
@@ -43,8 +43,8 @@
                     "cs-CZ": "<p>Co to na nás ten Brusel zase chystá? A proč vlastně nám tak škodí? Doplnění kontextu k nejnovější slepičí kauze. Na sociálních sítích jste mohli o víkentu zpozorovat oprávněné zloby na další zákaz co se chystá na nás z té zlé Evropské unie. Protože ono to občas bývá tak, že je to ve skutečnosti trochu…</p><p><a href=\"https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/\">https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/</a></p>"
                 },
                 "url": "https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/",
-                "published": "2026-12-13T18:18:28Z",
-                "updated": "2026-12-13T18:31:38Z",
+                "published": "2026-12-15T09:03:05Z",
+                "updated": "2026-12-15T14:50:28Z",
                 "to": [
                     "https://www.w3.org/ns/activitystreams#Public"
                 ],
