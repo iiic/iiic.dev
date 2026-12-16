@@ -1,0 +1,19 @@
+{
+    "client_id": "https://iiic.dev/oauth-client-metadata.json",
+    "client_name": "iiic.dev",
+    "client_uri": "https://iiic.dev",
+    "application_type": "web",
+    "grant_types": [
+        "authorization_code"
+    ],
+    "response_types": [
+        "code"
+    ],
+    "redirect_uris": [
+        "https://iiic.dev/prihlaseni-k-odpovedi/"
+    ],
+    "scope": "atproto repo:app.bsky.feed.post?action=create",
+    "token_endpoint_auth_method": "none",
+    "dpop_bound_access_tokens": true,
+    "policy_uri": "https://iiic.dev/ochrana-osobnich-udaju/"
+}

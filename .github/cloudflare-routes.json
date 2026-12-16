@@ -15,6 +15,7 @@
         "/feed/*",
         "/js/*",
         "/manifest.webmanifest",
+        "/oauth-client-metadata.json",
         "/robots.txt",
         "/webmention/*",
         "/wp-content/*",

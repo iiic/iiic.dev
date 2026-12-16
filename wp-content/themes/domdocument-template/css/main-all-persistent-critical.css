@@ -1181,6 +1181,7 @@ padding:0.8em
 1em;
 margin:0;
 background:#cacaca;
+color:#1b1b1b;
 transition:all
 0.2s;
 -webkit-transition:all
@@ -1195,6 +1196,7 @@ textarea:focus{
 -webkit-box-shadow: 0 0 0 2px var(--color-accent);
 box-shadow: 0 0 0 2px var(--color-accent);
 background: var(--color-bg);
+color: var(--color);
 border-radius:2px;
 }
 form
@@ -1258,6 +1260,7 @@ form
 textarea{
 width:100%;
 resize:none;
+font-family:inherit;
 }
 time{
 font-size:medium;

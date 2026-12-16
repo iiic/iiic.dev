@@ -25,10 +25,19 @@
   Content-Type: application/json
   Access-Control-Allow-Origin: *
 
-# Bluesky (AT Protocol): typ obsahu souboru, který ověřuje, že web patří k účtu na Bluesky.
+# Bluesky (AT Protocol): typ obsahu souborů, které ověřují, že web patří k účtu, a stránka návratu z přihlášení bez rámů a bez odkazujícího.
 /.well-known/site.standard.publication
   ! Content-Type
   Content-Type: text/plain; charset=utf-8
+
+/.well-known/atproto-did
+  ! Content-Type
+  Content-Type: text/plain; charset=utf-8
+
+/prihlaseni-k-odpovedi/
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Referrer-Policy: no-referrer
 
 # Zmínky z jiných webů: kam posílat oznámení Webmention a pingback (Cloudflare hlavičku Link spojí s hlavičkou jazykových verzí).
 /*
