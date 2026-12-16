@@ -27,7 +27,8 @@ Testy a lintery výstupu exportu „Vygenerovat statické soubory“ (WordPress,
 - [2026-12-16] **publikování na Bluesky** (`.github/workflows/bluesky-publishing.yml`, `.site-checks/bluesky-publish.mjs`) – jen se
   zapnutou volbou „Publikovat články na Bluesky“: po nasazení a ručně (i jako zkouška) zapíše na účet záznamy článků
   z `.github/bluesky.json` a o nových článcích pošle příspěvek. Potřebuje tajemství `BLUESKY_APP_PASSWORD` (heslo aplikace
-  z <https://bsky.app/settings/app-passwords>), bez něj jen upozorní. Popis v README šablony, sekce „Bluesky (AT Protocol)“.
+  ze služby, kde účet je: <https://bsky.app/settings/app-passwords> nebo <https://wsocial.eu/settings/app-passwords>),
+  bez něj jen upozorní. Popis v README šablony, sekce „Bluesky (AT Protocol)“.
 
 [2026-11-25] **Kam se zveřejňuje** určuje soubor `.github/hosting.env`, který vytváří export z nastavení WordPressu
 **Hosting statického webu** (Nastavení → Standalone template parts & options):

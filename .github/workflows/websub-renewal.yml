@@ -1,0 +1,52 @@
+# [2026-12-16] Obnovení odběrů novinek zpřátelených webů (WebSub). Hub odběr povolí jen na omezenou dobu (YouTube nejvýš
+# 10 dní). Když WordPress běží, odběry obnovuje sám při vyzvedávání novinek; tohle workflow je obnoví, i když je počítač
+# s WordPressem dlouho vypnutý – novinky se pak dál ukládají do D1 a WordPress si je vyzvedne později. Skript
+# .site-checks/websub-renew.mjs zavolá Function /api/websub/renew (functions/_lib/websub.js): ta pošle hubům jen žádosti,
+# které jsou na řadě (v polovině platnosti odběru).
+#
+# Kdy běží:
+# - dvakrát denně,
+# - ručně: Actions → Obnovení odběrů novinek (WebSub) → Run workflow.
+#
+# Nepotřebuje žádné tajemství. Když se WordPress neozve 180 dní, odběry se přestanou obnovovat a samy skončí.
+#
+# Export tento soubor do repozitáře dává jen se zapnutou volbou „Přijímat novinky zpřátelených webů (WebSub)“ ve WordPressu
+# (sekce „Statický web – novinky zpřátelených webů (WebSub)“) – po vypnutí ho při dalším exportu smaže. Běh trvá kolem
+# 20 sekund; u soukromého repozitáře se počítá do minut GitHub Actions (u veřejného ne). GitHub plánované workflow vypne,
+# když se v repozitáři 60 dní nic nepushne – pak ho zapněte v Actions → Obnovení odběrů novinek (WebSub) → Enable workflow.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/websub-renewal.yml).
+# Export „Vygenerovat statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Obnovení odběrů novinek (WebSub)
+
+on:
+  schedule:
+    - cron: '41 3,15 * * *' # 3:41 a 15:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: websub-renewal
+  cancel-in-progress: false # rozběhnuté obnovení se nepřerušuje, další běh počká
+
+jobs:
+  renew:
+    name: Obnovení odběrů
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Obnovení (.site-checks/websub-renew.mjs)
+        run: node .site-checks/websub-renew.mjs

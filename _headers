@@ -20,6 +20,11 @@
   Content-Type: application/json
   Access-Control-Allow-Origin: *
 
+# Bluesky (AT Protocol): typ obsahu souboru, který ověřuje, že web patří k účtu na Bluesky.
+/.well-known/site.standard.publication
+  ! Content-Type
+  Content-Type: text/plain; charset=utf-8
+
 # Zmínky z jiných webů: kam posílat oznámení Webmention a pingback (Cloudflare hlavičku Link spojí s hlavičkou jazykových verzí).
 /*
   Link: <https://iiic.dev/api/webmention>; rel="webmention"

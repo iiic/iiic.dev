@@ -1,0 +1,79 @@
+# [2026-12-16] Publikování článků na Bluesky (AT Protocol). Skript .site-checks/bluesky-publish.mjs podle .github/bluesky.json
+# (vytváří ho export z WordPressu) zapíše na účet záznam webu a článků (standard.site) a o nových článcích pošle příspěvek.
+#
+# Kdy běží:
+# - po dokončení workflow „Kontroly a zveřejnění statického webu“ (site-checks.yml) na výchozí větvi – tedy po nasazení
+#   exportu s novými nebo upravenými články,
+# - ručně: Actions → Bluesky – publikování článků → Run workflow (i jako zkouška, která nic nezapíše).
+# Plán podle času nemá: co se nepovede, zkusí další běh. Dvojí příspěvek o jednom článku vzniknout nemůže.
+#
+# Potřebuje tajemství repozitáře BLUESKY_APP_PASSWORD (Settings → Secrets and variables → Actions) s heslem aplikace, které
+# vytvoříte tam, kde účet je: Bluesky https://bsky.app/settings/app-passwords, W Social https://wsocial.eu/settings/app-passwords.
+# Po přestěhování účtu na jinou službu je potřeba nové. Hlavní heslo účtu sem nepatří. Bez tajemství workflow jen upozorní
+# a skončí úspěšně. Heslo aplikace jde kdykoli zrušit.
+#
+# Export tento soubor do repozitáře dává jen se zapnutou volbou „Publikovat články na Bluesky“ ve WordPressu (sekce
+# „Statický web – Bluesky (AT Protocol)“) – po vypnutí ho při dalším exportu smaže, příspěvky a záznamy na účtu zůstanou.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/bluesky-publishing.yml).
+# Export „Vygenerovat statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Bluesky – publikování článků
+
+on:
+  workflow_run:
+    workflows: [ 'Kontroly a zveřejnění statického webu' ] # name: ze site-checks.yml
+    types: [ completed ]
+  workflow_dispatch:
+    inputs:
+      zkouska:
+        description: 'Jen zkouška: vypsat, co by se zapsalo a poslalo'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bluesky-publishing
+  cancel-in-progress: false # rozběhnuté publikování se nepřerušuje, další běh počká
+
+jobs:
+  publish:
+    name: Publikování na Bluesky
+    # Po site-checks.yml jen po úspěšném běhu z pushe nebo ručního spuštění na výchozí větvi tohoto repozitáře (ne pull
+    # request ani fork) – jen tehdy se web nasazuje. Stáhne se výchozí větev, ne kód z běhu, který workflow spustil.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Publikování (.site-checks/bluesky-publish.mjs)
+        # Po nasazení skript nejdřív počká, až web nové články vydává (nejvýš 4 minuty), ruční běh je zkontroluje jen jednou.
+        run: |
+          if [ "$ZKOUSKA" = true ]; then
+            node .site-checks/bluesky-publish.mjs --dry-run
+          elif [ "$UDALOST" = workflow_run ]; then
+            node .site-checks/bluesky-publish.mjs
+          else
+            node .site-checks/bluesky-publish.mjs --no-wait
+          fi
+        env:
+          UDALOST: ${{ github.event_name }}
+          ZKOUSKA: ${{ inputs.zkouska }}
+          BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}

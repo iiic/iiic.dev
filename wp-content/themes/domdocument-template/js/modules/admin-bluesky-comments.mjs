@@ -4,6 +4,7 @@ const DOCUMENT_COLLECTION='site.standard.document';
 const POSTS_PER_REQUEST=25;
 const MAX_RECORD_PAGES=50;
 const THREAD_DEPTH=100;
+const NO_ACCOUNT_CODES=new Set(['RepoNotFound','RepoDeactivated','RepoTakendown','RepoSuspended']);
 const SENSITIVE_LABELS=new Set(['!warn','porn','sexual','nudity','sexual-figurative','graphic-media','gore']);
 const HIDDEN_LABELS=new Set(['!hide','!takedown','!suspend','!no-unauthenticated']);
 const started=new WeakSet();
@@ -90,6 +91,39 @@ url.searchParams.append(key,String(item));
 }
 return getJson(url);
 };
+class Network
+{
+constructor(urls)
+{
+this.services=urls.map((url)=>({url,error:null}));
+}
+get silent()
+{
+return this.services.filter(({error})=>error!==null).map(({url})=>new URL(url).host);
+}
+isDoubtful(copies)
+{
+const[{url,error}]=this.services;
+return error===null&&!copies.has(url);
+}
+async query(method,params)
+{
+const answers=await Promise.all(this.services.filter(({error})=>error===null).map(async(service)=>{
+try{
+return[service.url,await query(service.url,method,params)];
+}catch(error){
+if(error.code!=='NotFound'){
+service.error=error;
+}
+return null;
+}
+}));
+if(this.silent.length===this.services.length){
+throw this.services[0].error;
+}
+return new Map(answers.filter((answer)=>answer!==null));
+}
+}
 const identityOf=async function(did)
 {
 const web='did:web:';
@@ -101,7 +135,7 @@ throw new SyncError(text('noServer'));
 const alias=listOf(data.alsoKnownAs).find((item)=>String(item).startsWith('at://'))??'';
 return{pds:new URL('/xrpc/',service).href,handle:String(alias).slice('at://'.length)};
 };
-const isPublished=async function(pds,uri)
+const hasRecord=async function(pds,uri)
 {
 const[repo,collection,rkey]=uri.slice('at://'.length).split('/');
 try{
@@ -112,6 +146,15 @@ if(error.code==='RecordNotFound'){
 return false;
 }
 throw error;
+}
+};
+const isDeleted=async function(uri)
+{
+try{
+const{pds}=await identityOf(uri.slice('at://'.length).split('/')[0]);
+return!await hasRecord(pds,uri);
+}catch(error){
+return NO_ACCOUNT_CODES.has(error.code);
 }
 };
 const fetchReferences=async function(pds,did,publication)
@@ -133,12 +176,14 @@ break;
 }
 return references;
 };
-const fetchPosts=async function(uris)
+const fetchPosts=async function(network,uris)
 {
 const posts=new Map();
 for(const part of chunks(uris,POSTS_PER_REQUEST)){
-for(const post of listOf((await query(settingsOf().apiUrl,'app.bsky.feed.getPosts',{uris:part})).posts)){
-posts.set(post.uri,post);
+for(const[url,answer]of await network.query('app.bsky.feed.getPosts',{uris:part})){
+for(const post of listOf(answer.posts)){
+posts.set(post.uri,(posts.get(post.uri)??new Map()).set(url,post));
+}
 }
 }
 return posts;
@@ -187,19 +232,12 @@ sensitive:labelsOf(post).some((label)=>SENSITIVE_LABELS.has(label)),
 language:String(listOf(post.record?.langs)[0]??''),
 published:String(post.record?.createdAt??''),
 });
-const fetchThread=async function(root)
+const fetchThread=async function(network,root)
 {
-const replies=[];
+const replies=new Map();
+const copies=new Map();
 const hidden=new Set();
-let data;
-try{
-data=await query(settingsOf().apiUrl,'app.bsky.feed.getPostThread',{uri:root,depth:THREAD_DEPTH,parentHeight:0});
-}catch(error){
-if(error.code==='NotFound'){
-return{replies,hidden};
-}
-throw error;
-}
+for(const[url,data]of await network.query('app.bsky.feed.getPostThread',{uri:root,depth:THREAD_DEPTH,parentHeight:0})){
 const hiddenByOwner=new Set(listOf(data.threadgate?.record?.hiddenReplies));
 const queue=listOf(data.thread?.replies).map((node)=>[node,root]);
 for(let index=0;index<queue.length;index++){
@@ -208,14 +246,16 @@ const post=node?.post;
 if(typeof post?.uri!=='string'){
 continue;
 }
+copies.set(post.uri,(copies.get(post.uri)??new Map()).set(url,post));
 if(hiddenByOwner.has(post.uri)||!isVisible(post)){
 hidden.add(post.uri);
-}else{
-replies.push(replyOf(post,root,parent));
+}else if(!replies.has(post.uri)){
+replies.set(post.uri,replyOf(post,root,parent));
 }
 queue.push(...listOf(node.replies).map((child)=>[child,post.uri]));
 }
-return{replies,hidden};
+}
+return{replies:[...replies.values()].filter(({uri})=>!hidden.has(uri)),hidden,copies};
 };
 const summaryText=function(summary)
 {
@@ -230,25 +270,47 @@ const load=async function()
 const settings=settingsOf();
 const state=await ajax({action:settings.stateAction,[settings.nonceName]:settings.stateNonce});
 const{pds,handle}=await identityOf(state.did);
-const published=await isPublished(pds,state.publication);
+const published=await hasRecord(pds,state.publication);
 const references=published?await fetchReferences(pds,state.did,state.publication):new Map();
 const articles=listOf(state.articles)
 .map((article)=>({key:article.key,known:listOf(article.known),cid:'',uri:article.uri,...references.get(article.key)}))
 .filter((article)=>article.uri!=='');
-const roots=await fetchPosts(articles.map((article)=>article.uri));
-const posts=articles.map(({key,uri,cid})=>({key,uri,cid:roots.get(uri)?.cid??cid,gone:!roots.has(uri)}));
-const replies=[];
-const removed=[];
-const withReplies=articles.filter(({uri,known})=>known.length>0||Number(roots.get(uri)?.replyCount)>0);
+const network=new Network(settings.apiUrls);
+const roots=await fetchPosts(network,articles.map((article)=>article.uri));
+for(const[uri,copies]of[...roots]){
+if(network.isDoubtful(copies)&&await isDeleted(uri)){
+roots.delete(uri);
+}
+}
+const found=[];
+const unknown=[];
+const withdrawn=[];
+const withReplies=articles.filter(({uri,known})=>known.length>0||[...(roots.get(uri)?.values()??[])].some((post)=>Number(post.replyCount)>0));
 for(const[index,{uri,known}]of withReplies.entries()){
 setStatus(text('progress',formatNumber(index+1),formatNumber(withReplies.length)));
-const thread=await fetchThread(uri);
-replies.push(...thread.replies);
-const present=new Set(thread.replies.map((reply)=>reply.uri));
-const missing=known.filter((reply)=>!present.has(reply));
-const alive=await fetchPosts(missing.filter((reply)=>!thread.hidden.has(reply)));
-removed.push(...missing.filter((reply)=>!alive.has(reply)||!isVisible(alive.get(reply))));
+const{replies:current,hidden,copies}=await fetchThread(network,uri);
+const present=new Set(current.map((reply)=>reply.uri));
+withdrawn.push(...known.filter((reply)=>hidden.has(reply)));
+const unseen=known.filter((reply)=>!present.has(reply)&&!hidden.has(reply));
+const extra=[...present].filter((reply)=>network.isDoubtful(copies.get(reply)));
+const alive=await fetchPosts(network,[...extra,...unseen]);
+const deleted=new Set();
+for(const reply of alive.keys()){
+if(network.isDoubtful(alive.get(reply))&&await isDeleted(reply)){
+deleted.add(reply);
 }
+}
+found.push(...current.filter((reply)=>!deleted.has(reply.uri)));
+unknown.push(...unseen.filter((reply)=>!alive.has(reply)));
+withdrawn.push(...known.filter((reply)=>deleted.has(reply)),...unseen.filter((reply)=>alive.has(reply)&&!deleted.has(reply)&&![...alive.get(reply).values()].every(isVisible)));
+}
+const complete=network.silent.length===0;
+const knownReplies=new Set(articles.flatMap(({known})=>known));
+const posts=articles
+.filter(({uri})=>complete||roots.has(uri))
+.map(({key,uri,cid})=>({key,uri,cid:roots.get(uri)?.values().next().value.cid??cid,gone:!roots.has(uri)}));
+const replies=found.filter(({uri})=>complete||!knownReplies.has(uri));
+const removed=[...withdrawn,...(complete?unknown:[])];
 setStatus(text('saving'));
 const pages=chunks(replies,settings.pageSize);
 if(pages.length===0){
@@ -263,7 +325,8 @@ const result=await ajax({action:settings.importAction,[settings.nonceName]:setti
 summary=result?.summary??{};
 }
 const parts=summaryText(summary);
-return{message:!published?text('unpublished'):parts!==''?text('done',parts):text('nothing'),changed:parts!==''};
+const message=!published?text('unpublished'):parts!==''?text('done',parts):text('nothing');
+return{message:complete?message:`${message} ${text('partial',network.silent.join(', '))}`,changed:parts!==''};
 };
 const sync=function()
 {

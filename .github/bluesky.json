@@ -1,0 +1,228 @@
+{
+    "version": 1,
+    "did": "did:plc:jntqo2bgcv72hlvrltsi5cwu",
+    "client": "https://wsocial.eu/",
+    "publication": {
+        "key": "3me7set5tvdht",
+        "url": "https://iiic.dev",
+        "name": "iiic.dev",
+        "description": "Web tech, pluginy, scripty, knihovny, pure JS, opensource"
+    },
+    "documents": [
+        {
+            "id": 272,
+            "key": "3mmdmhh3tm34g",
+            "url": "https://iiic.dev/neznama-must-have-aplikace-pro-android/",
+            "path": "/neznama-must-have-aplikace-pro-android/",
+            "title": "Neznámá must-have aplikace pro Android?",
+            "description": "Jak se nazývá opak zkracovače odkazů? Představte si aplikaci, která je tak důležitá, že ji ve svém telefonu prostě musíte mít. Jenže ji zatím ani neznáte! :) A nebo vám ji představím já. Prodlužovač zkrácených adres Zní to jistě zvláštně, ale nejsnáze se dá říct, že jde o opak zkracovače adres. A teď hlavně k…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2014-05-07T18:27:00Z",
+            "updatedAt": "2026-11-27T18:38:16Z",
+            "announce": false
+        },
+        {
+            "id": 273,
+            "key": "3mluv4juiign2",
+            "url": "https://iiic.dev/svoboda-pro-port-80-na-windows-10/",
+            "path": "/svoboda-pro-port-80-na-windows-10/",
+            "title": "Svoboda pro port 80 (na Windows 10)",
+            "description": "Anabáze o portu 80 ve Windows 10. Konečně, po tolika hodinách jsem zjistil, co je konkrétně ve Windows 10 na localhostu na portu 80. Tak ale postupně … Přeinstalace počítače a je tam! Po čisté instalaci Windows 10 a všech updatů je na portu 80 nějaká 404-ka! Neuvěřitelné, dělá to nějaký ovladač k hardware? Bývají…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2019-05-12T18:27:00Z",
+            "updatedAt": "2026-11-27T18:38:09Z",
+            "announce": false
+        },
+        {
+            "id": 274,
+            "key": "3mptpxqyrf3s2",
+            "url": "https://iiic.dev/javascript-dialog-stylovani-a-polyfill/",
+            "path": "/javascript-dialog-stylovani-a-polyfill/",
+            "title": "Javascript dialog stylování a polyfill",
+            "description": "Celý polyfill je v jediné souboru dialogicPolyfill.mjs . Do stránky ho vložíte například takto: < script type = \"module\" src = \"/dialogicPolyfill.mjs\" crossorigin = \"anonymous\" integrity = \"sha256-tcuKQ/zHdgYxhMhX4ouXfqnqtOMXek83f//3owjsOe0=\" > </ script > Zdroják? Jasně vypadá takto: https://iiic.dev/js/dialogicPolyfill.mjs A to je vše! Teď už používáte html dialog element jak je popsáno ve specifikaci (například) na MDN:…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2019-09-11T01:31:16Z",
+            "updatedAt": "2026-11-27T18:38:04Z",
+            "announce": false
+        },
+        {
+            "id": 275,
+            "key": "3mgezg4gqdh2t",
+            "url": "https://iiic.dev/uzamknete-webove-formulare-po-odeslani/",
+            "path": "/uzamknete-webove-formulare-po-odeslani/",
+            "title": "Uzamkněte webové formuláře po odeslání :)",
+            "description": "TL;DR verze V prohlížečích je zapnuté automatické vyplňování formulářů. Může uživateli uložit špatné hodnoty. Zvlášť v případě přihlášení když uloží špatné jméno/heslo je to velká nepříjemnost. Může se to stát snáze než si myslíte. A i zabránit tomu můžete snadno; Není moc scriptů u kterých by se dalo říct že jsou univerzální a jsou potřeba…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2019-10-10T17:27:00Z",
+            "updatedAt": "2026-11-27T18:37:58Z",
+            "announce": false
+        },
+        {
+            "id": 280,
+            "key": "3mgxpq7l527da",
+            "url": "https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/",
+            "path": "/subresource-integrity-check-u-javascriptovych-modulu/",
+            "title": "Subresource integrity check u javascriptových modulů",
+            "description": "Includováná v javascriptu: <script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"></script> <script src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" crossorigin=\"anonymous\"></script> První řádek selže (kvůli špatnému subresource integrity integrity=\"sha256-bad-integrity\" ), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: <script type=\"module\" src=\"https://iiic.dev/js/modules/importWithIntegrity.mjs\" integrity=\"sha256-bad-integrity\" crossorigin=\"anonymous\"></script> (povšimněte si type=\"module\" ) všechny myslitelné pokusy o vložení stejného souboru poté…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2020-01-08T16:18:08Z",
+            "updatedAt": "2026-11-27T18:37:54Z",
+            "announce": false
+        },
+        {
+            "id": 285,
+            "key": "3mjv2kg6uqrz6",
+            "url": "https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/",
+            "path": "/startovac-vlastni-widget-do-webove-stranky/",
+            "title": "Startovač vlastní widget do webové stránky",
+            "description": "https://creativecommons.org/licenses/by-sa/4.0/legalcode CC BY-SA 4.0 Widget pro zobrazení Startovač projektu na vlastním webu V podstatě obdoba takového okénka od Startovače https://www.startovac.cz/novinky/detail/1222/ jen bez toho iframe , document.write() a dalších nepěkných věcí. Jak na to? Potřebný je tu jediný soubor a to startovacWidgetic.mjs . Ten vložit do stránky a spustit takto nějak: < div id = \"startovac-canvas\"…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2020-04-15T09:08:41Z",
+            "updatedAt": "2026-11-27T18:37:48Z",
+            "announce": false
+        },
+        {
+            "id": 276,
+            "key": "3md43333yu7xe",
+            "url": "https://iiic.dev/o-csp-v-2020/",
+            "path": "/o-csp-v-2020/",
+            "title": "O CSP v 2020",
+            "description": "To je ale nadpis, takových zkratek, ale jde o Content-Security-Policy… TL;DR verze U CSP jsou nové vlastnosti, jsou zrušené vlastnosti a je změna chování. Plus několik tipů co by se mohly hodit. Aktualizace článku trusted-types se dočkal podpory v Chrome (od verze 83), takže přesouváme z \"nepodporováno nikde\" do seznamu… (naneštěstí) toho co není v…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2020-05-03T10:57:24Z",
+            "updatedAt": "2026-11-27T18:37:45Z",
+            "announce": false
+        },
+        {
+            "id": 290,
+            "key": "3mn7thdcgcywu",
+            "url": "https://iiic.dev/demo-http-auth-v-obrazku/",
+            "path": "/demo-http-auth-v-obrazku/",
+            "title": "demo: http auth v obrázku",
+            "description": "Ukázka stránky s vloženým zdrojem (obrázkem), který vyvolává autentizační dialog no jejda. První uvidíte autentizační dialog, až potom obrázek. Je to logické, protože dialog se ukáže už v době, kdy se přenesly zatím jen hlavičky HTTP protokolu a zastaví další vykreslování obrázku, který bude teprve následovat. Podívejte se na hlavičky, je to zajímavé. V době…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2020-12-31T19:30:41Z",
+            "updatedAt": "2026-11-27T18:37:39Z",
+            "announce": false
+        },
+        {
+            "id": 525,
+            "key": "3mntb4r2tdxuq",
+            "url": "https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/",
+            "path": "/tabgroups-automatically-organize-firefox-tabs-by-day/",
+            "title": "tabGroups – automatically organize Firefox tabs by day",
+            "description": "tabGroups is a Firefox extension that automatically sorts tabs into groups by day. Choose whether a tab is grouped by when it was opened or when it was last used, making it easier to keep older tabs out of the way while still being able to find them. At a glance Latest version 1.0.5 (15…",
+            "tags": [],
+            "language": "en",
+            "publishedAt": "2026-10-06T10:27:12Z",
+            "updatedAt": "2026-12-06T18:15:02Z",
+            "image": {
+                "file": "wp-content/uploads/2026/12/snapshot.png",
+                "mediaType": "image/png"
+            },
+            "announce": false
+        },
+        {
+            "id": 302,
+            "key": "3metrw442heoq",
+            "url": "https://iiic.dev/style-switch/",
+            "path": "/style-switch/",
+            "title": "StyleSwitch – a light / dark mode switch for WP or pure JS",
+            "description": "StyleSwitch lets visitors switch a website between a light and a dark color scheme and remembers the choice. A WordPress plugin with a widget, and a standalone JavaScript library without dependencies.",
+            "tags": [],
+            "language": "en",
+            "publishedAt": "2026-11-26T16:25:20Z",
+            "updatedAt": "2026-11-27T19:57:23Z",
+            "image": {
+                "file": "wp-content/uploads/2026/11/style-switch-banner.png",
+                "mediaType": "image/png"
+            },
+            "announce": false
+        },
+        {
+            "id": 431,
+            "key": "3md6qzvj5rfpz",
+            "url": "https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/",
+            "path": "/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/",
+            "title": "Doomscrolling může být hrozbou veřejnému zdraví",
+            "description": "TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…",
+            "tags": [
+                "doomscrolling",
+                "Medicína",
+                "psychologie",
+                "science",
+                "sociální sítě",
+                "věda",
+                "Zdraví"
+            ],
+            "language": "cs-CZ",
+            "publishedAt": "2026-11-27T08:06:23Z",
+            "updatedAt": "2026-12-06T18:15:25Z",
+            "image": {
+                "file": "wp-content/uploads/2026/11/CnP_25062025_223049.png",
+                "mediaType": "image/png"
+            },
+            "announce": false
+        },
+        {
+            "id": 543,
+            "key": "3mdphpwpgi5hp",
+            "url": "https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/",
+            "path": "/image-info-inspect-images-and-their-metadata-in-firefox/",
+            "title": "Image Info – inspect images and their metadata in Firefox",
+            "description": "Image Info is a Firefox extension for inspecting the images used by a web page. It brings together where each image appears, how it loaded, its HTTP response headers and the metadata stored in the image file. It reads image data the browser already has in its cache, as well as data: and blob: images,…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2026-12-06T18:24:20Z",
+            "announce": false
+        },
+        {
+            "id": 534,
+            "key": "3mln4iejiphzm",
+            "url": "https://iiic.dev/declarative-net-request-manage-browser-request-rules/",
+            "path": "/declarative-net-request-manage-browser-request-rules/",
+            "title": "Declarative Net Request – manage browser request rules",
+            "description": "Declarative Net Request is a Firefox extension for managing browser request rules through a graphical editor. It uses Firefox's declarativeNetRequest API, so the browser applies the rules itself rather than the extension inspecting every request through a general-purpose listener. The rules can support privacy and security preferences and, to some extent, ad blocking; their effects…",
+            "tags": [],
+            "language": "en",
+            "publishedAt": "2026-12-09T14:47:12Z",
+            "updatedAt": "2026-12-09T14:47:13Z",
+            "image": {
+                "file": "wp-content/uploads/2026/12/popup-1.png",
+                "mediaType": "image/png"
+            },
+            "announce": false
+        },
+        {
+            "id": 722,
+            "key": "3mnptc66yvtw4",
+            "url": "https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/",
+            "path": "/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/",
+            "title": "🐔 BRUSEL UŽ NÁM MLUVÍ I DO TOHO, CO SMÍ SEŽRAT SLEPICE!",
+            "description": "Co to na nás ten Brusel zase chystá? A proč vlastně nám tak škodí? Doplnění kontextu k nejnovější slepičí kauze. Na sociálních sítích jste mohli o víkentu zpozorovat oprávněné zloby na další zákaz co se chystá na nás z té zlé Evropské unie. Protože ono to občas bývá tak, že je to ve skutečnosti trochu…",
+            "tags": [
+                "byrokracie",
+                "legislativa",
+                "šílenství",
+                "zdravotnictví"
+            ],
+            "language": "cs-CZ",
+            "publishedAt": "2026-12-15T09:03:05Z",
+            "updatedAt": "2026-12-15T14:50:28Z",
+            "image": {
+                "file": "wp-content/uploads/2026/12/Snimek-obrazovky-2026-12-13-174506.png",
+                "mediaType": "image/png"
+            },
+            "announce": false
+        }
+    ],
+    "deleted": []
+}

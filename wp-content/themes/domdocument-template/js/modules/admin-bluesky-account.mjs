@@ -8,10 +8,27 @@ const format=function(template,...values)
 let index=0;
 return String(template??'').replace(/%(?:(\d+)\$)?s/g,(match,position)=>String(values[position?Number(position)-1:index++]??''));
 };
+const PROFILE_URL=/^(?:https?:\/\/)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*)\/profile\//i;
 const accountOf=function(value)
 {
-const account=value.trim().replace(/^(?:at:\/\/|(?:https?:\/\/)?(?:www\.)?bsky\.app\/profile\/|@)/i,'').replace(/[/?#].*$/,'');
+const account=value.trim().replace(PROFILE_URL,'').replace(/^(?:at:\/\/|@)/i,'').replace(/[/?#].*$/,'');
 return account.startsWith('did:')?account:account.toLowerCase();
+};
+const clientOf=function(value)
+{
+const host=value.trim().match(PROFILE_URL)?.[1];
+return host?`https://${host.toLowerCase()}/`:'';
+};
+const selectClient=function(select,client)
+{
+if(!select||client===''||select.value===client){
+return'';
+}
+if(![...select.options].some((option)=>option.value===client)){
+select.add(new Option(new URL(client).host,client));
+}
+select.value=client;
+return select.selectedOptions[0].text;
 };
 const start=function(root)
 {
@@ -21,10 +38,32 @@ const json=root.querySelector('script[type="application/json"]');
 if(!input||!status||!json){
 return;
 }
-const{apiUrl,texts}=JSON.parse(json.textContent);
+const{apiUrls,clientField,texts}=JSON.parse(json.textContent);
+const clients=document.getElementById(clientField);
 let running=null;
 const say=(message)=>{
 status.textContent=message;
+};
+const resolveHandle=async function(handle)
+{
+let problem='';
+for(const apiUrl of apiUrls){
+const url=new URL('com.atproto.identity.resolveHandle',apiUrl);
+url.searchParams.set('handle',handle);
+try{
+const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(TIMEOUT)});
+const data=await response.json().catch(()=>null);
+if(response.ok&&DID.test(data?.did??'')){
+return{did:data.did,problem:''};
+}
+if(response.status!==400&&response.status!==404){
+problem||=`${url.host}: HTTP ${response.status}`;
+}
+}catch(error){
+problem||=`${url.host}: ${error?.name==='TimeoutError'?`${TIMEOUT/1000} s`:String(error?.message??error)}`;
+}
+}
+return{did:'',problem};
 };
 const lookUp=async function()
 {
@@ -34,30 +73,26 @@ say(texts.password);
 return false;
 }
 const account=accountOf(input.value);
-if(account===''||DID.test(account)){
-input.value=account;
-say('');
+const client=clientOf(input.value);
+const done=(did,message)=>{
+const name=selectClient(clients,client);
+input.value=did;
+say([message,name!==''?format(texts.client,name):''].filter(Boolean).join(' '));
 return true;
+};
+if(account===''||DID.test(account)){
+return done(account,'');
 }
 if(!HANDLE.test(account)){
 say(texts.invalid);
 return false;
 }
 say(texts.looking);
-const url=new URL('com.atproto.identity.resolveHandle',apiUrl);
-url.searchParams.set('handle',account);
-try{
-const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(TIMEOUT)});
-const data=await response.json().catch(()=>null);
-if(response.ok&&DID.test(data?.did??'')){
-input.value=data.did;
-say(format(texts.found,account,data.did));
-return true;
+const{did,problem}=await resolveHandle(account);
+if(did!==''){
+return done(did,format(texts.found,account,did));
 }
-say(response.status===400||response.status===404?format(texts.notFound,account):format(texts.failed,`HTTP ${response.status}`));
-}catch(error){
-say(format(texts.failed,error?.name==='TimeoutError'?`${TIMEOUT/1000} s`:String(error?.message??error)));
-}
+say(problem!==''?format(texts.failed,problem):format(texts.notFound,account));
 return false;
 };
 const check=function()
