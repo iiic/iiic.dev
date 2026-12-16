@@ -23,7 +23,7 @@ xmlns:podcast="https://podcastindex.org/namespace/1.0">
 <item>
 <title>🐔 BRUSEL UŽ NÁM MLUVÍ I DO TOHO, CO SMÍ SEŽRAT SLEPICE!</title>
 <link>https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/</link>
-<comments>https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/#respond</comments>
+<comments>https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/#comments</comments>
 <dc:creator><![CDATA[ic]]></dc:creator>
 <pubDate>Tue, 15 Dec 2026 09:03:05 +0000</pubDate>
 <category><![CDATA[Články]]></category>
@@ -223,7 +223,7 @@ xmlns:podcast="https://podcastindex.org/namespace/1.0">
 <p class="wp-block-paragraph"></p>
 ]]></content:encoded>
 <wfw:commentRss>https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/feed/index.xml</wfw:commentRss>
-<slash:comments>0</slash:comments>
+<slash:comments>2</slash:comments>
 <podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
 <podcast:socialInteract protocol="activitypub" uri="https://iiic.dev/activitypub/objects/722.json" accountId="@ic@iiic.dev" accountUrl="https://iiic.dev/"/>
 <podcast:image href="https://iiic.dev/wp-content/uploads/2026/12/Snimek-obrazovky-2026-12-13-174506.png" alt="Snímek úvodu článku z iDnes doplněný citací, jak je obsah článku disinterpretován na sociálních sítích." aspect-ratio="985/843" width="985" height="843" type="image/png"/>
