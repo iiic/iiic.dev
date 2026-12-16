@@ -115,6 +115,22 @@ li,
 figcaption{
 font-size:medium;
 }
+.comment-header
+figure{
+display:inline-flex;
+align-items:center;
+margin:0;
+background:none;
+}
+.comment-header
+figcaption{
+position:static;
+margin:0;
+padding:0
+0.5rem;
+background:none;
+font-size:medium;
+}
 a{
 color: var(--color);
 display:inline-block;
@@ -1196,7 +1212,7 @@ textarea:focus{
 -webkit-box-shadow: 0 0 0 2px var(--color-accent);
 box-shadow: 0 0 0 2px var(--color-accent);
 background: var(--color-bg);
-color: var(--color);
+color: var(--color-text);
 border-radius:2px;
 }
 form

@@ -156,3 +156,24 @@ regexes = [
     '''={2,3}[A-Za-z_]''',
     '''^[a-z]+(?:-[a-z]+){2,}$''',
 ]
+
+# [2026-12-16] Veřejné identifikátory, které výchozí pravidlo generic-api-key hlásilo jen kvůli názvu (key, API) a náhodně
+# vypadající hodnotě. Musí sedět soubor i celý tvar hodnoty zároveň (condition = "AND") – cokoli jiného ve stejném
+# souboru i stejná hodnota jinde se hlásí dál.
+[[allowlists]]
+description = "Klíče záznamů AT Protocol (TID, 13 znaků) v seznamu článků pro Bluesky – veřejná část adresy at://…"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^\.github/bluesky\.json$''']
+regexTarget = "match"
+regexes = ['''^key": "[234567a-j][234567a-z]{12}"$''']
+
+# ID účtu z D1 (32 náhodných bajtů = 43 znaků base64url) jen říká, kdo se smí přihlásit; přihlášení samo chce přístupový
+# klíč. Tokeny Cloudflare mají 40 znaků, takže token omylem vložený do této proměnné se nahlásí.
+[[allowlists]]
+description = "ID účtů D1 v proměnné MASTODON_API_USERS (wrangler.toml)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^wrangler\.toml$''']
+regexTarget = "match"
+regexes = ['''^MASTODON_API_USERS = "[A-Za-z0-9_-]{43}[" ]$''']
