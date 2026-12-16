@@ -9,6 +9,10 @@ STATUS:'data-passkey-status',
 TEXTS:'data-passkey-texts',
 SSO:'data-passkey-sso',
 SSO_PANEL:'data-passkey-sso-panel',
+APPS:'data-passkey-apps',
+APP_LIST:'data-passkey-app-list',
+APP_ITEM:'data-passkey-app-item',
+APPS_EMPTY:'data-passkey-apps-empty',
 });
 const STATES=Object.freeze({
 ANONYMOUS:'anonymous',
@@ -24,12 +28,20 @@ REMOVE_PASSKEY:'remove-passkey',
 DELETE_ACCOUNT:'delete-account',
 SSO_CONTINUE:'sso-continue',
 SSO_CANCEL:'sso-cancel',
+REVOKE_APP:'revoke-app',
 });
 const FIELDS=Object.freeze({
 DISPLAY_NAME:'displayName',
 SUMMARY:'summary',
 SSO_TARGET:'ssoTarget',
+APP_NAME:'appName',
+APP_SUMMARY:'appSummary',
 });
+const APP_REQUESTS=Object.freeze({
+LIST:'list',
+REVOKE:'revoke',
+});
+const APP_SILENT_ERRORS=Object.freeze(['not-configured','unauthenticated','wrong-host']);
 const SSO=Object.freeze({
 RETURN_PARAMETER:'return',
 STATE_PARAMETER:'state',
@@ -118,6 +130,7 @@ texts={};
 busy=false;
 account=null;
 sso=null;
+appsUserId=null;
 constructor(root)
 {
 this.root=root;
@@ -176,6 +189,11 @@ event.preventDefault();
 this.run(event.target.getAttribute(ATTRIBUTES.ACTION),event.target);
 }
 });
+this.root.addEventListener('toggle',(event)=>{
+if(event.target instanceof HTMLDetailsElement&&event.target.open&&event.target.querySelector(`[${ATTRIBUTES.APPS}]`)){
+this.loadApps();
+}
+},true);
 window.addEventListener('storage',(event)=>{
 if(event.key===this.storageKey&&!this.busy){
 this.restore();
@@ -263,6 +281,7 @@ for(const element of this.root.querySelectorAll(`[${ATTRIBUTES.STATE}]`)){
 element.hidden=element.getAttribute(ATTRIBUTES.STATE)!==(account?.user?STATES.USER:STATES.ANONYMOUS);
 }
 this.renderSso(account);
+this.renderAppsState(account);
 if(!account?.user){
 return;
 }
@@ -292,6 +311,126 @@ element.textContent=this.sso.target;
 for(const button of this.root.querySelectorAll(`button[${ATTRIBUTES.ACTION}="${ACTIONS.SSO_CONTINUE}"]`)){
 button.hidden=!account?.user||!account.user.id;
 }
+}
+get appsSection()
+{
+return this.root.querySelector(`[${ATTRIBUTES.APPS}]`);
+}
+renderAppsState(account)
+{
+const section=this.appsSection;
+if(!section){
+return;
+}
+if(!account?.user?.id){
+section.hidden=true;
+section.querySelector(`[${ATTRIBUTES.APP_LIST}]`)?.replaceChildren();
+this.appsUserId=null;
+}else if(account.user.id!==this.appsUserId&&section.closest('details')?.open){
+this.loadApps();
+}
+}
+async requestApps(body)
+{
+const response=await fetch(new URL(this.appsSection?.getAttribute(ATTRIBUTES.APPS)||'/',location.href),{
+method:'POST',
+credentials:'same-origin',
+cache:'no-store',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify(body),
+});
+let data={};
+try{
+data=await response.json();
+}catch{
+data={};
+}
+if(!response.ok){
+throw new ApiError(data.error??(response.status===429?'rate-limited':response.status===404?'not-configured':'server-error'),data.error_description??data.message??'',response.status);
+}
+return data;
+}
+async loadApps()
+{
+const section=this.appsSection;
+if(!section||!this.account?.user?.id){
+return;
+}
+const userId=this.account.user.id;
+try{
+this.renderApps(await this.requestApps({action:APP_REQUESTS.LIST}),userId);
+}catch(error){
+section.hidden=true;
+if(!(error instanceof ApiError&&APP_SILENT_ERRORS.includes(error.code))){
+this.say(this.texts.apps?.loadFailed+' '+this.messageFor(error),true);
+}
+}
+}
+renderApps(data,userId)
+{
+const section=this.appsSection;
+const list=section?.querySelector(`[${ATTRIBUTES.APP_LIST}]`)??null;
+const template=section?.querySelector(`template[${ATTRIBUTES.APP_ITEM}]`)??null;
+if(!section||!list||!template?.content.firstElementChild||this.account?.user?.id!==userId){
+return;
+}
+const grants=Array.isArray(data?.grants)?data.grants.filter((grant)=>grant&&typeof grant.id==='string'):[];
+const texts=this.texts.apps??{};
+list.replaceChildren(...grants.map((grant)=>{
+const item=template.content.firstElementChild.cloneNode(true);
+const name=item.querySelector(`[${ATTRIBUTES.FIELD}="${FIELDS.APP_NAME}"]`);
+if(name){
+name.textContent=String(grant.clientName||grant.clientHost||grant.clientId||'');
+if(/^https?:\/\//i.test(String(grant.clientId??''))){
+name.href=grant.clientId;
+name.rel='noopener noreferrer';
+}
+}
+const parts=[];
+if(Number.isFinite(grant.grantedAt)){
+parts.push(format(texts.granted,this.dateText(grant.grantedAt)));
+}
+if(Number.isFinite(grant.lastUsedAt)&&grant.lastUsedAt>0){
+parts.push(format(texts.lastUsed,this.dateText(grant.lastUsedAt)));
+}
+if(Array.isArray(grant.scopes)&&grant.scopes.length){
+parts.push(format(texts.scopes,grant.scopes.map((scope)=>texts.scopeNames?.[scope]??scope).join(', ')));
+}
+const summary=item.querySelector(`[${ATTRIBUTES.FIELD}="${FIELDS.APP_SUMMARY}"]`);
+if(summary){
+summary.textContent=parts.join(', ');
+}
+const revoke=item.querySelector(`button[${ATTRIBUTES.ACTION}="${ACTIONS.REVOKE_APP}"]`);
+if(revoke){
+revoke.value=grant.id;
+revoke.disabled=this.busy;
+}
+return item;
+}));
+const empty=section.querySelector(`[${ATTRIBUTES.APPS_EMPTY}]`);
+if(empty){
+empty.hidden=grants.length>0;
+}
+section.hidden=!data?.author&&grants.length===0;
+this.appsUserId=userId;
+}
+async revokeApp(button)
+{
+const name=button.closest('li')?.querySelector(`[${ATTRIBUTES.FIELD}="${FIELDS.APP_NAME}"]`)?.textContent??'';
+const userId=this.account?.user?.id??'';
+try{
+this.renderApps(await this.requestApps({action:APP_REQUESTS.REVOKE,grant:button.value}),userId);
+}catch(error){
+if(error instanceof ApiError&&error.code==='not-found'){
+await this.loadApps();
+}
+throw error;
+}
+this.say(format(this.texts.messages?.appRevoked,name));
+}
+dateText(seconds)
+{
+return new Intl.DateTimeFormat(document.documentElement.lang||undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(seconds*1000));
 }
 renderPasskeys(passkeys)
 {
@@ -401,6 +540,9 @@ await this.continueSso(false);
 break;
 case ACTIONS.SSO_CANCEL:
 this.cancelSso();
+break;
+case ACTIONS.REVOKE_APP:
+await this.revokeApp(source);
 break;
 case ACTIONS.LOGOUT:
 this.setAccount(await this.request('POST','logout'));

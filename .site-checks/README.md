@@ -18,6 +18,16 @@ Testy a lintery výstupu exportu „Vygenerovat statické soubory“ (WordPress,
 - [2026-12-10] **rozesílání článků sledujícím ve fediverzu** (`.github/workflows/activitypub-delivery.yml`,
   `.site-checks/activitypub-deliver.mjs`) – jen se zapnutým účtem webu ve fediverzu: po nasazení, každé 2 hodiny
   a ručně zavolá `/api/activitypub/deliver`. Popis ve `functions/README.md`, sekce „Fediverzum (ActivityPub)“.
+- [2026-12-15] **odesílání zmínek (Webmention)** (`.github/workflows/webmention-sending.yml`,
+  `.site-checks/webmention-send.mjs`) – jen se zapnutým odesíláním zmínek: po nasazení, každých 6 hodin a ručně zavolá
+  `/api/webmention-send`. Popis ve `functions/README.md`, sekce „Odesílání zmínek (Webmention)“.
+- [2026-12-16] **obnovení odběrů novinek (WebSub)** (`.github/workflows/websub-renewal.yml`, `.site-checks/websub-renew.mjs`)
+  – jen se zapnutým příjmem novinek zpřátelených webů: dvakrát denně a ručně zavolá `/api/websub/renew`. Popis ve
+  `functions/README.md`, sekce „Novinky zpřátelených webů (WebSub)“.
+- [2026-12-16] **publikování na Bluesky** (`.github/workflows/bluesky-publishing.yml`, `.site-checks/bluesky-publish.mjs`) – jen se
+  zapnutou volbou „Publikovat články na Bluesky“: po nasazení a ručně (i jako zkouška) zapíše na účet záznamy článků
+  z `.github/bluesky.json` a o nových článcích pošle příspěvek. Potřebuje tajemství `BLUESKY_APP_PASSWORD` (heslo aplikace
+  z <https://bsky.app/settings/app-passwords>), bez něj jen upozorní. Popis v README šablony, sekce „Bluesky (AT Protocol)“.
 
 [2026-11-25] **Kam se zveřejňuje** určuje soubor `.github/hosting.env`, který vytváří export z nastavení WordPressu
 **Hosting statického webu** (Nastavení → Standalone template parts & options):
@@ -80,6 +90,15 @@ ACTIVITYPUB_DELIVERY_TOKEN=… node .site-checks/activitypub-deliver.mjs --no-wa
 node --test .site-checks/mentions.test.mjs
 # [2026-12-11] publikování z aplikací (Micropub a IndieAuth – functions/README.md, stejnojmenná sekce):
 node --test .site-checks/micropub.test.mjs
+# [2026-12-15] odesílání zmínek (Webmention – functions/README.md, stejnojmenná sekce): testy a ruční kolo odesílání:
+node --test .site-checks/webmention-send.test.mjs
+node .site-checks/webmention-send.mjs --no-wait
+# [2026-12-16] novinky zpřátelených webů (WebSub – functions/README.md, stejnojmenná sekce): testy a ruční obnovení odběrů:
+node --test .site-checks/websub.test.mjs
+node .site-checks/websub-renew.mjs
+# [2026-12-16] publikování na Bluesky: testy (bez internetu) a zkouška, která jen vypíše, co by se zapsalo (bez hesla):
+node --test .site-checks/bluesky-publish.test.mjs
+node .site-checks/bluesky-publish.mjs --no-wait --dry-run
 ```
 
 Bez instalace html-validate (nebo bez Node.js) se HTML linter přeskočí s upozorněním a commit to nezastaví. Na GitHubu

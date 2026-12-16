@@ -92,6 +92,47 @@ message.textContent='';
 choose.focus();
 });
 };
+const FIELDS_ATTRIBUTE='data-ddt-activitypub-fields';
+const FIELDS_TOKENS=Object.freeze({
+INDEX:'{index}',
+NUMBER:'{number}',
+});
+const FIRST_FIELD_NUMBER=2;
+const isBlankRow=function(row)
+{
+return[...row.querySelectorAll('input')].every((input)=>input.value.trim()==='');
+};
+const prepareFields=function(wrapper)
+{
+const template=wrapper.querySelector('template');
+if(!template){
+return;
+}
+const addRow=function(index)
+{
+const fragment=template.content.cloneNode(true);
+for(const input of fragment.querySelectorAll('input')){
+input.name=input.name.replace(FIELDS_TOKENS.INDEX,String(index));
+input.setAttribute('aria-label',(input.getAttribute('aria-label')??'').replace(FIELDS_TOKENS.NUMBER,String(index+FIRST_FIELD_NUMBER)));
+}
+template.before(fragment);
+};
+const update=function()
+{
+const rows=[...wrapper.querySelectorAll(':scope > p')];
+while(rows.length>1&&isBlankRow(rows.at(-1))&&isBlankRow(rows.at(-2))&&!rows.at(-1).contains(document.activeElement)){
+rows.pop().remove();
+}
+if(!rows.length||!isBlankRow(rows.at(-1))){
+addRow(rows.length);
+}
+};
+wrapper.addEventListener('input',update);
+update();
+};
 for(const wrapper of document.querySelectorAll(`[${ATTRIBUTE}]`)){
 prepare((wrapper));
+}
+for(const wrapper of document.querySelectorAll(`[${FIELDS_ATTRIBUTE}]`)){
+prepareFields((wrapper));
 }

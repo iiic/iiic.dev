@@ -14,9 +14,16 @@
 *   limit        nejvýš tolik účtů vrací users (USERS_LIMIT)
 *   truncated    true = účtů je víc, users jsou jen ty nejnovější
 *   users        od nejnovějšího: { id, displayName, createdAt, lastUsedAt, sessions, passkeys: [ { id, algorithm,
-*                transports, backupEligible, backedUp, createdAt, lastUsedAt } ] } – časy unixové v sekundách, null = nikdy;
-*                lastUsedAt účtu = poslední přihlášení kterýmkoli jeho klíčem, sessions = jeho platné relace
-* Veřejné klíče, výzvy ani hashe relací odpověď nemá: WordPressu stačí poznat účet a jeho přístupové klíče.
+*                transports, backupEligible, backedUp, createdAt, lastUsedAt } ], [2026-12-16] grants: [ { id, clientId,
+*                clientName, clientHost, scopes, grantedAt, refreshedAt, lastUsedAt, expiresAt } ] } – časy unixové
+*                v sekundách, null = nikdy; lastUsedAt účtu = poslední přihlášení kterýmkoli jeho klíčem, sessions = jeho
+*                platné relace, grants = povolené aplikace (Micropub a IndieAuth, functions/_lib/indieauth.js listGrants())
+*   grantsError  [2026-12-16] jen když povolené aplikace nejde přečíst (chybí migrace 0006 / 0009) – text chyby
+* Veřejné klíče, výzvy, hashe relací ani tokeny odpověď nemá: WordPressu stačí poznat účet, jeho klíče a aplikace.
+*
+* [2026-12-16] POST /api/users { action: 'revoke-grant', grant, user } odvolá povolenou aplikaci účtu (smaže její tokeny).
+* Token má jiný scope (REVOKE_TOKEN_SCOPE) a v sobě ID povolení i účtu (grant, grantUser) – WordPress ho vydá jen
+* administrátorovi pro jedno odvolání (\FUNCTIONS\D1_USERS\ajaxRevokeToken()), na jiné povolení neplatí.
 *
 * Token WordPressu: stejný klíč, tvar a ověření jako u /api/dashboard (functions/_lib/dashboard.js), jen scope = TOKEN_SCOPE
 * (token nástěnky ani nástroje Nastavení Cloudflare tu neplatí a naopak). WordPress ho vydá jen uživateli, který smí vidět
@@ -39,11 +46,21 @@ import {
 	verifySignedToken,
 	wordpressClaims,
 } from './dashboard.js';
+import { GRANT_ID_PATTERN, listGrants, revokeGrant } from './indieauth.js'; // [2026-12-16] povolené aplikace
 
 /** @type {String} \VARS\D1_USERS::TOKEN_SCOPE */
 export const TOKEN_SCOPE = 'ddt-users';
 
-/** @type {Number} tvar odpovědi – modul ve WordPressu (admin-d1-users.mjs) jiný odmítne */
+/** @type {String} [2026-12-16] \VARS\D1_USERS::REVOKE_TOKEN_SCOPE – odvolání jedné povolené aplikace (POST) */
+export const REVOKE_TOKEN_SCOPE = 'ddt-users-revoke';
+
+/** @type {Number} [2026-12-16] nejvíc povolených aplikací všech účtů v odpovědi (nejnovější) */
+export const GRANTS_LIMIT = 1000;
+
+/** @type {Number} [2026-12-16] B – tělo POST */
+const MAX_BODY_BYTES = 4096;
+
+/** @type {Number} tvar odpovědi – modul ve WordPressu (admin-d1-users.mjs) jiný odmítne; [2026-12-16] grants a grantsError jsou navíc, tvar zůstal */
 export const RESPONSE_VERSION = 1;
 
 /** @type {Number} nejvíc účtů v odpovědi (nejnovější); \VARS\D1_USERS::API_USERS_LIMIT */
@@ -144,7 +161,22 @@ export const readUsers = async function ( /** @type {Object} */ env, /** @type {
 	/** @type {Object} */
 	const totals = totalRows[ 0 ] ?? {};
 
+	/** @type {Map<String, Object[]>} [2026-12-16] povolené aplikace podle účtu */
+	const grants = new Map();
+
+	/** @type {String} */
+	let grantsError = '';
+
+	try {
+		for ( const { userId, ...grant } of await listGrants( env.DB, null, time, GRANTS_LIMIT ) ) {
+			grants.set( userId, [ ...( grants.get( userId ) ?? [] ), grant ] );
+		}
+	} catch ( error ) { // bez migrace 0006 / 0009 – účty ukázat i tak
+		grantsError = shortText( error?.message ?? error );
+	}
+
 	return {
+		...grantsError === '' ? {} : { grantsError },
 		totals: {
 			users: Number( totals.users ) || 0,
 			passkeys: Number( totals.passkeys ) || 0,
@@ -167,6 +199,7 @@ export const readUsers = async function ( /** @type {Object} */ env, /** @type {
 				lastUsedAt: used.length ? Math.max( ...used ) : null,
 				sessions: sessions.get( stringOf( row.id ) ) ?? 0,
 				passkeys: userPasskeys,
+				grants: grants.get( stringOf( row.id ) ) ?? [], // [2026-12-16]
 			};
 		} ),
 	};
@@ -183,8 +216,58 @@ export const buildUsersReport = async function ( /** @type {Object} */ env, /** 
 };
 
 /**
-* Pages Function pro /api/users (functions/api/users.js): předběžný dotaz CORS, jen GET, token WordPressu se scope
-* TOKEN_SCOPE v hlavičce Authorization.
+* [2026-12-16] POST: odvolání povolené aplikace. Údaje tokenu grant a grantUser se musí shodovat s tělem požadavku.
+*
+* @returns {Promise<Object>} { version, revoked: true } – vyhodí HttpError
+*/
+export const revokeUserGrant = async function ( /** @type {Request} */ request, /** @type {Object} */ env, /** @type {Object} */ claims )
+{
+	if ( !( request.headers.get( 'Content-Type' ) ?? '' ).toLowerCase().startsWith( 'application/json' ) ) {
+		throw new HttpError( 415, 'unsupported-media-type', 'Tělo požadavku musí být application/json.' );
+	}
+
+	/** @type {String} */
+	const text = await request.text();
+
+	if ( new TextEncoder().encode( text ).length > MAX_BODY_BYTES ) {
+		throw new HttpError( 413, 'payload-too-large', 'Tělo požadavku je příliš velké.' );
+	}
+
+	/** @type {*} */
+	let body = null;
+
+	try {
+		body = JSON.parse( text );
+	} catch {
+		body = null;
+	}
+	if ( !body || body.action !== 'revoke-grant' || typeof body.grant !== 'string' || !GRANT_ID_PATTERN.test( body.grant ) || typeof body.user !== 'string' || body.user === '' ) {
+		throw new HttpError( 400, 'invalid-request', 'Tělo požadavku musí být { action: revoke-grant, grant, user }.' );
+	}
+	if ( claims.grant !== body.grant || claims.grantUser !== body.user ) {
+		throw new HttpError( 403, 'token-mismatch', 'Token WordPressu platí pro jiné povolení.' );
+	}
+	if ( !env.DB ) {
+		throw new HttpError( 500, ERRORS.SERVER_MISCONFIGURED, 'Chybí vazba DB na databázi D1 (wrangler.toml – vytváří ho export z WordPressu, viz functions/README.md).' );
+	}
+
+	/** @type {Boolean} */
+	let revoked;
+
+	try {
+		revoked = await revokeGrant( env.DB, body.grant, body.user );
+	} catch ( error ) {
+		throw new HttpError( 500, ERRORS.DATABASE, shortText( error?.message ?? error ) );
+	}
+	if ( !revoked ) {
+		throw new HttpError( 404, 'not-found', 'Účet takovou povolenou aplikaci nemá (možná už je odvolaná).' );
+	}
+	return { version: RESPONSE_VERSION, revoked: true };
+};
+
+/**
+* Pages Function pro /api/users (functions/api/users.js): předběžný dotaz CORS, GET (výpis) a [2026-12-16] POST (odvolání
+* povolené aplikace), token WordPressu se scope TOKEN_SCOPE / REVOKE_TOKEN_SCOPE v hlavičce Authorization.
 *
 * @returns {Promise<Response>}
 */
@@ -200,14 +283,14 @@ export const handleUsersRequest = async function ( /** @type {EventContext} */ c
 				status: 204,
 				headers: {
 					'Access-Control-Allow-Origin': '*',
-					'Access-Control-Allow-Methods': 'GET',
-					'Access-Control-Allow-Headers': 'Authorization',
+					'Access-Control-Allow-Methods': 'GET, POST', // [2026-12-16] + POST (odvolání aplikace)
+					'Access-Control-Allow-Headers': 'Authorization, Content-Type',
 					'Access-Control-Max-Age': '600',
 				},
 			} );
 		}
-		if ( request.method !== 'GET' ) {
-			throw new HttpError( 405, ERRORS.METHOD_NOT_ALLOWED, 'Metoda není povolená.', { Allow: 'GET, OPTIONS' } );
+		if ( request.method !== 'GET' && request.method !== 'POST' ) {
+			throw new HttpError( 405, ERRORS.METHOD_NOT_ALLOWED, 'Metoda není povolená.', { Allow: 'GET, POST, OPTIONS' } );
 		}
 
 		/** @type {RegExpExecArray|null} */
@@ -220,6 +303,14 @@ export const handleUsersRequest = async function ( /** @type {EventContext} */ c
 		/** @type {Number} */
 		const time = now();
 
+		if ( request.method === 'POST' ) { // [2026-12-16]
+
+			/** @type {Object} */
+			const claims = await verifySignedToken( match[ 1 ], context.env.WORDPRESS_PUBLIC_KEY, new URL( request.url ).origin, time, REVOKE_TOKEN_SCOPE );
+
+			wordpressClaims( claims );
+			return json( await revokeUserGrant( request, context.env, claims ) );
+		}
 		wordpressClaims( await verifySignedToken( match[ 1 ], context.env.WORDPRESS_PUBLIC_KEY, new URL( request.url ).origin, time, TOKEN_SCOPE ) ); // údaje tokenu (účet, projekt…) funkce nepotřebuje, jen je ověří
 		return json( await buildUsersReport( context.env, time ) );
 	} catch ( error ) {

@@ -48,6 +48,7 @@ export const PATHS = Object.freeze( {
 	TOKEN: 'api/indieauth/token',
 	REVOKE: 'api/indieauth/revoke',
 	INTROSPECT: 'api/indieauth/introspect',
+	GRANTS: 'api/indieauth/grants', // [2026-12-16] povolené aplikace přihlášeného (widget přihlašování, \VARS\PASSKEY_LOGIN::APPS_ATTRIBUTE)
 	MICROPUB: 'api/micropub',
 	MEDIA: 'api/micropub/media',
 	QUEUE: 'api/micropub/queue',
@@ -56,16 +57,28 @@ export const PATHS = Object.freeze( {
 /** @type {String} stránka souhlasu na statickém webu (\VARS\MICROPUB::CONSENT_PATH, vytváří ji export – micropub-authorize.php) */
 export const CONSENT_PAGE_PATH = 'povoleni-aplikace';
 
-/** @type {Object} oprávnění, která web umí (scopes_supported); create = zveřejnit, draft = jen koncepty, media = obrázky */
+/**
+* @type {Object} oprávnění, která web umí (scopes_supported); create = zveřejnit, draft = jen koncepty, media = obrázky;
+* [2026-12-15] update = upravit příspěvek (a číst ho – q=source), delete = smazat i obnovit, undelete = jen obnovit
+*/
 export const SCOPES = Object.freeze( {
 	CREATE: 'create',
 	DRAFT: 'draft',
+	UPDATE: 'update',
+	DELETE: 'delete',
+	UNDELETE: 'undelete',
 	MEDIA: 'media',
 	PROFILE: 'profile',
 } );
 
 /** @type {Object} starší názvy oprávnění → dnešní (Micropub dřív používal „post“) */
 const SCOPE_ALIASES = Object.freeze( { post: SCOPES.CREATE } );
+
+/** @type {RegExp} [2026-12-16] ID povolení (indieauth_tokens.grant_id – randomBase64Url( 16 )) */
+export const GRANT_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+
+/** @type {Number} [2026-12-16] nejvíc povolení jednoho účtu v přehledu (nejnovější) */
+export const GRANTS_LIMIT = 100;
 
 /** @type {Object} druhy tokenů (sloupec indieauth_tokens.kind) */
 export const TOKEN_KINDS = Object.freeze( {
@@ -655,9 +668,15 @@ export const redirectWith = function ( /** @type {URL} */ redirectUri, /** @type
 export const databaseError = function ( /** @type {*} */ error )
 {
 	console.error( error );
-	return new IndieAuthError( 503, ERRORS.DATABASE, /no such table/i.test( String( error?.message ?? error ) )
-		? 'Tabulky publikování z aplikací v D1 chybí – migrace migrations/0006_ddt_micropub.sql ještě neproběhla (spustí ji příští nasazení).'
-		: 'Databáze D1 neodpověděla – zkuste to později.' );
+
+	/** @type {String} */
+	const message = String( error?.message ?? error );
+
+	return new IndieAuthError( 503, ERRORS.DATABASE, /no such table/i.test( message )
+		? `Tabulky publikování z aplikací v D1 chybí – migrace migrations/${ /micropub_(?:sources|actions|state)/.test( message ) ? '0007_ddt_micropub_updates.sql' : '0006_ddt_micropub.sql' } ještě neproběhla (spustí ji příští nasazení).` // [2026-12-15] + tabulky úprav (0007)
+		: /no such column|has no column/i.test( message ) && /client_name|granted_at/.test( message ) // [2026-12-16] sloupce přehledu aplikací
+			? 'Databáze D1 nemá sloupce přehledu aplikací – migrace migrations/0009_ddt_indieauth_apps.sql ještě neproběhla (spustí ji příští nasazení).'
+			: 'Databáze D1 neodpověděla – zkuste to později.' );
 };
 
 /**
@@ -665,7 +684,7 @@ export const databaseError = function ( /** @type {*} */ error )
 *
 * @returns {Promise<String>} kód pro aplikaci
 */
-export const createCode = async function ( /** @type {Object} */ db, /** @type {Object} */ { userId, clientId, redirectUri, scope, codeChallenge }, /** @type {Number} */ now = nowSeconds() )
+export const createCode = async function ( /** @type {Object} */ db, /** @type {Object} */ { userId, clientId, clientName = '', redirectUri, scope, codeChallenge }, /** @type {Number} */ now = nowSeconds() )
 {
 
 	/** @type {String} */
@@ -674,8 +693,8 @@ export const createCode = async function ( /** @type {Object} */ db, /** @type {
 	try {
 		await db.batch( [
 			db.prepare( 'DELETE FROM indieauth_codes WHERE expires_at <= ?1' ).bind( now ),
-			db.prepare( 'INSERT INTO indieauth_codes ( code_hash, user_id, client_id, redirect_uri, scope, code_challenge, created_at, expires_at ) VALUES ( ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 )' )
-				.bind( await hashOf( code ), userId, clientId, redirectUri, scope, codeChallenge, now, now + CODE_TTL ),
+			db.prepare( 'INSERT INTO indieauth_codes ( code_hash, user_id, client_id, redirect_uri, scope, code_challenge, created_at, expires_at, client_name ) VALUES ( ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 )' ) // [2026-12-16] + client_name (migrace 0009)
+				.bind( await hashOf( code ), userId, clientId, redirectUri, scope, codeChallenge, now, now + CODE_TTL, cleanName( clientName ) ),
 		] );
 	} catch ( error ) {
 		throw databaseError( error );
@@ -708,7 +727,7 @@ export const redeemCode = async function ( /** @type {Object} */ db, /** @type {
 	let row;
 
 	try {
-		row = await db.prepare( 'DELETE FROM indieauth_codes WHERE code_hash = ?1 RETURNING user_id, client_id, redirect_uri, scope, code_challenge, expires_at' ).bind( await hashOf( code ) ).first();
+		row = await db.prepare( 'DELETE FROM indieauth_codes WHERE code_hash = ?1 RETURNING user_id, client_id, client_name, redirect_uri, scope, code_challenge, expires_at' ).bind( await hashOf( code ) ).first(); // [2026-12-16] + client_name
 	} catch ( error ) {
 		throw databaseError( error );
 	}
@@ -726,10 +745,11 @@ export const redeemCode = async function ( /** @type {Object} */ db, /** @type {
 
 /**
 * Vydá přístupový a obnovovací token jednoho povolení (grant). Starší tokeny téhož povolení (obnovení) smaže.
+* [2026-12-16] clientName a grantedAt (kdy autor aplikaci povolil) jdou do přehledu aplikací – obnovení je přenese.
 *
 * @returns {Promise<Object>} { accessToken, refreshToken, expiresIn, grantId }
 */
-export const issueTokens = async function ( /** @type {Object} */ db, /** @type {Object} */ { userId, clientId, scope, grantId = randomBase64Url( 16 ) }, /** @type {Number} */ now = nowSeconds() )
+export const issueTokens = async function ( /** @type {Object} */ db, /** @type {Object} */ { userId, clientId, scope, grantId = randomBase64Url( 16 ), clientName = '', grantedAt = null }, /** @type {Number} */ now = nowSeconds() )
 {
 
 	/** @type {String} */
@@ -739,13 +759,19 @@ export const issueTokens = async function ( /** @type {Object} */ db, /** @type 
 	const refreshToken = randomBase64Url( 32 );
 
 	/** @type {String} */
-	const insert = 'INSERT INTO indieauth_tokens ( token_hash, kind, grant_id, user_id, client_id, scope, created_at, expires_at ) VALUES ( ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 )';
+	const insert = 'INSERT INTO indieauth_tokens ( token_hash, kind, grant_id, user_id, client_id, scope, created_at, expires_at, client_name, granted_at ) VALUES ( ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 )'; // [2026-12-16] + client_name, granted_at (migrace 0009)
+
+	/** @type {String} */
+	const name = cleanName( clientName );
+
+	/** @type {Number} */
+	const granted = Number.isSafeInteger( grantedAt ) && grantedAt > 0 ? grantedAt : now;
 
 	try {
 		await db.batch( [
 			db.prepare( 'DELETE FROM indieauth_tokens WHERE grant_id = ?1 OR expires_at <= ?2' ).bind( grantId, now ),
-			db.prepare( insert ).bind( await hashOf( accessToken ), TOKEN_KINDS.ACCESS, grantId, userId, clientId, scope, now, now + ACCESS_TOKEN_TTL ),
-			db.prepare( insert ).bind( await hashOf( refreshToken ), TOKEN_KINDS.REFRESH, grantId, userId, clientId, scope, now, now + REFRESH_TOKEN_TTL ),
+			db.prepare( insert ).bind( await hashOf( accessToken ), TOKEN_KINDS.ACCESS, grantId, userId, clientId, scope, now, now + ACCESS_TOKEN_TTL, name, granted ),
+			db.prepare( insert ).bind( await hashOf( refreshToken ), TOKEN_KINDS.REFRESH, grantId, userId, clientId, scope, now, now + REFRESH_TOKEN_TTL, name, granted ),
 		] );
 	} catch ( error ) {
 		throw databaseError( error );
@@ -756,7 +782,7 @@ export const issueTokens = async function ( /** @type {Object} */ db, /** @type 
 /**
 * Platný token daného druhu s účtem, který ještě existuje.
 *
-* @returns {Promise<Object|null>} { grantId, userId, clientId, scope, createdAt, expiresAt, lastUsedAt }
+* @returns {Promise<Object|null>} { grantId, userId, clientId, scope, createdAt, expiresAt, lastUsedAt, clientName, grantedAt }
 */
 export const findToken = async function ( /** @type {Object} */ db, /** @type {String} */ token, /** @type {String} */ kind, /** @type {Number} */ now = nowSeconds() )
 {
@@ -769,7 +795,7 @@ export const findToken = async function ( /** @type {Object} */ db, /** @type {S
 
 	try {
 		row = await db.prepare(
-			'SELECT t.token_hash, t.grant_id, t.user_id, t.client_id, t.scope, t.created_at, t.expires_at, t.last_used_at FROM indieauth_tokens AS t JOIN users AS u ON u.id = t.user_id WHERE t.token_hash = ?1 AND t.kind = ?2 AND t.expires_at > ?3'
+			'SELECT t.token_hash, t.grant_id, t.user_id, t.client_id, t.scope, t.created_at, t.expires_at, t.last_used_at, t.client_name, t.granted_at FROM indieauth_tokens AS t JOIN users AS u ON u.id = t.user_id WHERE t.token_hash = ?1 AND t.kind = ?2 AND t.expires_at > ?3' // [2026-12-16] + client_name, granted_at
 		).bind( await hashOf( token ), kind, now ).first();
 	} catch ( error ) {
 		throw databaseError( error );
@@ -783,7 +809,80 @@ export const findToken = async function ( /** @type {Object} */ db, /** @type {S
 		createdAt: Number( row.created_at ),
 		expiresAt: Number( row.expires_at ),
 		lastUsedAt: Number( row.last_used_at ?? 0 ),
+		clientName: String( row.client_name ?? '' ),
+		grantedAt: row.granted_at === null || row.granted_at === undefined ? null : Number( row.granted_at ),
 	} : null;
+};
+
+/** @returns {Object} [2026-12-16] řádek povolení z listGrants() → položka přehledu aplikací */
+export const grantOf = function ( /** @type {Object} */ row )
+{
+
+	/** @type {Function} */
+	const time = ( /** @type {*} */ value ) => value === null || value === undefined || !Number.isSafeInteger( Number( value ) ) ? null : Number( value );
+
+	/** @type {URL|null} */
+	const client = clientIdOf( row.client_id );
+
+	return {
+		id: String( row.grant_id ),
+		userId: String( row.user_id ),
+		clientId: String( row.client_id ),
+		clientName: cleanName( String( row.client_name ?? '' ) ),
+		clientHost: client?.host ?? '',
+		scopes: String( row.scope ?? '' ).split( ' ' ).filter( Boolean ),
+		grantedAt: time( row.granted_at ) ?? time( row.created_at ), // tokeny před migrací 0009: čas vydání posledního tokenu
+		refreshedAt: time( row.created_at ),
+		lastUsedAt: time( row.last_used_at ),
+		expiresAt: time( row.expires_at ),
+	};
+};
+
+/**
+* [2026-12-16] Povolené aplikace (platná povolení – aspoň jeden token nevypršel) od nejnověji povolené. userId = jen jeho,
+* null = všech účtů (stránka Uživatelé z Cloudflare D1, functions/_lib/users.js). Tokeny jednoho povolení mají stejnou
+* aplikaci a oprávnění (issueTokens() starší smaže).
+*
+* @returns {Promise<Object[]>} grantOf() – vyhodí IndieAuthError (databáze)
+*/
+export const listGrants = async function ( /** @type {Object} */ db, /** @type {String|null} */ userId, /** @type {Number} */ now = nowSeconds(), /** @type {Number} */ limit = GRANTS_LIMIT )
+{
+
+	/** @type {Object} */
+	let result;
+
+	try {
+		result = await db.prepare(
+			'SELECT grant_id, MAX( user_id ) AS user_id, MAX( client_id ) AS client_id, MAX( client_name ) AS client_name, MAX( scope ) AS scope, MIN( granted_at ) AS granted_at, MAX( created_at ) AS created_at, MAX( last_used_at ) AS last_used_at, MAX( expires_at ) AS expires_at'
+			+ ' FROM indieauth_tokens WHERE expires_at > ?1' + ( userId === null ? '' : ' AND user_id = ?3' )
+			+ ' GROUP BY grant_id ORDER BY MIN( COALESCE( granted_at, created_at ) ) DESC, grant_id LIMIT ?2'
+		).bind( ...userId === null ? [ now, limit ] : [ now, limit, userId ] ).all();
+	} catch ( error ) {
+		throw databaseError( error );
+	}
+	return ( Array.isArray( result?.results ) ? result.results : [] ).map( grantOf );
+};
+
+/**
+* [2026-12-16] Odvolá povolení účtu (všechny jeho tokeny – aplikace se musí přihlásit znovu).
+*
+* @returns {Promise<Boolean>} false = takové povolení účet nemá
+*/
+export const revokeGrant = async function ( /** @type {Object} */ db, /** @type {String} */ grantId, /** @type {String} */ userId )
+{
+	if ( typeof grantId !== 'string' || !GRANT_ID_PATTERN.test( grantId ) || typeof userId !== 'string' || userId === '' ) {
+		return false;
+	}
+
+	/** @type {Object} */
+	let result;
+
+	try {
+		result = await db.prepare( 'DELETE FROM indieauth_tokens WHERE grant_id = ?1 AND user_id = ?2' ).bind( grantId, userId ).run();
+	} catch ( error ) {
+		throw databaseError( error );
+	}
+	return Number( result?.meta?.changes ?? 0 ) > 0;
 };
 
 /** Odvolá celé povolení (přístupový i obnovovací token) podle tokenu kteréhokoli druhu; neznámý token nevadí */
@@ -887,7 +986,7 @@ const handleToken = async function ( /** @type {Request} */ request, /** @type {
 		}
 
 		/** @type {Object} */
-		const tokens = await issueTokens( env.DB, { userId: String( row.user_id ), clientId: String( row.client_id ), scope: String( row.scope ) }, now );
+		const tokens = await issueTokens( env.DB, { userId: String( row.user_id ), clientId: String( row.client_id ), scope: String( row.scope ), clientName: String( row.client_name ?? '' ) }, now ); // [2026-12-16] + název aplikace
 
 		return jsonResponse( {
 			access_token: tokens.accessToken,
@@ -926,7 +1025,7 @@ const handleToken = async function ( /** @type {Request} */ request, /** @type {
 		const scope = wanted.requested.length ? wanted.requested.join( ' ' ) : found.scope;
 
 		/** @type {Object} */
-		const tokens = await issueTokens( env.DB, { userId: found.userId, clientId: found.clientId, scope, grantId: found.grantId }, now );
+		const tokens = await issueTokens( env.DB, { userId: found.userId, clientId: found.clientId, scope, grantId: found.grantId, clientName: found.clientName, grantedAt: found.grantedAt }, now ); // [2026-12-16] název a čas povolení zůstanou
 
 		return jsonResponse( {
 			access_token: tokens.accessToken,
@@ -1064,8 +1163,8 @@ const handleConsent = async function ( /** @type {Request} */ request, /** @type
 		return jsonResponse( { user, author, request: summary } );
 	}
 
-	/** @type {Object} */
-	const verification = await verifyRedirect( authorization, options, body.action === 'check' );
+	/** @type {Object} [2026-12-16] i při povolení s údaji aplikace (název do přehledu povolených aplikací), při odmítnutí ne */
+	const verification = await verifyRedirect( authorization, options, body.action !== 'deny' );
 
 	if ( body.action === 'check' ) {
 		return jsonResponse( { user, author, request: summary, client: verification.client, verified: verification.verified, me: config.me } );
@@ -1085,12 +1184,64 @@ const handleConsent = async function ( /** @type {Request} */ request, /** @type
 	const code = await createCode( env.DB, {
 		userId: session.user.id,
 		clientId: authorization.clientId.href,
+		clientName: String( verification.client?.name ?? '' ), // [2026-12-16]
 		redirectUri: authorization.redirectUri.href,
 		scope: chosen.filter( ( scope ) => !( scope === SCOPES.DRAFT && chosen.includes( SCOPES.CREATE ) ) ).join( ' ' ),
 		codeChallenge: authorization.codeChallenge,
 	}, now );
 
 	return jsonResponse( { redirect: redirectWith( authorization.redirectUri, { code, state: authorization.state, iss: config.issuer } ) } );
+};
+
+/**
+* [2026-12-16] POST PATHS.GRANTS – povolené aplikace přihlášeného (profil ve widgetu přihlašování, js/modules/passkey-login.mjs).
+* Jako stránka souhlasu: jen ze stejné adresy (Origin) s cookie relace přihlášení. Tělo JSON:
+*   { action: 'list' }                → { author, grants: [ grantOf() bez userId ] }
+*   { action: 'revoke', grant: ID }   → totéž po odvolání (cizí nebo neznámé povolení = 404)
+* POST i pro výpis: prohlížeč u GET ze stejné adresy hlavičku Origin neposílá.
+*/
+const handleGrants = async function ( /** @type {Request} */ request, /** @type {Object} */ env, /** @type {Object} */ config, /** @type {Number} */ now )
+{
+	if ( request.headers.get( 'Origin' ) !== new URL( request.url ).origin ) {
+		throw new IndieAuthError( 403, ERRORS.FORBIDDEN_ORIGIN, 'Přehled aplikací jde použít jen z adresy tohoto webu.' );
+	}
+	if ( !( request.headers.get( 'Content-Type' ) ?? '' ).toLowerCase().startsWith( 'application/json' ) ) {
+		throw new IndieAuthError( 400, ERRORS.INVALID_REQUEST, 'Tělo požadavku musí být application/json.' );
+	}
+
+	/** @type {String|null} */
+	const text = await limitedBody( request, MAX_FORM_BYTES );
+
+	/** @type {*} */
+	let body = null;
+
+	try {
+		body = text === null ? null : JSON.parse( text );
+	} catch {
+		body = null;
+	}
+	if ( !body || typeof body !== 'object' || ![ 'list', 'revoke' ].includes( body.action ) || ( body.action === 'revoke' && ( typeof body.grant !== 'string' || !GRANT_ID_PATTERN.test( body.grant ) ) ) ) {
+		throw new IndieAuthError( 400, ERRORS.INVALID_REQUEST, 'Tělo požadavku musí být { action: list } nebo { action: revoke, grant }.' );
+	}
+
+	/** @type {Object|null} */
+	let session;
+
+	try {
+		session = await getSession( request, env );
+	} catch ( error ) {
+		throw databaseError( error );
+	}
+	if ( !session ) {
+		throw new IndieAuthError( 401, ERRORS.UNAUTHENTICATED, 'Nejste přihlášeni nebo přihlášení vypršelo.' );
+	}
+	if ( body.action === 'revoke' && !await revokeGrant( env.DB, body.grant, session.user.id ) ) {
+		throw new IndieAuthError( 404, ERRORS.NOT_FOUND, 'Takovou povolenou aplikaci váš účet nemá (možná už je odvolaná).' );
+	}
+	return jsonResponse( {
+		author: config.authors.has( session.user.id ),
+		grants: ( await listGrants( env.DB, session.user.id, now ) ).map( ( { userId, ...grant } ) => grant ),
+	} );
 };
 
 /**
@@ -1105,8 +1256,8 @@ export const handleIndieAuthRequest = async function ( { request, env, params },
 	/** @type {String} */
 	const route = [ params?.route ?? [] ].flat().filter( Boolean ).join( '/' );
 
-	/** @type {Boolean} veřejné trasy pro aplikace (token, metadata…) – CORS pro všechny bez cookies */
-	const isPublic = route !== 'consent';
+	/** @type {Boolean} veřejné trasy pro aplikace (token, metadata…) – CORS pro všechny bez cookies; [2026-12-16] grants jen pro web (jako consent) */
+	const isPublic = route !== 'consent' && route !== 'grants';
 
 	if ( request.method === 'OPTIONS' ) {
 		return new Response( null, { status: 204, headers: isPublic ? {
@@ -1144,6 +1295,7 @@ export const handleIndieAuthRequest = async function ( { request, env, params },
 			},
 			'POST introspect': handleIntrospect,
 			'POST consent': handleConsent,
+			'POST grants': handleGrants, // [2026-12-16]
 		};
 
 		if ( !handlers[ key ] ) {

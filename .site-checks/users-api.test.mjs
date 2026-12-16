@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { ERRORS, TOKEN_SCOPE as DASHBOARD_SCOPE } from '../functions/_lib/dashboard.js';
 import { TOKEN_SCOPE as ZONE_SCOPE } from '../functions/_lib/zone-settings.js';
-import { RESPONSE_VERSION, TOKEN_SCOPE, USERS_LIMIT, buildUsersReport, handleUsersRequest, transportsOf } from '../functions/_lib/users.js';
+import { RESPONSE_VERSION, REVOKE_TOKEN_SCOPE, TOKEN_SCOPE, USERS_LIMIT, buildUsersReport, handleUsersRequest, transportsOf } from '../functions/_lib/users.js';
 import { toBase64Url } from '../functions/_lib/webauthn.js';
 
 const ORIGIN = 'https://projekt.pages.dev';
@@ -38,8 +38,8 @@ const claimsOf = ( extra = {} ) => {
 	return { iss: 'https://wp.example.cz', aud: ORIGIN, scope: TOKEN_SCOPE, sub: '1', iat: time, exp: time + 300, account: '', project: 'projekt', database: '', ...extra };
 };
 
-const call = async ( method, claims = null, env = {} ) => handleUsersRequest( {
-	request: new Request( ORIGIN + '/api/users', { method, headers: claims ? { Authorization: 'Bearer ' + await sign( claims ) } : {} } ),
+const call = async ( method, claims = null, env = {}, body = undefined ) => handleUsersRequest( {
+	request: new Request( ORIGIN + '/api/users', { method, body: body === undefined ? undefined : JSON.stringify( body ), headers: { ...claims ? { Authorization: 'Bearer ' + await sign( claims ) } : {}, ...body === undefined ? {} : { 'Content-Type': 'application/json' } } } ),
 	env: { WORDPRESS_PUBLIC_KEY: publicKey, ...env },
 } );
 
@@ -56,6 +56,7 @@ const createDatabase = async () => {
 	const statement = ( sql, values = [] ) => ( {
 		bind: ( ...next ) => statement( sql, next ),
 		all: async () => ( { success: true, results: database.prepare( sql ).all( ...values ).map( ( row ) => ( { ...row } ) ), meta: {} } ),
+		run: async () => ( { success: true, meta: { changes: Number( database.prepare( sql ).run( ...values ).changes ) } } ), // [2026-12-16] odvolání aplikace
 	} );
 	return {
 		database,
@@ -80,14 +81,18 @@ test( 'trasa: CORS, metody a token se scope pro účty', async () => {
 	const preflight = await call( 'OPTIONS' );
 	assert.equal( preflight.status, 204 );
 	assert.equal( preflight.headers.get( 'Access-Control-Allow-Origin' ), '*' );
-	assert.equal( preflight.headers.get( 'Access-Control-Allow-Headers' ), 'Authorization' );
-	assert.equal( preflight.headers.get( 'Access-Control-Allow-Methods' ), 'GET' );
+	assert.equal( preflight.headers.get( 'Access-Control-Allow-Headers' ), 'Authorization, Content-Type' ); // [2026-12-16] + POST s JSON (odvolání aplikace)
+	assert.equal( preflight.headers.get( 'Access-Control-Allow-Methods' ), 'GET, POST' );
 
-	for ( const method of [ 'POST', 'DELETE', 'PATCH' ] ) {
+	for ( const method of [ 'DELETE', 'PATCH', 'PUT' ] ) {
 		const response = await call( method, claimsOf() );
 		assert.equal( response.status, 405, method );
 		assert.equal( ( await response.json() ).error, ERRORS.METHOD_NOT_ALLOWED );
 	}
+	const readTokenPost = await call( 'POST', claimsOf(), {}, { action: 'revoke-grant', grant: 'g'.repeat( 22 ), user: 'A'.repeat( 43 ) } );
+	assert.equal( readTokenPost.status, 401, 'token pro výpis aplikaci neodvolá' );
+	assert.equal( ( await readTokenPost.json() ).error, ERRORS.INVALID_TOKEN );
+	assert.equal( ( await call( 'GET', claimsOf( { scope: REVOKE_TOKEN_SCOPE } ) ) ).status, 401, 'token pro odvolání seznam nevydá' );
 
 	const anonymous = await call( 'GET' );
 	assert.equal( anonymous.status, 401 );
@@ -167,8 +172,10 @@ test( 'výpis účtů nad schématem z migrací', { skip: sqlite ? false : 'Node
 			{ id: 'klic-a1', algorithm: -8, transports: [ 'usb', 'nfc' ], backupEligible: false, backedUp: false, createdAt: 1_800_000_100, lastUsedAt: 1_800_050_000 },
 			{ id: 'klic-a2', algorithm: -7, transports: [], backupEligible: true, backedUp: true, createdAt: 1_800_000_300, lastUsedAt: 1_800_090_000 },
 		],
+		grants: [], // [2026-12-16] povolené aplikace (test níže)
 	} );
-	assert.deepEqual( bezKlice, { id: 'B'.repeat( 43 ), displayName: 'Bez klíče', createdAt: 1_800_000_200, lastUsedAt: null, sessions: 0, passkeys: [] } );
+	assert.deepEqual( bezKlice, { id: 'B'.repeat( 43 ), displayName: 'Bez klíče', createdAt: 1_800_000_200, lastUsedAt: null, sessions: 0, passkeys: [], grants: [] } );
+	assert.equal( report.grantsError, undefined );
 	assert.equal( petr.passkeys[ 0 ].algorithm, -257 );
 	assert.equal( petr.lastUsedAt, null );
 	assert.equal( petr.sessions, 1 );
@@ -198,5 +205,48 @@ test( 'celá trasa s databází: odpověď JSON bez cookies', { skip: sqlite ? f
 	const report = await response.json();
 	assert.equal( report.users.length, 1 );
 	assert.equal( report.users[ 0 ].displayName, 'Účet' );
+	database.close();
+} );
+
+test( '[2026-12-16] povolené aplikace účtů: výpis a odvolání tokenem pro jedno povolení', { skip: sqlite ? false : 'Node.js bez modulu node:sqlite' }, async () => {
+	const { database, d1 } = await createDatabase();
+	const time = Math.floor( Date.now() / 1000 );
+	const [ jana, petr ] = [ 'A'.repeat( 43 ), 'C'.repeat( 43 ) ];
+	insertUser( database, jana, 'Jana', time - 1000 );
+	insertUser( database, petr, 'Petr', time - 900 );
+	const insertToken = ( hash, kind, grant, userId, extra = {} ) => {
+		const row = { client_id: 'https://quill.p3k.io/', client_name: 'Quill', scope: 'create update', created_at: time - 500, expires_at: time + 1000, granted_at: time - 800, last_used_at: null, ...extra };
+		database.prepare( 'INSERT INTO indieauth_tokens ( token_hash, kind, grant_id, user_id, client_id, scope, created_at, expires_at, last_used_at, client_name, granted_at ) VALUES ( ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? )' )
+			.run( hash, kind, grant, userId, row.client_id, row.scope, row.created_at, row.expires_at, row.last_used_at, row.client_name, row.granted_at );
+	};
+	const [ quill, old, expired ] = [ 'q'.repeat( 22 ), 'o'.repeat( 22 ), 'e'.repeat( 22 ) ];
+	insertToken( 'h1', 'access', quill, jana, { last_used_at: time - 10 } );
+	insertToken( 'h2', 'refresh', quill, jana, { expires_at: time + 9000 } );
+	insertToken( 'h3', 'refresh', old, jana, { client_id: 'https://stara.example/', client_name: '', granted_at: null, created_at: time - 5000 } ); // před migrací 0009
+	insertToken( 'h4', 'refresh', expired, petr, { expires_at: time - 1 } );
+
+	const report = await buildUsersReport( { DB: d1 }, time );
+	const byId = Object.fromEntries( report.users.map( ( user ) => [ user.id, user ] ) );
+	assert.deepEqual( byId[ jana ].grants, [
+		{ id: quill, clientId: 'https://quill.p3k.io/', clientName: 'Quill', clientHost: 'quill.p3k.io', scopes: [ 'create', 'update' ], grantedAt: time - 800, refreshedAt: time - 500, lastUsedAt: time - 10, expiresAt: time + 9000 },
+		{ id: old, clientId: 'https://stara.example/', clientName: '', clientHost: 'stara.example', scopes: [ 'create', 'update' ], grantedAt: time - 5000, refreshedAt: time - 5000, lastUsedAt: null, expiresAt: time + 1000 },
+	], 'od nejnověji povolené, bez názvu a času povolení = čas vydání tokenu' );
+	assert.deepEqual( byId[ petr ].grants, [], 'vypršelé povolení se nevypíše' );
+	assert.ok( !JSON.stringify( report ).includes( 'h1' ), 'hashe tokenů odpověď nemá' );
+
+	const body = { action: 'revoke-grant', grant: quill, user: jana };
+	const revokeClaims = ( extra = {} ) => claimsOf( { scope: REVOKE_TOKEN_SCOPE, grant: quill, grantUser: jana, ...extra } );
+	assert.equal( ( await call( 'POST', revokeClaims( { grant: old } ), { DB: d1 }, body ) ).status, 403, 'token pro jiné povolení' );
+	assert.equal( ( await call( 'POST', revokeClaims( { grantUser: petr } ), { DB: d1 }, { ...body, user: petr } ) ).status, 404, 'povolení jiného účtu' );
+	assert.equal( ( await call( 'POST', revokeClaims(), { DB: d1 }, { ...body, action: 'smazat' } ) ).status, 400 );
+	const revoked = await call( 'POST', revokeClaims(), { DB: d1 }, body );
+	assert.equal( revoked.status, 200 );
+	assert.deepEqual( await revoked.json(), { version: RESPONSE_VERSION, revoked: true } );
+	assert.deepEqual( database.prepare( 'SELECT token_hash FROM indieauth_tokens ORDER BY token_hash' ).all().map( ( row ) => row.token_hash ), [ 'h3', 'h4' ] );
+	assert.equal( ( await call( 'POST', revokeClaims(), { DB: d1 }, body ) ).status, 404, 'podruhé už není co odvolat' );
+
+	const broken = await buildUsersReport( { DB: { ...d1, prepare: ( sql ) => sql.includes( 'indieauth_tokens' ) ? { bind: () => ( { all: async () => { throw new Error( 'D1_ERROR: no such column: client_name' ); } } ) } : d1.prepare( sql ) } }, time );
+	assert.equal( broken.users.length, 2, 'bez migrace 0009 účty zůstanou' );
+	assert.match( broken.grantsError, /0009/ );
 	database.close();
 } );

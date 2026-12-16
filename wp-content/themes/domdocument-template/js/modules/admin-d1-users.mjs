@@ -10,7 +10,7 @@ LIST:'data-d1-users-list',
 ORPHANS:'data-d1-users-orphans',
 });
 const ROW_STATES=Object.freeze({LINKED:'linked',UNLINKED:'unlinked',ORPHAN:'orphan'});
-const ACTIONS=Object.freeze({PAIR:'pair',UNLINK:'unlink'});
+const ACTIONS=Object.freeze({PAIR:'pair',UNLINK:'unlink',REVOKE:'revoke'});
 const DIALOGIC_MODULES=['./dialogic/0.2.0/modules/string/hashCode.mjs','./dialogic/0.2.0/dialogic.mjs'];
 const LOADED_ATTRIBUTE='data-module-loaded';
 const FAILED_ATTRIBUTE='data-module-failed';
@@ -130,6 +130,61 @@ throw new PageError(text('tokenRequest',text('invalid')));
 }
 return data.token;
 };
+const requestRevokeToken=async function(accountId,grantId)
+{
+const data=await ajax({
+action:settings.revokeTokenAction,
+[settings.nonceName]:settings.revokeNonce,
+[settings.fields.grant]:grantId,
+[settings.fields.account]:accountId,
+},'revokeTokenRequest');
+if(typeof data?.token!=='string'){
+throw new PageError(text('revokeTokenRequest',text('invalid')));
+}
+return data.token;
+};
+const postRevoke=async function(token,accountId,grantId)
+{
+let response;
+try{
+response=await fetch(settings.endpoint,{
+method:'POST',
+headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+body:JSON.stringify({action:settings.revokeAction,grant:grantId,user:accountId}),
+credentials:'omit',
+referrerPolicy:'no-referrer',
+cache:'no-store',
+signal:AbortSignal.timeout(settings.timeout),
+});
+}catch(error){
+throw new PageError(error?.name==='TimeoutError'?text('timeout',Math.round(settings.timeout/1000)):text('network',settings.endpoint));
+}
+let data=null;
+try{
+data=await response.json();
+}catch{
+data=null;
+}
+if(!response.ok){
+if(typeof data?.error==='string'){
+throw new PageError(codeText(data.error,String(data.message??'')),data.error);
+}
+throw new PageError(text('http',response.status));
+}
+if(data?.revoked!==true){
+throw new PageError(text('invalid'));
+}
+};
+const grantsOf=(grants)=>(Array.isArray(grants)?grants:[]).filter((grant)=>stringOf(grant?.id)!=='').map((grant)=>({
+id:grant.id,
+clientId:stringOf(grant.clientId),
+clientName:stringOf(grant.clientName),
+clientHost:stringOf(grant.clientHost),
+scopes:Array.isArray(grant.scopes)?grant.scopes.filter((scope)=>typeof scope==='string'):[],
+grantedAt:timeOf(grant.grantedAt),
+lastUsedAt:timeOf(grant.lastUsedAt),
+expiresAt:timeOf(grant.expiresAt),
+}));
 const fetchReport=async function(token)
 {
 let response;
@@ -166,6 +221,7 @@ return{
 totals:{users:Number(data.totals?.users)||0,passkeys:Number(data.totals?.passkeys)||0,sessions:Number(data.totals?.sessions)||0},
 truncated:data.truncated===true,
 limit:Number(data.limit)||data.users.length,
+grantsError:stringOf(data.grantsError),
 users:data.users.filter((user)=>stringOf(user?.id)!=='').map((user)=>({
 id:user.id,
 displayName:stringOf(user.displayName),
@@ -181,6 +237,7 @@ backedUp:passkey?.backedUp===true,
 createdAt:timeOf(passkey?.createdAt),
 lastUsedAt:timeOf(passkey?.lastUsedAt),
 })),
+grants:grantsOf(user.grants),
 })),
 };
 };
@@ -259,7 +316,9 @@ return;
 }
 const task=button.dataset.action===ACTIONS.PAIR
 ?this.#pair(button.dataset.account??'')
-:this.#unlink(Number(button.dataset.user),button.dataset.account??'');
+:(button.dataset.action===ACTIONS.REVOKE
+?this.#revoke(button.dataset.account??'',button.dataset.grant??'')
+:this.#unlink(Number(button.dataset.user),button.dataset.account??''));
 task.catch((error)=>
 {
 console.error(error);
@@ -317,6 +376,9 @@ try{
 this.#report=await fetchReport(await requestToken());
 this.#loadError='';
 this.#status(text('loaded',formatTime(Math.floor(Date.now()/1000))));
+if(this.#report.grantsError!==''){
+this.#notice(settings.classes.noticeWarning,text('grantsError',this.#report.grantsError));
+}
 }catch(error){
 if(!(error instanceof PageError)){
 console.error(error);
@@ -350,6 +412,10 @@ plural('summaryUsers',this.#report.totals.users)+' ('+text('summaryLinked',forma
 plural('summaryPasskeys',this.#report.totals.passkeys),
 plural('summarySessions',this.#report.totals.sessions),
 ];
+const grantCount=this.#report.users.reduce((sum,account)=>sum+account.grants.length,0);
+if(grantCount){
+parts.push(plural('summaryGrants',grantCount));
+}
 const notes=[];
 if(this.#report.truncated){
 notes.push(text('truncated',formatNumber(this.#report.users.length),formatNumber(this.#report.totals.users)));
@@ -386,13 +452,16 @@ account.createdAt!==null?element('p',[muted],[text('registered',formatTime(accou
 const passkeys=account.passkeys.length
 ?element('ul',[settings.classes.passkeys],account.passkeys.map((passkey)=>this.#passkeyItem(passkey)))
 :element('p',[muted],[text('noPasskeys')]);
+const grants=account.grants.length
+?[element('p',[],[element('strong',[],[text('grantsTitle')])]),element('ul',[settings.classes.passkeys],account.grants.map((grant)=>this.#grantItem(account,grant)))]
+:[];
 const activity=element('td',[],[
 element('p',[],[account.lastUsedAt!==null?text('lastLogin',formatTime(account.lastUsedAt)):text('neverLoggedIn')]),
 element('p',[muted],[account.sessions>0?plural('sessions',account.sessions):text('noSessions')]),
 ]);
 const row=element('tr',[settings.classes.statePrefix+(user?ROW_STATES.LINKED:ROW_STATES.UNLINKED)],[
 name,
-element('td',[],[passkeys]),
+element('td',[],[passkeys,...grants]),
 activity,
 element('td',[],user?this.#linkedCell(user):this.#pairCell(account)),
 ]);
@@ -413,6 +482,75 @@ element('strong',[],[algorithm]),algorithm?' · ':'',kind,transports?' · '+tran
 element('br'),
 element('span',[settings.classes.muted],[shortId(passkey.id,'passkeyIdTitle'),' · ',facts]),
 ]);
+}
+#grantItem(account,grant)
+{
+const name=grant.clientName||grant.clientHost||grant.clientId;
+const title=/^https?:\/\//i.test(grant.clientId)?element('a',[],[name]):element('strong',[],[name]);
+if(title instanceof HTMLAnchorElement){
+title.href=grant.clientId;
+title.rel='noopener noreferrer';
+title.target='_blank';
+}
+const scopes=grant.scopes.map((scope)=>settings.texts.scopeNames?.[scope]??scope).join(', ');
+const facts=[
+grant.grantedAt!==null?text('grantGranted',formatTime(grant.grantedAt)):'',
+grant.lastUsedAt!==null&&grant.lastUsedAt>0?text('grantUsed',formatTime(grant.lastUsedAt)):text('grantNeverUsed'),
+].filter(Boolean).join(' · ');
+let control;
+if(settings.canRevoke){
+const button=element('button',[settings.classes.button],[text('revoke')]);
+button.type='button';
+button.dataset.action=ACTIONS.REVOKE;
+button.dataset.account=account.id;
+button.dataset.grant=grant.id;
+button.setAttribute('aria-label',text('revokeLabel',name,account.displayName));
+control=button;
+}else{
+control=element('span',[settings.classes.muted],[text('cannotRevoke')]);
+}
+return element('li',[],[
+title,grant.clientName&&grant.clientHost?element('span',[settings.classes.muted],[' ('+grant.clientHost+')']):'',
+scopes?' · '+text('grantScopes',scopes):'',
+element('br'),
+element('span',[settings.classes.muted],[facts]),' ',control,
+]);
+}
+async #revoke(accountId,grantId)
+{
+const account=this.#report?.users.find((item)=>item.id===accountId);
+const grant=account?.grants.find((item)=>item.id===grantId);
+if(!account||!grant){
+return;
+}
+const name=grant.clientName||grant.clientHost||grant.clientId;
+if(!await this.#confirm(text('revokeTitle'),[element('p',[],[text('revokeMessage',name,account.displayName)])],text('revokeConfirm'))){
+return;
+}
+this.#setBusy(true);
+this.#status(text('working'));
+let reload=false;
+try{
+await postRevoke(await requestRevokeToken(accountId,grantId),accountId,grantId);
+account.grants=account.grants.filter((item)=>item.id!==grantId);
+this.#notice(settings.classes.noticeSuccess,text('revoked',name,account.displayName));
+}catch(error){
+if(!(error instanceof PageError)){
+console.error(error);
+}
+reload=error instanceof PageError&&error.code==='not-found';
+this.#notice(reload?settings.classes.noticeWarning:settings.classes.noticeError,reload?text('revokeNotFound'):(error instanceof PageError?text('saveFailed',error.message):text('unexpectedError')));
+}finally{
+this.#status('');
+this.#setBusy(false);
+this.#render();
+}
+if(reload){
+await this.load();
+if(!this.#loadError){
+this.#notice(settings.classes.noticeWarning,text('revokeNotFound'));
+}
+}
 }
 #userLink(user)
 {

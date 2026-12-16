@@ -40,6 +40,14 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `functions/api/activitypub-comments.js`, `functions/api/dashboard/activitypub.js`, `functions/_lib/activitypub-admin.js` | [2026-12-10] odpovědi z fediverza pro komentáře WordPressu a počty pro widget „Fediverzum“ na nástěnce (sekce „Fediverzum (ActivityPub)“, část „Pro WordPress: komentáře a nástěnka“ níže) |
 | `.site-checks/activitypub-keygen.mjs` | [2026-12-10] klíče RSA účtu webu (veřejný pro WordPress, soukromý pro Cloudflare) a token rozesílání |
 | `.site-checks/activitypub-deliver.mjs`, `.github/workflows/activitypub-delivery.yml` | [2026-12-10] rozesílání po nasazení a každé 2 hodiny – **export je dává jen se zapnutým fediverzem** |
+| `migrations/0007_ddt_micropub_updates.sql` | [2026-12-15] Micropub fáze 2: příspěvky pro `q=source` a úpravy (`micropub_sources`), fronta úprav, smazání a obnovení pro WordPress (`micropub_actions`), revize stavu (sekce „Publikování z aplikací“ níže) |
+| `functions/api/webmention-send.js`, `functions/_lib/webmention-send.js`, `migrations/0008_ddt_webmention_send.sql` | [2026-12-15] odesílání zmínek (Webmention) z článků statického webu – stav článků, fronta, výsledky (sekce „Odesílání zmínek (Webmention)“ níže) |
+| `.site-checks/webmention-send.test.mjs` | [2026-12-15] testy odesílání zmínek (hledání adresy pro zmínky, synchronizace seznamu nad schématem z `migrations/`, fronta, skript workflow) |
+| `.site-checks/webmention-send.mjs`, `.github/workflows/webmention-sending.yml` | [2026-12-15] odesílání po nasazení a každých 6 hodin – **export je dává jen se zapnutým odesíláním zmínek** |
+| `migrations/0009_ddt_indieauth_apps.sql` | [2026-12-16] přehled povolených aplikací: název aplikace u kódů a tokenů, čas povolení (sekce „Publikování z aplikací“, část „Povolené aplikace“ níže) |
+| `functions/api/websub/[id].js`, `queue.js`, `renew.js`, `functions/_lib/websub.js`, `migrations/0010_ddt_websub.sql` | [2026-12-16] novinky zpřátelených webů od hubů WebSub – adresy pro huby, fronta pro WordPress, obnovení odběrů (sekce „Novinky zpřátelených webů (WebSub)“ níže) |
+| `.site-checks/websub.test.mjs` | [2026-12-16] testy příjmu novinek (odběr, ověření, podpis, limity, vyzvednutí, obnovení a odhlášení nad schématem z `migrations/`) |
+| `.site-checks/websub-renew.mjs`, `.github/workflows/websub-renewal.yml` | [2026-12-16] obnovení odběrů dvakrát denně – **export je dává jen se zapnutým příjmem novinek** |
 
 Složky `functions/` a `migrations/` i soubory `.gitignore` a `wrangler.toml` pochází ze šablony
 (`static-export/repository/`, `wrangler.toml` z nastavení), každý export je přepíše – měnit je ve WordPressu.
@@ -162,6 +170,7 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `ACTIVITYPUB_ACTOR` | – | [2026-12-10] adresa profilu účtu webu ve fediverzu (`https://<doména>/activitypub/actor.json`, zároveň ID účtu); bez ní Functions fediverza odpoví 404. **Zapisuje ji export** se zapnutou volbou „Účet webu ve fediverzu“ (sekce „Fediverzum (ActivityPub)“) |
 | `ACTIVITYPUB_PRIVATE_KEY` | – | [2026-12-10] **tajná** proměnná: soukromý klíč RSA (PKCS#8 PEM, i na jednom řádku s `\n`) k veřejnému klíči v profilu – podpisy HTTP. Vytvoří ho `.site-checks/activitypub-keygen.mjs` |
 | `ACTIVITYPUB_DELIVERY_TOKEN` | – | [2026-12-10] **tajná** proměnná: token, kterým workflow volá `/api/activitypub/deliver`; stejná hodnota je v tajemstvích repozitáře na GitHubu |
+| `WEBSUB_ORIGIN` | – | [2026-12-16] hlavní adresa webu (`https://<doména>`), na kterou huby WebSub doručují novinky zpřátelených webů; bez ní trasy `/api/websub/*` odpoví 404. **Zapisuje ji export** se zapnutou volbou „Přijímat novinky zpřátelených webů (WebSub)“ (sekce „Novinky zpřátelených webů (WebSub)“) |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
 
@@ -377,6 +386,15 @@ z Cloudflare D1** ve WordPressu: seznam účtů z D1 s přístupovými klíči, 
   jen token.
 - Párování je **jen ve WordPressu** (metadata uživatele `ddtPasskeyUserId`, kdo a kdy spároval v `ddtPasskeyLinkedBy`),
   seznam z D1 se ve WordPressu neukládá.
+- [2026-12-16] Každý účet má navíc `grants` – povolené aplikace (IndieAuth): `[ { id, clientId, clientName, clientHost,
+  scopes, grantedAt, refreshedAt, lastUsedAt, expiresAt } ]` (`grantOf()` v `functions/_lib/indieauth.js`). Když je
+  nejde přečíst (chybí migrace 0006 nebo 0009), mají účty `grants: []` a odpověď navíc `grantsError` s textem chyby –
+  seznam účtů funguje dál. `version` zůstala.
+- [2026-12-16] `POST /api/users` `{ action: "revoke-grant", grant, user }` odvolá povolenou aplikaci účtu (smaže všechny
+  tokeny povolení). Jen s tokenem WordPressu se `scope` = `ddt-users-revoke` a údaji `grant` a `grantUser` stejnými jako
+  v těle – token vydá WordPress pro jedno povolení oprávněnému `edit_users`, `ddt-users` tu neplatí a naopak.
+  Odpověď `{ version, revoked: true }`, neznámé nebo cizí povolení 404 `not-found`. Tohle je jediný zápis
+  do D1 z této trasy.
 
 Nastavení: nic navíc – stačí export a nasazení (`WORDPRESS_PUBLIC_KEY` zapisuje export, vazbu `DB` má projekt pro
 přihlašování). Lokálně `npx wrangler@4.168.0 pages dev .` – token s `aud` = lokální adresa.
@@ -807,7 +825,8 @@ Volba ve WordPressu: Nastavení → Standalone template parts & options → sekc
 do `_headers` hlavičku `Link` úvodní stránky se čtyřmi službami níže a vytvoří stránku souhlasu `/povoleni-aplikace/`.
 Bez `MICROPUB_ORIGIN` odpoví všechny trasy 404. Kód: `functions/_lib/indieauth.js` a `micropub.js`, tabulky
 `indieauth_codes`, `indieauth_tokens`, `micropub_posts` a `micropub_media` v `migrations/0006_ddt_micropub.sql` (kódy
-a tokeny jen jako SHA-256). Podrobně README šablony, sekce stejného názvu.
+a tokeny jen jako SHA-256; [2026-12-16] název aplikace a čas povolení v `0009_ddt_indieauth_apps.sql`). Podrobně README
+šablony, sekce stejného názvu.
 
 | Trasa | Co dělá |
 |---|---|
@@ -818,11 +837,13 @@ a tokeny jen jako SHA-256). Podrobně README šablony, sekce stejného názvu.
 | `POST /api/indieauth/token` | `grant_type=authorization_code` (PKCE, `client_id` a `redirect_uri` jako u žádosti, kód 10 minut a jednou) nebo `refresh_token` (vymění oba tokeny, oprávnění jen stejná nebo menší) → `{ access_token, token_type, scope, me, expires_in, refresh_token }` (s oprávněním `profile` i `profile`); starší `action=revoke` taky |
 | `POST /api/indieauth/revoke` | odvolá token i celé povolení (přístupový i obnovovací token), vždy 200 |
 | `POST /api/indieauth/introspect` | stav tokenu (`active`, `me`, `client_id`, `scope`, `exp`) – jen s tokenem v `Authorization: Bearer` |
-| `GET /api/micropub?q=config` | `{ "media-endpoint", "syndicate-to": [], "post-types" }` (media endpoint jen s vazbou `UPLOADS`); `q=syndicate-to` taky, `q=source` zatím 400 |
-| `POST /api/micropub` | nový příspěvek (`h=entry`): `application/x-www-form-urlencoded`, JSON (`type`, `properties`, `content: [{ html }]`, `photo: [{ value, alt }]`) nebo `multipart/form-data` s fotkami (nejvýš 50 MB, vyžaduje `Content-Length`). Oprávnění `create` (nebo `draft` = vždy koncept) → **202** + `Location` (předpovězená adresa) |
+| `POST /api/indieauth/grants` | [2026-12-16] povolené aplikace přihlášeného (profil ve widgetu přihlašování): jen ze stejné adresy (`Origin`) s cookie relace, JSON `{ action: list }` → `{ author, grants }`, `{ action: revoke, grant }` → totéž po odvolání (cizí nebo neznámé povolení 404 `not-found`); nepřihlášený 401 `unauthenticated` |
+| `GET /api/micropub?q=config` | `{ "media-endpoint", "syndicate-to": [], "post-types", q }` (media endpoint jen s vazbou `UPLOADS`; [2026-12-15] typ `reply`, `q: [config, syndicate-to, source]`); `q=syndicate-to` taky |
+| `GET /api/micropub?q=source&url=…` | [2026-12-15] příspěvek k úpravě `{ type: ["h-entry"], properties }`, s `properties[]=…` jen vybrané vlastnosti `{ properties }`. Jen účet z `editors` (jinak 403), smazaný příspěvek 400, neznámý 400 |
+| `POST /api/micropub` | nový příspěvek (`h=entry`): `application/x-www-form-urlencoded`, JSON (`type`, `properties`, `content: [{ html }]`, `photo: [{ value, alt }]`) nebo `multipart/form-data` s fotkami (nejvýš 50 MB, vyžaduje `Content-Length`). Oprávnění `create` (nebo `draft` = vždy koncept) → **202** + `Location` (předpovězená adresa). [2026-12-15] `action=update` (JSON `replace` / `add` / `delete`), `delete`, `undelete` → **200** `{ status: accepted \| unchanged, url, message }` |
 | `POST /api/micropub/media` | media endpoint: pole `file`, oprávnění `media` nebo `create` → **201** + `Location` |
 | `GET /api/micropub/media/<uuid>.<přípona>` | fotka z R2 (`nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, cache na rok) |
-| `GET /api/micropub/queue` | příspěvky pro WordPress – jen s tokenem WordPressu (scope `ddt-micropub`), jen na `*.pages.dev` (je v `ADMIN_API_PATHS`) |
+| `GET /api/micropub/queue` | příspěvky pro WordPress – jen s tokenem WordPressu (scope `ddt-micropub`), jen na `*.pages.dev` (je v `ADMIN_API_PATHS`); [2026-12-15] `?kind=actions` = úpravy, smazání a obnovení, `POST` = stav příspěvků z WordPressu |
 
 **Token** smí být v hlavičce `Authorization: Bearer` i v poli `access_token` těla (Micropub to vyžaduje), u `GET` i v adrese.
 Chyby ve tvaru specifikací: `{ error, error_description }` – `unauthorized` / `invalid_token` 401, `insufficient_scope`
@@ -831,8 +852,11 @@ Chyby ve tvaru specifikací: `{ error, error_description }` – `unauthorized` /
 
 **Nový příspěvek:** podporované vlastnosti `name`, `content` (text nebo HTML), `summary`, `category` (adresy osob se
 vynechají), `photo` (adresa nebo soubor v multipart, nejvýš 10), `published`, `post-status` (`published` / `draft`),
-`visibility` (`public` / `private`; `unlisted` 400), příkazy `mp-slug`. Odpovědi, lajky, sdílení, záložky, citace, RSVP,
-video, audio a check-in → 400 s vysvětlením, `action=update|delete|undelete` taky. Adresa: slug z `mp-slug`, názvu nebo
+`visibility` (`public` / `private`; `unlisted` 400), příkazy `mp-slug`, [2026-12-15] `in-reply-to` (jedna adresa,
+`{ value }` nebo citace h-cite s `url`), [2026-12-16] `like-of`, `repost-of`, `bookmark-of` stejně (`REACTION_PROPERTIES`;
+nejvýš jedna reakce na příspěvek, lajk, sdílení a záložka smí být bez názvu a textu – adresa pak začíná `libi-se`,
+`sdileni`, `zalozka`; `q=config` je uvádí v `post-types`). Citace, RSVP, video, audio a check-in → 400
+s vysvětlením. Adresa: slug z `mp-slug`, názvu nebo
 prvních slov textu (jako `sanitize_title()` WordPressu), rezervovaná slova a čistá čísla dostanou `-1`, obsazená adresa
 (v D1 nebo soubor nasazeného webu – `env.ASSETS`) `-2` až `-20`; struktura odkazů s `%post_id%`, `%category%` apod. adresu
 předpovědět neumí – `Location` je pak úvodní stránka. Limity: 50 příspěvků za 24 h na účet, 200 celkem (429), 100 fotek
@@ -845,11 +869,123 @@ path, url, slug, status, published, receivedAt, properties } ], next: { after },
 (WordPress si pamatuje kurzor a `uid`). **S přesměrováním `.pages.dev` založeným před 11. 12. 2026 kliknout v nástroji
 Nastavení Cloudflare na „Opravit přesměrování“.**
 
+**[2026-12-15] Úpravy, smazání a obnovení** (migrace `0007_ddt_micropub_updates.sql`): Function příspěvky z WordPressu
+sama nezná – export jí je zapíše (`POST /api/micropub/queue`, tělo nejvýš 4 MiB a 200 příspěvků, vlastnosti jednoho
+nejvýš 1 MB): `{ version: 1, revision, appliedAction, reset, sources: [ { url, uid, postId, editors, properties,
+deleted } ], removed: [ url… ] }` → `{ version, stored, removed, replayed }`. `revision` je náhodné ID stavu ve WordPressu
+– jiné než v D1 (`micropub_state`) = WordPress pošle všechno znovu s `reset: true` (Function nejdřív smaže příspěvky
+zapsané WordPressem, nové z aplikací zůstanou). Akce, které WordPress ještě neprovedl (ID nad `appliedAction`), Function po zápisu promítne znovu
+(`replayed`), aby je zápis stavu z WordPressu nepřepsal. Nový příspěvek z aplikace Function zapíše do `micropub_sources`
+hned při vytvoření.
+
+Úprava z aplikace: oprávnění `update` (zveřejnění konceptu navíc `create` – jinak 403 `insufficient_scope`), `delete`,
+`undelete` (nebo `delete`); účet musí být v `editors` příspěvku (403 `forbidden`). Upravit jde `name`, `content`,
+`summary`, `category`, `photo`, `in-reply-to`, [2026-12-16] `like-of`, `repost-of`, `bookmark-of` (po úpravě nejvýš
+jedna reakce), `post-status` a `visibility` (`UPDATABLE_PROPERTIES`, ostatní 400); `add`
+u vlastnosti s jednou hodnotou jen tam, kde hodnota zatím není. Akce jde do `micropub_actions` a hned do
+`micropub_sources` (`q=source` ji ukáže); limit 200 akcí za 24 h na účet (429). WordPress si akce stáhne
+`GET /api/micropub/queue?kind=actions&after=&limit=` → `{ version, generatedAt, origin, kind: "actions",
+sourcesRevision, items: [ { id, url, uid, postId, userId, clientId, action, operations, createdAt } ], next: { after },
+more }` a provede je při exportu (README šablony, „Úpravy, smazání a q=source“). Nová cesta pro WordPress není –
+„Opravit přesměrování“ není potřeba.
+
+**[2026-12-16] Povolené aplikace** (migrace `0009_ddt_indieauth_apps.sql`): tokeny jednoho souhlasu mají stejné
+`grant_id` (obnovení je vymění, povolení zůstane). Stránka souhlasu při povolení zjistí název aplikace (JSON metadata
+`client_name`, nebo h-app) a ten jde s kódem do tokenů (`client_name`), `granted_at` = čas souhlasu (obnovení ho přenese).
+Přehled (`listGrants()`) = platná povolení seskupená podle `grant_id`, nejnověji povolená první, nejvýš 100 na účet;
+povolení před migrací mají název prázdný a čas povolení = vydání posledního tokenu. Odvolání (`revokeGrant()`) smaže
+všechny tokeny povolení, jen svého účtu. Používá ho widget přihlašování (`POST /api/indieauth/grants`) a stránka
+Uživatelé z Cloudflare D1 ve WordPressu (`POST /api/users`, sekce „Účty z D1 ve WordPressu“). Žádná nová cesta pro
+WordPress – „Opravit přesměrování“ není potřeba.
+
+## Odesílání zmínek (Webmention) – [2026-12-15]
+
+Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – zmínky z jiných webů** →
+**Odesílat zmínky (Webmention)** (Jen odpovědi / Odpovědi a všechny odkazy na jiné weby v textu článků; [2026-12-16]
+„Jen reakce“ / „Reakce a všechny odkazy…“ – i lajky, sdílení a záložky). Export pak
+zapíše seznam `webmention/outbox.json` – `{ version: 1, origin, mode, sources: [ { url, version, targets: [ … ] } ] }`
+(zveřejněné články statického webu, verze = čas poslední úpravy, cíle = reakce – odpověď, [2026-12-16] lajk, sdílení,
+záložka – a podle režimu i odkazy na jiné weby,
+seřazené) – a do repozitáře workflow `.github/workflows/webmention-sending.yml` se skriptem
+`.site-checks/webmention-send.mjs`. Kód: `functions/_lib/webmention-send.js`, tabulky `wm_sources` (poslední známý
+stav článků), `wm_outbox` (fronta, dvojice zdroj → cíl je unikátní), `wm_log` (posledních 1 000 výsledků) a `wm_state`
+v `migrations/0008_ddt_webmention_send.sql`. Podrobně README šablony, „Odpovědi a odesílání zmínek (Webmention)“.
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/webmention-send` | jedno kolo: synchronizace seznamu (nejvýš 25 změněných článků) a odeslání nejvýš 5 zmínek → `{ version, mode, sync, syncError, sent, noEndpoint, retry, failed, results, remaining, scheduled }`; `remaining > 0` = volat znovu. Bez seznamu na webu 404 `not-configured`, chybějící migrace 503 s nápovědou. Jen na hlavní adrese webu nebo `localhost` (jinak 403), bez tokenu |
+
+**Synchronizace:** nový článek → zmínka všem cílům; jiná verze → starým i novým cílům (příjemce ověří zdroj znovu
+a odebraný odkaz smaže – specifikace 3.1.3); článek, který v seznamu není → starým cílům (dostanou 404 / 410); stejná verze
+s jinými cíli (změna režimu) → jen zapsat. **Úplně první běh jen zapíše stav.** Otisk zpracovaného seznamu se pamatuje
+(`wm_state`), další volání pak tabulku článků nečtou.
+
+**Odeslání** (specifikace 3.1.2 a 3.1.3): stáhne cíl (nejvýš 1 MB, sleduje přesměrování), adresa pro zmínky z hlavičky
+`Link` s `rel="webmention"`, jinak z prvního `<link>` nebo `<a>` s `rel="webmention"` v pořadí dokumentu (bez komentářů
+a obsahu `<script>`, `<style>`, `<template>`…); relativní adresa podle adresy cíle po přesměrování, prázdný `href` = cíl
+sám, parametry dotazu zůstanou. Pak `POST` `source` + `target` (`application/x-www-form-urlencoded`), 2xx = odesláno.
+Cíl bez adresy pro zmínky = `no-endpoint` (konec). Chyba sítě, 408, 429 a 5xx = znovu za 10 min × 2^pokus (nejvýš
+24 h, po 6 pokusech konec), jiné 4xx a přesměrování odpovědi na `POST` = konec hned. Adresy na `localhost`, v privátních
+sítích, `.local`, `.internal`, `.lan`, `home.arpa` a bez tečky se odmítnou. Položky si volání zamkne na 2 minuty
+(`UPDATE … RETURNING`), souběžná volání nic nepošlou dvakrát. Limity Workers Free (50 podrequestů, 50 dotazů D1 a ~10 ms
+CPU na volání) drží malé dávky a hromadné příkazy D1 přes `json_each()`.
+
+**Workflow** „Odesílání zmínek (Webmention)“: po úspěšném „Kontroly a zveřejnění statického webu“ počká, až je na webu
+stejný `webmention/outbox.json` jako v repozitáři, pak volá trasu (nejvýš 40 kol), dokud `remaining` není 0; souhrn
+v běhu workflow. Každých 6 hodin a ručně bez čekání (opakování odložených zmínek). Tajemství nepotřebuje.
+
+Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, `npx wrangler@4.168.0 pages dev .` a `curl -X POST
+http://localhost:8788/api/webmention-send` (skript bere adresu webu ze seznamu a jen `https://`). Testy: `cd .site-checks
+&& node --test webmention-send.test.mjs`.
+
 Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, do `.dev.vars` `MICROPUB_ORIGIN=http://localhost:8788`
 a `MICROPUB_AUTHORS=<ID účtu z tabulky users>`, pak `npx wrangler@4.168.0 pages dev .` a `curl
 http://localhost:8788/api/indieauth/metadata`. Aplikace na `127.0.0.1` / `localhost` Function nestahuje (údaje aplikace
 na počítači uživatele z Cloudflare nejsou vidět) – adresa pro návrat pak musí být na stejné adrese jako aplikace.
 Testy: `cd .site-checks && node --test micropub.test.mjs`.
+
+## Novinky zpřátelených webů (WebSub) – [2026-12-16]
+
+Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – novinky zpřátelených webů
+(WebSub)** → **Přijímat novinky zpřátelených webů (WebSub)**. Hub ([WebSub](https://www.w3.org/TR/websub/), dříve
+PubSubHubbub) novinku feedu rozešle odběratelům hned po zveřejnění, potřebuje k tomu ale veřejnou a stále dostupnou adresu.
+Tou je statický web: Functions novinky uloží do D1 a WordPress na počítači autora si je vyzvedne, až běží. Export zapíše do
+`wrangler.toml` proměnnou `WEBSUB_ORIGIN` (hlavní adresa webu `https://doména`) a do repozitáře dá workflow
+`.github/workflows/websub-renewal.yml` se skriptem `.site-checks/websub-renew.mjs`. Bez `WEBSUB_ORIGIN` odpoví všechny
+trasy 404. Kód: `functions/_lib/websub.js`, tabulky `websub_subscriptions`, `websub_deliveries` a `websub_state`
+v `migrations/0010_ddt_websub.sql`. Podrobně README šablony, „Novinky zpřátelených webů (WebSub)“.
+
+| Trasa | Kdo ji volá | Co dělá |
+|---|---|---|
+| `GET /api/websub/<id>` | hub | ověření odběru: na `hub.mode=subscribe` se správným feedem vrátí `hub.challenge` a zapíše platnost (`hub.lease_seconds`), na `unsubscribe` jen u feedu, který už WordPress nechce; `hub.mode=denied` zapíše odmítnutí. Neznámé `<id>` nebo feed = 404 |
+| `POST /api/websub/<id>` | hub | novinka. Uloží se jen s platným podpisem `X-Hub-Signature` (HMAC SHA-1, 256, 384 nebo 512 s tajným klíčem odběru); bez něj odpoví 2xx, ale tělo zahodí a chybu zapíše k odběru (specifikace, 8. kapitola). Stejné tělo podruhé se neuloží |
+| `POST /api/websub/queue` | WordPress | token podepsaný WordPressem (scope `ddt-websub`), tělo `{ subscriptions: [ { topic, hub } ], acknowledge: [ id ] }` → `{ version, generatedAt, origin, subscriptions, items, more }`. `subscriptions` je úplný seznam feedů (chybí = beze změny, `[]` = odhlásit vše), `acknowledge` smaže zpracované novinky. `GET` = totéž beze změn |
+| `POST /api/websub/renew` | workflow | pošle hubům žádosti, které jsou na řadě, a vrátí počty. Jen na hlavní adrese webu nebo `localhost`, bez tokenu (nic nevyzradí a hubům pošle jen to, co je na řadě) |
+
+`/api/websub/queue` volá WordPress na `https://<projekt>.pages.dev` (na vlastní doméně by token neplatil), proto je
+v `ADMIN_API_PATHS` (`functions/_lib/zone-settings.js`) mezi cestami, které se z `.pages.dev` nepřesměrují – **po prvním
+nasazení klikněte ve WordPressu v Nástroje → Nastavení Cloudflare na „Opravit přesměrování“**. Huby a workflow používají
+vlastní doménu.
+
+**Odběr:** nový feed dostane náhodné `<id>` (32 bajtů – adresu zná jen hub) a tajný klíč, Function pošle hubu žádost
+(`hub.mode=subscribe`, `hub.lease_seconds` 10 dní) a hub ji ověří. Platnost určí hub; žádost o prodloužení jde v polovině
+platnosti – při synchronizaci s WordPressem, jinak z workflow dvakrát denně. Neověřená žádost se opakuje za
+10 minut, 1, 6 a 24 hodin, odmítnutá za 24 hodin. Feed, který WordPress v seznamu už nemá, se u hubu odhlásí. Když se WordPress neozve 180 dní,
+odběry se přestanou obnovovat a samy skončí. Nejvýš 50 odběrů a 20 žádostí hubům na jedno volání (Workers Free dovolí 50
+odchozích požadavků). Hub musí být na `https` a ani on, ani feed nesmí být v privátní síti nebo na tomto webu.
+
+**Novinky:** nejvýš 200 a 6 MB na odběr, pak ustoupí nejstarší (`dropped` u odběru). Tělo nad 1 MB se neukládá, zůstane
+jen záznam s `body: null` = „načti celý feed“; stejný záznam vznikne, když odběr začne nebo když vypršel a začal znovu
+(novinky z té doby hub nepošle). WordPress dostane nejvýš 50 novinek a 4 MB najednou, nejstarší první, a smažou se až po
+potvrzení v dalším volání – přerušené vyzvednutí o nic nepřijde.
+
+**Když hub odběr nepotvrdí:** chyba je u webu v Příspěvky → Zpřátelené weby. Nejčastěji hub zastaví ochrana domény –
+Bot Fight Mode nebo režim „Pod útokem“ po něm chtějí ověření prohlížeče, které stroj nesplní (Security → Events, cesta
+`/api/websub/`), nebo omezení počtu požadavků na API.
+
+Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, do `.dev.vars` `WEBSUB_ORIGIN=http://localhost:8788`,
+`npx wrangler@4.168.0 pages dev .` (skutečný hub se na `localhost` nedostane, `http://localhost` je ale povolený i pro hub
+– dá se zkoušet s vlastním). Testy: `cd .site-checks && node --test websub.test.mjs`.
 
 ## Jak to funguje
 

@@ -4,7 +4,8 @@ xmlns:wfw="http://wellformedweb.org/CommentAPI/"
 xmlns:dc="http://purl.org/dc/elements/1.1/"
 xmlns:atom="http://www.w3.org/2005/Atom"
 xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
-xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
+xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+xmlns:podcast="https://podcastindex.org/namespace/1.0">
 <channel>
 <title>Organizations &#8211; iiic.dev</title>
 <atom:link href="https://iiic.dev/organization/feed/index.xml" rel="self" type="application/rss+xml"/>
@@ -17,6 +18,8 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <sy:updateFrequency>
 	1	</sy:updateFrequency>
 <generator>https://wordpress.org/?v=7.2</generator>
+<podcast:medium>blog</podcast:medium>
+<podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
 <item>
 <title>Self: Custom organization (auto created)</title>
 <link>https://iiic.dev/organization/self-custom-organization-auto-created/</link>
@@ -26,6 +29,7 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <description><![CDATA[obsah… vyplnit sem typografii]]></description>
 <content:encoded><![CDATA[<p>obsah… vyplnit sem typografii</p>
 ]]></content:encoded>
+<podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
 </item>
 </channel>
 </rss>

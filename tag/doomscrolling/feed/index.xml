@@ -4,7 +4,8 @@ xmlns:wfw="http://wellformedweb.org/CommentAPI/"
 xmlns:dc="http://purl.org/dc/elements/1.1/"
 xmlns:atom="http://www.w3.org/2005/Atom"
 xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
-xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
+xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+xmlns:podcast="https://podcastindex.org/namespace/1.0">
 <channel>
 <title>doomscrolling &#8211; iiic.dev</title>
 <atom:link href="https://iiic.dev/tag/doomscrolling/feed/index.xml" rel="self" type="application/rss+xml"/>
@@ -17,6 +18,8 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <sy:updateFrequency>
 	1	</sy:updateFrequency>
 <generator>https://wordpress.org/?v=7.2</generator>
+<podcast:medium>blog</podcast:medium>
+<podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
 <item>
 <title>Doomscrolling může být hrozbou veřejnému zdraví</title>
 <link>https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/</link>
@@ -33,6 +36,8 @@ xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
 <guid isPermaLink="false">https://iiic.dev/?p=431</guid>
 <description><![CDATA[TLDR: Mezinárodní komise varuje, že problematické užívání internetu může zasahovat více než desetinu světové populace. Nutkavé sledování negativních zpráv je přitom jednou z podob, které si podle odborníků zaslouží pozornost veřejného zdravotnictví. Studie tuna. Možná, že v nějaké příčetnější realitě by čumění na zprávy v mobilu nemuselo být problémem pro psychiku, avšak v takové realitě…]]></description>
 <content:encoded><![CDATA[<div class="wp-block-friendly-sites-source"><p class="wp-block-friendly-sites-source__text">Tento článek vyšel na webu <a href="https://vedator.org/" rel="external">Vědátor</a>. Autor: loukota. Celý text najdete na jiném serveru: <strong>vedator.org</strong>.</p><p class="wp-block-friendly-sites-source__action"><a class="wp-block-friendly-sites-source__link wp-element-button" href="https://vedator.org/2026/11/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/" rel="external">Přejít na článek na vedator.org</a></p></div>]]></content:encoded>
+<podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
+<podcast:image href="https://iiic.dev/wp-content/uploads/2026/11/CnP_25062025_223049.png" alt="Doomscrolling může být hrozbou veřejnému zdraví" aspect-ratio="16/9" width="800" height="450" type="image/png"/>
 </item>
 </channel>
 </rss>

@@ -21,6 +21,7 @@ import {
 	clientIdOf,
 	configOf,
 	handleIndieAuthRequest,
+	listGrants,
 	linkHeaderUrls,
 	redirectUriOf,
 	scopesOf,
@@ -31,6 +32,8 @@ import {
 	TIMEZONE_VARIABLE,
 	TOKEN_SCOPE,
 	USER_DAILY_POSTS,
+	REACTION_PROPERTIES,
+	applyOperations,
 	handleMediaFileRequest,
 	handleMediaUploadRequest,
 	handleMicropubRequest,
@@ -39,6 +42,8 @@ import {
 	localParts,
 	pathOf,
 	slugOf,
+	sourceKeyOf,
+	updateOf,
 } from '../functions/_lib/micropub.js';
 import { SESSION_COOKIE } from '../functions/_lib/session.js';
 import { sha256, toBase64Url } from '../functions/_lib/webauthn.js';
@@ -242,7 +247,7 @@ test( 'client_id, redirect_uri a scope podle specifikace IndieAuth', () => {
 	for ( const bad of [ 'http://app.example.org/cb', 'javascript:alert(1)', 'data:text/html,x', 'https://app.example.org/cb#x', 'file:///etc/passwd' ] ) {
 		assert.equal( redirectUriOf( bad ), null, bad );
 	}
-	assert.deepEqual( scopesOf( 'post media update  profile media' ), { requested: [ 'create', 'media', 'update', 'profile' ], supported: [ 'create', 'media', 'profile' ], unsupported: [ 'update' ] } );
+	assert.deepEqual( scopesOf( 'post media update  profile media read' ), { requested: [ 'create', 'media', 'update', 'profile', 'read' ], supported: [ 'create', 'media', 'update', 'profile' ], unsupported: [ 'read' ] } ); // [2026-12-15] update je podporované
 	assert.deepEqual( linkHeaderUrls( '<https://app.example.org/cb>; rel="redirect_uri", </jiny>; rel=redirect_uri, <x>; rel="me"', 'redirect_uri', APP + '/' ), [ APP + '/cb', APP + '/jiny' ] );
 } );
 
@@ -322,7 +327,10 @@ test( 'IndieAuth: stránka souhlasu – nepřihlášený, čtenář, autor; ciz�
 	assert.equal( ( await indieauth( env, 'consent', { json: { action: 'approve', query, scopes: [ 'update' ] }, cookie } ) ).status, 400, 'nepodporované oprávnění' );
 	offlineFetches.length = 0;
 	await indieauth( env, 'consent', { json: { action: 'approve', query, scopes: [ 'create' ] }, cookie } );
-	assert.deepEqual( offlineFetches, [], 'povolení s adresou pro návrat na webu aplikace nic nestahuje' );
+	assert.deepEqual( offlineFetches, [ APP + '/' ], '[2026-12-16] povolení stáhne jen údaje aplikace (název do přehledu povolených aplikací)' );
+	offlineFetches.length = 0;
+	await indieauth( env, 'consent', { json: { action: 'deny', query }, cookie } );
+	assert.deepEqual( offlineFetches, [], 'odmítnutí s adresou pro návrat na webu aplikace nic nestahuje' );
 	const denied = await indieauth( env, 'consent', { json: { action: 'deny', query }, cookie } );
 	const deniedUrl = new URL( denied.body.redirect );
 	assert.equal( deniedUrl.origin + deniedUrl.pathname, APP + '/callback' );
@@ -482,10 +490,12 @@ test( 'Micropub: JSON s HTML, koncept, oprávnění draft, odmítnuté vlastnost
 	assert.equal( JSON.parse( row.properties )[ 'mp-slug' ], undefined, 'příkazy mp-* se neukládají' );
 
 	for ( const [ body, pattern ] of [
-		[ { h: 'entry', 'in-reply-to': 'https://jiny.example/clanek/', content: 'x' }, /odpovědi/ ],
-		[ { h: 'entry', 'like-of': 'https://jiny.example/clanek/' }, /líbí se/ ],
+		[ { h: 'entry', 'in-reply-to': 'javascript:alert(1)', content: 'x' }, /in-reply-to/ ], // [2026-12-15] odpovědi web přijímá, jen na adresu http(s)
+		[ { h: 'entry', 'quotation-of': 'https://jiny.example/clanek/' }, /citace/ ], // [2026-12-16] lajky, sdílení a záložky web přijímá
+		[ { h: 'entry', rsvp: 'yes' }, /RSVP/ ],
 		[ { h: 'event', name: 'Akce' }, /h-entry/ ],
-		[ { action: 'delete', url: SITE + '/json/' }, /zatím neumí/ ],
+		[ { action: 'update', url: SITE + '/json/' }, /JSON/ ], // [2026-12-15] úpravy jen v JSON
+		[ { action: 'zrus', url: SITE + '/json/' }, /Neznámá akce/ ],
 		[ { h: 'entry' }, /název, obsah ani fotku/ ],
 		[ { h: 'entry', content: 'x', visibility: 'unlisted' }, /unlisted/ ],
 		[ { h: 'entry', content: 'x', published: 'včera' }, /published/ ],
@@ -561,7 +571,7 @@ test( 'Micropub: obrázek přes media endpoint a v multipart, jen obrázky, R2 a
 	const objectsBefore = env[ BUCKET_BINDING ].objects.size;
 	const invalid = new FormData();
 	invalid.append( 'h', 'entry' );
-	invalid.append( 'like-of', 'https://jiny.example/' );
+	invalid.append( 'rsvp', 'yes' ); // [2026-12-16] like-of už web přijímá
 	invalid.append( 'photo', new File( [ PNG ], 'x.png' ) );
 	assert.equal( ( await micropub( env, { multipart: invalid, token } ) ).status, 400 );
 	assert.equal( env[ BUCKET_BINDING ].objects.size, objectsBefore, 'neplatný příspěvek obrázek neuloží' );
@@ -590,4 +600,277 @@ test( '/api/micropub/queue: token WordPressu, příspěvky od kurzoru po stránk
 	assert.deepEqual( second.body.items.map( ( item ) => item.slug ), [ 'treti' ] );
 	assert.equal( second.body.more, false );
 	assert.deepEqual( ( await queue( env, '?after=' + second.body.next.after ) ).body.items, [] );
+} );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-15] Fáze 2: úpravy, mazání, obnovení, q=source, odpovědi a stav příspěvků z WordPressu
+
+/** Zápis stavu příspěvků „z WordPressu“ (POST /api/micropub/queue) */
+const pushSources = async ( env, data, { scope = TOKEN_SCOPE, now = T0 } = {} ) => {
+	const response = await handleQueueRequest( { request: new Request( PAGES_DEV + '/api/micropub/queue', { method: 'POST', headers: { Authorization: 'Bearer ' + await wordpressToken( scope, { now } ), 'Content-Type': 'application/json' }, body: JSON.stringify( data ) } ), env: { WORDPRESS_PUBLIC_KEY, ...env } }, { now } );
+	return { status: response.status, body: await response.json() };
+};
+
+/** q=source */
+const source = async ( env, token, postUrl, extra = '' ) => micropub( env, { method: 'GET', token, query: '?q=source&url=' + encodeURIComponent( postUrl ) + extra } );
+
+test( 'úprava: replace, add a delete podle specifikace, kontrola výsledku, h-cite v odpovědi', () => {
+	const current = { name: [ 'Titulek' ], content: [ 'Text' ], category: [ 'a', 'b' ], photo: [ 'https://f.example/1.jpg', { value: 'https://f.example/2.jpg', alt: 'Dva' } ], summary: [ 'Shrnutí' ] };
+	const { operations, properties } = updateOf( {
+		replace: { content: [ { html: '<p>Nový</p>' } ], 'in-reply-to': [ { type: [ 'h-cite' ], properties: { url: [ 'https://jiny.example/a' ], name: [ 'Článek' ] } } ] },
+		add: { category: [ 'c', 'a' ] },
+		delete: { photo: [ { value: 'https://f.example/2.jpg' } ], category: [ 'b' ] },
+	}, current );
+	assert.deepEqual( operations.replace, { content: [ { html: '<p>Nový</p>' } ], 'in-reply-to': [ 'https://jiny.example/a' ] } );
+	assert.deepEqual( operations.add, { category: [ 'c', 'a' ] } );
+	assert.deepEqual( properties.category, [ 'a', 'c' ], 'add bez opakování, delete jen hodnotu' );
+	assert.deepEqual( properties.photo, [ 'https://f.example/1.jpg' ], 'fotka podle adresy, i s alt' );
+	assert.deepEqual( current.category, [ 'a', 'b' ], 'původní vlastnosti se nemění' );
+	assert.deepEqual( updateOf( { delete: [ 'summary', 'category' ] }, current ).properties.summary, undefined );
+	assert.deepEqual( applyOperations( { name: [ 'x' ] }, { replace: { name: [] } } ), {}, 'replace prázdným polem = smazat' );
+
+	for ( const [ update, pattern ] of [
+		[ {}, /replace, add nebo delete/ ],
+		[ { replace: { published: [ '2027-01-01' ] } }, /published/ ],
+		[ { replace: { 'mp-slug': [ 'jinak' ] } }, /Adresu/ ],
+		[ { replace: { location: [ 'geo:1,2' ] } }, /location/ ],
+		[ { replace: { name: 'bez pole' } }, /pole/ ],
+		[ { add: { name: [ 'Druhý' ] } }, /replace/ ],
+		[ { add: { category: [] } }, /neprázdné/ ],
+		[ { delete: [ 'name', 'content', 'photo' ] }, /název, obsah ani fotku/ ],
+		[ { delete: 'name' }, /delete musí být/ ],
+		[ { add: { category: Array.from( { length: 20 }, ( _, index ) => 'n' + index ) } }, /víc než 20/ ],
+		[ { add: { 'in-reply-to': [ 'https://a.example/', 'https://b.example/' ] } }, /jen na 1/ ],
+		[ { replace: { 'post-status': [ 'deleted' ] } }, /post-status/ ],
+		[ { add: { photo: [ 'javascript:alert(1)' ] } }, /photo/ ],
+		[ { add: { category: [ ' ' ] } }, /nic nemění/ ],
+	] ) {
+		assert.throws( () => updateOf( update, current ), ( error ) => pattern.test( error.message ), JSON.stringify( update ) );
+	}
+	assert.equal( sourceKeyOf( 'https://web.example.cz/a%c4%8d/#x', { origin: SITE } ), SITE + '/a%C4%8D/', 'bez fragmentu, %xx velkými' );
+	assert.equal( sourceKeyOf( 'https://jiny.example/a/', { origin: SITE } ), '' );
+} );
+
+test( 'Micropub: odpověď, q=source, úprava, smazání a obnovení příspěvku z aplikace; akce ve frontě', { skip }, async () => {
+	const { d1, database } = await createD1();
+	const env = baseEnv( d1 );
+	const { access_token: token } = await authorizeApp( env, database, { scope: 'create update delete media' } );
+	const created = await micropub( env, { form: { h: 'entry', content: 'Souhlasím s tebou', 'in-reply-to': 'https://jiny.example/clanek/', 'mp-slug': 'odpoved', 'category[]': 'diskuze' }, token } );
+	assert.equal( created.status, 202, JSON.stringify( created.body ) );
+	const url = SITE + '/odpoved/';
+	assert.deepEqual( JSON.parse( database.prepare( 'SELECT properties FROM micropub_posts' ).get().properties )[ 'in-reply-to' ], [ 'https://jiny.example/clanek/' ] );
+
+	const full = await source( env, token, url );
+	assert.equal( full.status, 200, JSON.stringify( full.body ) );
+	assert.deepEqual( full.body.type, [ 'h-entry' ] );
+	assert.deepEqual( full.body.properties[ 'in-reply-to' ], [ 'https://jiny.example/clanek/' ] );
+	assert.deepEqual( full.body.properties.url, [ url ] );
+	assert.deepEqual( ( await source( env, token, SITE + '/odpoved', '&properties[]=content&properties[]=neni' ) ).body, { properties: { content: [ 'Souhlasím s tebou' ] } }, 'bez lomítka na konci, jen vyžádané vlastnosti' );
+	assert.match( ( await source( env, token, SITE + '/neexistuje/' ) ).body.error_description, /nezná/ );
+	assert.match( ( await source( env, token, 'https://jiny.example/odpoved/' ) ).body.error_description, /není adresa příspěvku/ );
+	assert.deepEqual( ( await micropub( env, { method: 'GET', token, query: '?q=config' } ) ).body.q, [ 'config', 'syndicate-to', 'source' ] );
+
+	const updated = await micropub( env, { json: { action: 'update', url, replace: { content: [ 'Souhlasím, jen trochu.' ] }, add: { category: [ 'názor' ] }, delete: [ 'in-reply-to' ] }, token, now: T0 + 60 } );
+	assert.equal( updated.status, 200, JSON.stringify( updated.body ) );
+	const after = ( await source( env, token, url ) ).body.properties;
+	assert.deepEqual( after.content, [ 'Souhlasím, jen trochu.' ] );
+	assert.deepEqual( after.category, [ 'diskuze', 'názor' ] );
+	assert.equal( after[ 'in-reply-to' ], undefined );
+	assert.deepEqual( after.updated, [ '2027-01-15T08:01:00Z' ] );
+
+	assert.equal( ( await micropub( env, { form: { action: 'delete', url }, token } ) ).status, 200 );
+	assert.match( ( await source( env, token, url ) ).body.error_description, /smazaný/ );
+	assert.match( ( await micropub( env, { json: { action: 'update', url, replace: { name: [ 'X' ] } }, token } ) ).body.error_description, /smazaný/ );
+	assert.equal( ( await micropub( env, { form: { action: 'delete', url }, token } ) ).body.status, 'unchanged', 'smazat smazaný = nic' );
+	assert.equal( ( await micropub( env, { json: { action: 'undelete', url }, token } ) ).status, 200 );
+	assert.equal( ( await source( env, token, url ) ).status, 200 );
+
+	const actions = await queue( env, '?kind=actions' );
+	assert.equal( actions.status, 200, JSON.stringify( actions.body ) );
+	assert.equal( actions.body.kind, 'actions' );
+	assert.equal( actions.body.sourcesRevision, '' );
+	assert.deepEqual( actions.body.items.map( ( item ) => item.action ), [ 'update', 'delete', 'undelete' ] );
+	assert.deepEqual( actions.body.items[ 0 ].operations, { replace: { content: [ 'Souhlasím, jen trochu.' ] }, add: { category: [ 'názor' ] }, delete: { 'in-reply-to': true } } );
+	assert.equal( actions.body.items[ 0 ].uid, database.prepare( 'SELECT uid FROM micropub_posts' ).get().uid );
+	assert.equal( actions.body.items[ 0 ].userId, AUTHOR );
+	assert.deepEqual( ( await queue( env, '?kind=actions&after=' + actions.body.items[ 1 ].id ) ).body.items.map( ( item ) => item.action ), [ 'undelete' ] );
+	assert.equal( ( await queue( env, '?kind=nic' ) ).status, 400 );
+
+	// oprávnění: bez update / delete, jiný autor, zveřejnění konceptu bez create
+	const createOnly = await authorizeApp( env, database, { scope: 'create' } );
+	assert.equal( ( await micropub( env, { json: { action: 'update', url, replace: { name: [ 'X' ] } }, token: createOnly.access_token } ) ).body.error, 'insufficient_scope' );
+	assert.equal( ( await micropub( env, { form: { action: 'delete', url }, token: createOnly.access_token } ) ).body.error, 'insufficient_scope' );
+	const undeleteOnly = await authorizeApp( env, database, { scope: 'undelete' } );
+	assert.equal( ( await micropub( env, { form: { action: 'delete', url }, token: undeleteOnly.access_token } ) ).body.error, 'insufficient_scope' );
+	assert.equal( ( await micropub( env, { form: { action: 'undelete', url }, token: undeleteOnly.access_token } ) ).body.status, 'unchanged' );
+
+	const OTHER = 'jiny-autor-' + 'c'.repeat( 30 );
+	const otherEnv = { ...env, [ AUTHORS_VARIABLE ]: AUTHOR + ' ' + OTHER };
+	const otherCookie = await signIn( database, OTHER, 'Jiný autor' );
+	const { verifier, challenge } = await pkce();
+	const approved = await indieauth( otherEnv, 'consent', { json: { action: 'approve', query: authorizationQuery( challenge, { scope: 'update delete' } ), scopes: [ 'update', 'delete' ] }, cookie: otherCookie } );
+	const otherToken = ( await indieauth( otherEnv, 'token', { form: { grant_type: 'authorization_code', code: new URL( approved.body.redirect ).searchParams.get( 'code' ), client_id: APP + '/', redirect_uri: APP + '/callback', code_verifier: verifier } } ) ).body.access_token;
+	assert.equal( ( await micropub( otherEnv, { json: { action: 'update', url, replace: { name: [ 'Cizí' ] } }, token: otherToken } ) ).status, 403, 'cizí příspěvek' );
+	assert.equal( ( await source( otherEnv, otherToken, url ) ).body.error, 'forbidden' );
+
+	const draft = await micropub( env, { form: { h: 'entry', content: 'Koncept', 'post-status': 'draft', 'mp-slug': 'koncept' }, token } );
+	assert.equal( draft.status, 202 );
+	const updateOnly = await authorizeApp( env, database, { scope: 'update' } );
+	assert.equal( ( await micropub( env, { json: { action: 'update', url: SITE + '/koncept/', replace: { 'post-status': [ 'published' ] } }, token: updateOnly.access_token } ) ).body.error, 'insufficient_scope', 'zveřejnit koncept jen s create' );
+	assert.equal( ( await micropub( env, { json: { action: 'update', url: SITE + '/koncept/', replace: { 'post-status': [ 'published' ] } }, token } ) ).status, 200 );
+} );
+
+test( '/api/micropub/queue POST: stav příspěvků z WordPressu, neprovedené akce, přejmenovaná adresa, reset', { skip }, async () => {
+	const { d1, database } = await createD1();
+	const env = baseEnv( d1 );
+	const { access_token: token } = await authorizeApp( env, database, { scope: 'create update delete' } );
+	await micropub( env, { form: { h: 'entry', name: 'Z aplikace', content: 'Text', 'mp-slug': 'z-aplikace' }, token } );
+	const uid = database.prepare( 'SELECT uid FROM micropub_posts' ).get().uid;
+	const predicted = SITE + '/z-aplikace/';
+
+	// aplikace upraví příspěvek dřív, než ho export převezme
+	assert.equal( ( await micropub( env, { json: { action: 'update', url: predicted, replace: { name: [ 'Upravený název' ] } }, token, now: T0 + 10 } ) ).status, 200 );
+	// WordPress převzal příspěvek pod jinou adresou (slug obsazený) a akci ještě neprovedl (appliedAction 0)
+	const wordpressPost = { url: SITE + '/z-aplikace-2/', uid, postId: 41, editors: [ AUTHOR ], properties: { name: [ 'Z aplikace' ], content: [ 'Text' ] }, deleted: false };
+	const article = { url: SITE + '/clanek-z-wordpressu/', uid: '', postId: 7, editors: [ AUTHOR ], properties: { name: [ 'Článek' ], content: [ { html: '<p>HTML</p>' } ] }, deleted: false };
+	const pushed = await pushSources( env, { version: 1, revision: 'revize-1234', appliedAction: 0, reset: true, sources: [ wordpressPost, article ], removed: [] } );
+	assert.equal( pushed.status, 200, JSON.stringify( pushed.body ) );
+	assert.deepEqual( pushed.body, { version: 1, stored: 2, removed: 0, replayed: 1 } );
+	assert.equal( database.prepare( 'SELECT COUNT(*) AS count FROM micropub_sources WHERE uid = ?' ).get( uid ).count, 1, 'předpovězená adresa se smazala' );
+	assert.deepEqual( ( await source( env, token, SITE + '/z-aplikace-2/' ) ).body.properties.name, [ 'Upravený název' ], 'neprovedená úprava se promítla znovu' );
+	assert.deepEqual( ( await source( env, token, predicted ) ).body.properties.url, [ SITE + '/z-aplikace-2/' ], 'předpovězená adresa najde převzatý příspěvek' );
+	assert.deepEqual( ( await source( env, token, SITE + '/clanek-z-wordpressu/' ) ).body.properties.content, [ { html: '<p>HTML</p>' } ] );
+	assert.equal( ( await queue( env, '?kind=actions' ) ).body.sourcesRevision, 'revize-1234' );
+
+	// WordPress akci provedl (appliedAction 1), článek smazal ve WordPressu (removed), smazaný příspěvek je v koši (deleted)
+	const second = await pushSources( env, { version: 1, revision: 'revize-1234', appliedAction: 1, sources: [ { ...wordpressPost, properties: { name: [ 'Upravený název' ] }, deleted: true } ], removed: [ SITE + '/clanek-z-wordpressu/' ] } );
+	assert.deepEqual( second.body, { version: 1, stored: 1, removed: 1, replayed: 0 } );
+	assert.match( ( await source( env, token, SITE + '/clanek-z-wordpressu/' ) ).body.error_description, /nezná/ );
+	assert.equal( ( await micropub( env, { form: { action: 'undelete', url: SITE + '/z-aplikace-2/' }, token } ) ).status, 200, 'příspěvek z koše jde obnovit' );
+
+	// nový příspěvek se nesmí trefit do adresy, kterou má příspěvek z WordPressu (ještě nenasazený)
+	await pushSources( env, { version: 1, revision: 'revize-1234', appliedAction: 2, sources: [ { ...article, url: SITE + '/obsazeno-wordpressem/', postId: 8 } ], removed: [] } );
+	const collision = await micropub( env, { form: { h: 'entry', content: 'x', 'mp-slug': 'obsazeno-wordpressem' }, token } );
+	assert.equal( collision.headers.get( 'location' ), SITE + '/obsazeno-wordpressem-2/' );
+
+	// reset smaže příspěvky z WordPressu, nové příspěvky z aplikací (post_id 0) zůstanou
+	await pushSources( env, { version: 1, revision: 'revize-5678', appliedAction: 3, reset: true, sources: [], removed: [] } );
+	assert.deepEqual( database.prepare( 'SELECT url FROM micropub_sources ORDER BY url' ).all().map( ( row ) => row.url ), [ SITE + '/obsazeno-wordpressem-2/' ] );
+
+	for ( const [ data, pattern ] of [
+		[ { version: 2, revision: 'revize-1234', appliedAction: 0, sources: [], removed: [] }, /version/ ],
+		[ { version: 1, revision: 'x', appliedAction: 0, sources: [], removed: [] }, /revision/ ],
+		[ { version: 1, revision: 'revize-1234', appliedAction: 0, sources: [ { ...article, url: 'https://jiny.example/a/' } ], removed: [] }, /není na/ ],
+		[ { version: 1, revision: 'revize-1234', appliedAction: 0, sources: [ { ...article, postId: 0 } ], removed: [] }, /postId/ ],
+		[ { version: 1, revision: 'revize-1234', appliedAction: 0, sources: [ { ...article, editors: [ 'a b' ] } ], removed: [] }, /editors/ ],
+		[ { version: 1, revision: 'revize-1234', appliedAction: 0, sources: [ { ...article, properties: { content: [ 'x'.repeat( 1000 * 1000 ) ] } } ], removed: [] }, /bajtů/ ],
+	] ) {
+		const response = await pushSources( env, data );
+		assert.equal( response.status, 400, JSON.stringify( data ).slice( 0, 200 ) );
+		assert.match( response.body.message, pattern );
+	}
+	assert.equal( ( await pushSources( env, { version: 1, revision: 'revize-1234', appliedAction: 0, sources: [], removed: [] }, { scope: 'ddt-mentions' } ) ).status, 401, 'token jiného nástroje' );
+} );
+
+test( '[2026-12-16] reakce: líbí se, sdílení a záložka bez textu, adresa podle druhu, jen jedna reakce, úpravy', { skip }, async () => {
+	const { d1, database } = await createD1();
+	const env = baseEnv( d1 );
+	const { access_token: token } = await authorizeApp( env, database, { scope: 'create update media profile' } );
+
+	assert.deepEqual( Object.keys( REACTION_PROPERTIES ), [ 'in-reply-to', 'like-of', 'repost-of', 'bookmark-of' ] );
+	const config = await micropub( env, { method: 'GET', token, query: '?q=config' } );
+	assert.deepEqual( config.body[ 'post-types' ].map( ( type ) => type.type ), [ 'note', 'article', 'photo', 'reply', 'like', 'repost', 'bookmark' ] );
+
+	const like = await micropub( env, { form: { h: 'entry', 'like-of': 'https://jiny.example/clanek/#komentare' }, token } );
+	assert.equal( like.status, 202, JSON.stringify( like.body ) );
+	assert.equal( like.headers.get( 'location' ), SITE + '/libi-se-2027-01-15-0900/', 'lajk bez názvu a textu: adresa podle druhu' );
+	const repost = await micropub( env, { json: { type: [ 'h-entry' ], properties: { 'repost-of': [ { type: [ 'h-cite' ], properties: { url: [ 'https://jiny.example/sdileny/' ], name: [ 'Sdílený článek' ] } } ] } }, token } );
+	assert.equal( repost.status, 202, JSON.stringify( repost.body ) );
+	assert.equal( repost.headers.get( 'location' ), SITE + '/sdileni-2027-01-15-0900/' );
+	const bookmark = await micropub( env, { form: { h: 'entry', 'bookmark-of': 'https://jiny.example/navod/', name: 'Dobrý návod' }, token } );
+	assert.equal( bookmark.headers.get( 'location' ), SITE + '/dobry-navod/', 'záložka s názvem: slug z názvu' );
+	const rows = database.prepare( 'SELECT slug, properties FROM micropub_posts ORDER BY id' ).all().map( ( row ) => [ row.slug, JSON.parse( row.properties ) ] );
+	assert.deepEqual( rows[ 0 ][ 1 ][ 'like-of' ], [ 'https://jiny.example/clanek/#komentare' ] );
+	assert.deepEqual( rows[ 1 ][ 1 ][ 'repost-of' ], [ 'https://jiny.example/sdileny/' ], 'z citace h-cite jen adresa' );
+	assert.deepEqual( rows[ 2 ][ 1 ][ 'bookmark-of' ], [ 'https://jiny.example/navod/' ] );
+	assert.deepEqual( ( await source( env, token, SITE + '/libi-se-2027-01-15-0900/' ) ).body.properties[ 'like-of' ], [ 'https://jiny.example/clanek/#komentare' ], 'q=source ukáže reakci hned' );
+
+	for ( const [ body, pattern ] of [
+		[ { h: 'entry', 'like-of': 'https://a.example/', 'repost-of': 'https://b.example/' }, /jedním způsobem/ ],
+		[ { h: 'entry', 'in-reply-to': 'https://a.example/', 'bookmark-of': 'https://b.example/', content: 'x' }, /jedním způsobem/ ],
+		[ { h: 'entry', 'in-reply-to': 'https://a.example/' }, /Odpověď nemá text/ ], // odpověď bez textu nedává smysl, lajk ano
+		[ { h: 'entry', 'like-of': 'ftp://a.example/' }, /like-of/ ],
+		[ { h: 'entry', 'bookmark-of': 'javascript:alert(1)' }, /bookmark-of/ ],
+	] ) {
+		const response = await micropub( env, { form: body, token } );
+		assert.equal( response.status, 400, JSON.stringify( body ) );
+		assert.match( response.body.error_description, pattern );
+	}
+	const twoLikes = new URLSearchParams( [ [ 'h', 'entry' ], [ 'like-of[]', 'https://a.example/' ], [ 'like-of[]', 'https://b.example/' ] ] );
+	assert.match( ( await micropub( env, { form: twoLikes, token } ) ).body.error_description, /jen 1 adresu/ );
+
+	// úpravy: jiná adresa lajku, přidaná druhá reakce = 400, lajk bez obsahu po úpravě zůstane platný
+	const url = SITE + '/libi-se-2027-01-15-0900/';
+	const replaced = await micropub( env, { json: { action: 'update', url, replace: { 'like-of': [ 'https://jiny.example/jiny/' ] } }, token } );
+	assert.equal( replaced.status, 200, JSON.stringify( replaced.body ) );
+	assert.deepEqual( ( await source( env, token, url ) ).body.properties[ 'like-of' ], [ 'https://jiny.example/jiny/' ] );
+	const second = await micropub( env, { json: { action: 'update', url, add: { 'bookmark-of': [ 'https://jiny.example/' ] } }, token } );
+	assert.equal( second.status, 400 );
+	assert.match( second.body.error_description, /jedním způsobem/ );
+	const swapped = await micropub( env, { json: { action: 'update', url, delete: [ 'like-of' ], add: { 'repost-of': [ 'https://jiny.example/sdileny/' ] } }, token } );
+	assert.equal( swapped.status, 200, 'lajk → sdílení jednou úpravou' );
+	const emptied = await micropub( env, { json: { action: 'update', url, delete: [ 'repost-of' ] }, token } );
+	assert.match( emptied.body.error_description, /název, obsah ani fotku/, 'bez reakce i textu by příspěvek byl prázdný' );
+	const action = database.prepare( 'SELECT operations FROM micropub_actions WHERE url = ? ORDER BY id DESC' ).get( url );
+	assert.deepEqual( JSON.parse( action.operations ), { add: { 'repost-of': [ 'https://jiny.example/sdileny/' ] }, delete: { 'like-of': true } } );
+} );
+
+test( '[2026-12-16] povolené aplikace: název aplikace, přehled ve widgetu, odvolání, obnovení tokenu', { skip }, async () => {
+	const { d1, database } = await createD1();
+	const env = baseEnv( d1 );
+	const appFetch = async ( url ) => { // aplikace zveřejňuje název
+		offlineFetches.push( String( url ) );
+		return Response.json( { client_id: APP + '/', client_name: '  Moje\n aplikace ', redirect_uris: [ APP + '/callback' ] } ); // JSON metadata (HTMLRewriter pro h-app v Node není)
+	};
+	const cookie = await signIn( database, AUTHOR );
+	const { verifier, challenge } = await pkce();
+	const query = authorizationQuery( challenge, { scope: 'create update' } );
+	const approved = await indieauth( env, 'consent', { json: { action: 'approve', query, scopes: [ 'create', 'update' ] }, cookie, fetch: appFetch } );
+	assert.equal( approved.status, 200, JSON.stringify( approved.body ) );
+	const code = new URL( approved.body.redirect ).searchParams.get( 'code' );
+	const tokens = await indieauth( env, 'token', { form: { grant_type: 'authorization_code', code, client_id: APP + '/', redirect_uri: APP + '/callback', code_verifier: verifier } } );
+	assert.equal( tokens.status, 200, JSON.stringify( tokens.body ) );
+
+	const listed = await indieauth( env, 'grants', { json: { action: 'list' }, cookie } );
+	assert.equal( listed.status, 200, JSON.stringify( listed.body ) );
+	assert.equal( listed.body.author, true );
+	assert.equal( listed.body.grants.length, 1 );
+	const [ grant ] = listed.body.grants;
+	assert.deepEqual( { ...grant, id: 'x' }, { id: 'x', clientId: APP + '/', clientName: 'Moje aplikace', clientHost: 'app.example.org', scopes: [ 'create', 'update' ], grantedAt: T0, refreshedAt: T0, lastUsedAt: null, expiresAt: T0 + 365 * 86400 } );
+	assert.equal( listed.headers.get( 'access-control-allow-origin' ), null, 'přehled jen pro web (bez CORS)' );
+	assert.ok( !JSON.stringify( listed.body ).includes( 'token' ), 'tokeny ani jejich hashe přehled nemá' );
+
+	// obnovení tokenu: název a čas povolení zůstanou, čas vydání se posune
+	const refreshed = await indieauth( env, 'token', { form: { grant_type: 'refresh_token', refresh_token: tokens.body.refresh_token, client_id: APP + '/' }, now: T0 + 1000 } );
+	assert.equal( refreshed.status, 200 );
+	const [ after ] = await listGrants( d1, AUTHOR, T0 + 1000 );
+	assert.deepEqual( [ after.id, after.clientName, after.grantedAt, after.refreshedAt ], [ grant.id, 'Moje aplikace', T0, T0 + 1000 ] );
+	assert.equal( ( await listGrants( d1, null, T0 ) ).length, 1, 'všechny účty (stránka ve WordPressu)' );
+
+	// cizí účet, neplatné požadavky
+	const readerCookie = await signIn( database, READER, 'Čtenář' );
+	const reader = await indieauth( env, 'grants', { json: { action: 'list' }, cookie: readerCookie } );
+	assert.deepEqual( reader.body, { author: false, grants: [] } );
+	assert.equal( ( await indieauth( env, 'grants', { json: { action: 'revoke', grant: grant.id }, cookie: readerCookie } ) ).status, 404, 'cizí povolení neodvolá' );
+	assert.equal( ( await indieauth( env, 'grants', { json: { action: 'list' } } ) ).status, 401 );
+	assert.equal( ( await indieauth( env, 'grants', { json: { action: 'list' }, cookie, origin: 'https://zly.example' } ) ).status, 403 );
+	assert.equal( ( await indieauth( env, 'grants', { json: { action: 'revoke', grant: 'x' }, cookie } ) ).status, 400 );
+	assert.equal( ( await indieauth( env, 'grants', { method: 'GET', cookie } ) ).status, 405 );
+
+	// odvolání: tokeny přestanou platit
+	const revoked = await indieauth( env, 'grants', { json: { action: 'revoke', grant: grant.id }, cookie, now: T0 + 1000 } );
+	assert.equal( revoked.status, 200 );
+	assert.deepEqual( revoked.body.grants, [] );
+	assert.equal( ( await micropub( env, { method: 'GET', token: refreshed.body.access_token, query: '?q=config', now: T0 + 1000 } ) ).status, 401, 'odvolaná aplikace' );
+	assert.equal( database.prepare( 'SELECT COUNT(*) AS count FROM indieauth_tokens' ).get().count, 0 );
 } );
