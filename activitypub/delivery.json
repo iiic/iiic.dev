@@ -1,7 +1,7 @@
 {
     "version": 1,
     "actor": "https://iiic.dev/activitypub/actor.json",
-    "actorVersion": "50863764b825adce447db3c3090db37305af556e",
+    "actorVersion": "e41d7cbb68d6c9e4ba83be63e3da945e2e4b6877",
     "objects": [
         {
             "id": "https://iiic.dev/activitypub/objects/272.json",

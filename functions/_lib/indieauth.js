@@ -31,6 +31,7 @@
 * statického webu – upravovat ho ve šabloně.
 */
 
+import { clientsConfigOf } from './mastodon.js';
 import { getSession } from './session.js';
 import { randomBase64Url, sha256, toBase64Url } from './webauthn.js';
 
@@ -499,7 +500,7 @@ export const linkHeaderUrls = function ( /** @type {String|null} */ header, /** 
 };
 
 /** @returns {String} jeden řádek textu bez řídicích znaků a přepínačů směru, zkrácený */
-const cleanName = function ( /** @type {*} */ value )
+export const cleanName = function ( /** @type {*} */ value )
 {
 
 	/** @type {String} */
@@ -830,7 +831,7 @@ export const grantOf = function ( /** @type {Object} */ row )
 		clientId: String( row.client_id ),
 		clientName: cleanName( String( row.client_name ?? '' ) ),
 		clientHost: client?.host ?? '',
-		scopes: String( row.scope ?? '' ).split( ' ' ).filter( Boolean ),
+		scopes: [ ...new Set( String( row.scope ?? '' ).split( ' ' ).filter( Boolean ).map( ( scope ) => scope.split( ':' )[ 0 ] ) ) ], // [2026-12-16] podrobná oprávnění aplikací pro Mastodon (read:statuses…) jen jako read
 		grantedAt: time( row.granted_at ) ?? time( row.created_at ), // tokeny před migrací 0009: čas vydání posledního tokenu
 		refreshedAt: time( row.created_at ),
 		lastUsedAt: time( row.last_used_at ),
@@ -1194,6 +1195,27 @@ const handleConsent = async function ( /** @type {Request} */ request, /** @type
 };
 
 /**
+* [2026-12-16] Nastavení přehledu povolených aplikací: kromě aplikací Micropubu jsou v něm i aplikace pro Mastodon
+* (functions/_lib/mastodon-oauth.js), takže funguje, i když je zapnuté jen jedno z toho.
+*
+* @returns {Object} config s authors z obojího – vyhodí IndieAuthError
+*/
+const grantsGate = function ( /** @type {Request} */ request, /** @type {Object} */ env )
+{
+
+	/** @type {Object|null} */
+	const clients = clientsConfigOf( env );
+
+	if ( !clients ) {
+		return gate( request, env );
+	}
+	if ( !isOwnHost( clients, request ) ) {
+		throw new IndieAuthError( 403, ERRORS.WRONG_HOST, `Přehled aplikací funguje jen na adrese ${ clients.origin }/.` );
+	}
+	return { ...clients, authors: new Set( [ ...configOf( env )?.authors ?? [], ...clients.users ] ) };
+};
+
+/**
 * [2026-12-16] POST PATHS.GRANTS – povolené aplikace přihlášeného (profil ve widgetu přihlašování, js/modules/passkey-login.mjs).
 * Jako stránka souhlasu: jen ze stejné adresy (Origin) s cookie relace přihlášení. Tělo JSON:
 *   { action: 'list' }                → { author, grants: [ grantOf() bez userId ] }
@@ -1270,7 +1292,7 @@ export const handleIndieAuthRequest = async function ( { request, env, params },
 	try {
 
 		/** @type {Object} */
-		const config = gate( request, env );
+		const config = route === 'grants' ? grantsGate( request, env ) : gate( request, env );
 
 		/** @type {Number} */
 		const now = options.now ?? nowSeconds();

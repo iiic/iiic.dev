@@ -670,7 +670,8 @@ test( 'přesměrování .pages.dev: seznam, položka, výraz, adresa webu z toke
 	walk( '../functions/api/', '' );
 	const admin = routes.filter( ( route ) => route !== '/api/upload' && !route.startsWith( '/api/auth/' ) && !route.startsWith( '/api/activitypub/' ) && ![ '/api/webmention', '/api/pingback', '/api/webmention-send' ].includes( route )
 		&& !route.startsWith( '/api/indieauth/' ) && ![ '/api/micropub/index', '/api/micropub/media/index', '/api/micropub/media/[file]' ].includes( route )
-		&& ![ '/api/websub/[id]', '/api/websub/renew' ].includes( route ) ).sort(); // [2026-12-16] WebSub: hub a workflow volají vlastní doménu; [2026-12-11] příjem zmínek je jen na vlastní doméně; [2026-12-11] Micropub a IndieAuth pro aplikace taky (jen fronta /api/micropub/queue je pro WordPress)
+		&& ![ '/api/websub/[id]', '/api/websub/renew' ].includes( route )
+		&& ![ '/api/v1/[[route]]', '/api/v2/[[route]]' ].includes( route ) ).sort(); // [2026-12-16] API pro aplikace Mastodonu jen na vlastní doméně; [2026-12-16] WebSub: hub a workflow volají vlastní doménu; [2026-12-11] příjem zmínek je jen na vlastní doméně; [2026-12-11] Micropub a IndieAuth pro aplikace taky (jen fronta /api/micropub/queue je pro WordPress)
 	assert.deepEqual( admin, [ ...ADMIN_API_PATHS ].sort(), 'nová trasa API pro WordPress patří do ADMIN_API_PATHS (jinak ji přesměrování .pages.dev odřízne)' );
 } );
 

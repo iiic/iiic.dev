@@ -1,0 +1,74 @@
+# [2026-12-15] Odesílání zmínek (Webmention) z článků statického webu. Skript .site-checks/webmention-send.mjs zavolá
+# Function /api/webmention-send (functions/_lib/webmention-send.js): ta porovná webmention/outbox.json nasazeného webu se
+# stavem v D1 a cílům nových, upravených a smazaných článků pošle zmínku (odpovědi, podle nastavení i odkazy v textu).
+#
+# Kdy běží:
+# - po dokončení workflow „Kontroly a zveřejnění statického webu“ (site-checks.yml) na výchozí větvi – tedy po nasazení
+#   exportu s novými nebo upravenými články,
+# - každých 6 hodin – opakování zmínek, které cíl napoprvé nepřijal (nedostupný server, 5xx, 429),
+# - ručně: Actions → Odesílání zmínek (Webmention) → Run workflow.
+#
+# Nepotřebuje žádné tajemství: Function pošle jen to, co uvádí nasazený seznam, a každou zmínku jednou.
+#
+# Export tento soubor do repozitáře dává jen se zapnutým odesíláním zmínek ve WordPressu (sekce „Statický web – zmínky
+# z jiných webů (Webmention a pingback)“, volba „Odesílat zmínky (Webmention)“) – po vypnutí ho při dalším exportu smaže.
+# Běh trvá kolem 20 sekund; u soukromého repozitáře se počítá do minut GitHub Actions (u veřejného ne). GitHub plánované
+# workflow vypne, když se v repozitáři 60 dní nic nepushne – pak ho zapněte v Actions → Odesílání zmínek (Webmention)
+# → Enable workflow.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/webmention-sending.yml).
+# Export „Vygenerovat statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Odesílání zmínek (Webmention)
+
+on:
+  workflow_run:
+    workflows: [ 'Kontroly a zveřejnění statického webu' ] # name: ze site-checks.yml
+    types: [ completed ]
+  schedule:
+    - cron: '23 */6 * * *' # každých 6 hodin ve 23. minutě (UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webmention-sending
+  cancel-in-progress: false # rozběhnuté odesílání se nepřerušuje, další běh počká
+
+jobs:
+  send:
+    name: Odesílání zmínek
+    # Po site-checks.yml jen po úspěšném běhu z pushe nebo ručního spuštění na výchozí větvi tohoto repozitáře (ne pull
+    # request ani fork) – jen tehdy se web nasazuje. Stáhne se výchozí větev, ne kód z běhu, který workflow spustil.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Odesílání (.site-checks/webmention-send.mjs)
+        # Po nasazení skript nejdřív počká, až web vydává stejný webmention/outbox.json jako commit (nejvýš 3 minuty),
+        # plánovaný a ruční běh odesílá hned.
+        run: |
+          if [ "$UDALOST" = workflow_run ]; then
+            node .site-checks/webmention-send.mjs
+          else
+            node .site-checks/webmention-send.mjs --no-wait
+          fi
+        env:
+          UDALOST: ${{ github.event_name }}

@@ -1,0 +1,185 @@
+{
+    "version": 1,
+    "origin": "https://iiic.dev",
+    "mode": "links",
+    "sources": [
+        {
+            "url": "https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/",
+            "version": "2026-12-15T14:50:28Z",
+            "targets": [
+                "https://eur-lex.europa.eu/legal-content/MT/TXT/HTML/?uri=CELEX:C2009/252E/04",
+                "https://eur-lex.europa.eu/legal-content/cs/HIS/?uri=oj:JOL_2009_300_R_0001_01",
+                "https://recht.nulegal.eu/rechtsprechung/ovg-berlin-brandenburg/2014-02-05/ovg-5-s-22-13",
+                "https://www.idnes.cz/ekonomika/zahranicni/zbytky-od-obeda-slepicim-nedavejte-unijni-predpis-plati-i-pro-domaci-chovy.A261207_150659_eko-zahranicni_jla",
+                "https://www.lidovky.cz/byznys/zbytky-od-obeda-slepicim-nedavejte-unijni-predpis-plati-i-pro-domaci-chovy.A261212_150051_ln_ekonomika_lkar",
+                "https://www.zakonyprolidi.cz/cs/2000-451",
+                "https://www.zakonyprolidi.cz/cs/2003-299",
+                "https://www.zakonyprolidi.cz/pravoeu/dokument?celex=32004R0852"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/declarative-net-request-manage-browser-request-rules/",
+            "version": "2026-12-09T14:47:13Z",
+            "targets": [
+                "https://addons.mozilla.org/cs/firefox/addon/declarative-net-request/",
+                "https://github.com/iiic/declarativeNetRequest",
+                "https://github.com/iiic/declarativeNetRequest/blob/main/LICENSE",
+                "https://github.com/iiic/declarativeNetRequest/issues/"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/demo-http-auth-v-obrazku/",
+            "version": "2026-11-27T18:37:39Z",
+            "targets": []
+        },
+        {
+            "url": "https://iiic.dev/doomscrolling-muze-byt-hrozbou-verejnemu-zdravi/",
+            "version": "2026-12-06T18:15:25Z",
+            "targets": []
+        },
+        {
+            "url": "https://iiic.dev/image-info-inspect-images-and-their-metadata-in-firefox/",
+            "version": "2026-12-06T18:24:20Z",
+            "targets": [
+                "https://addons.mozilla.org/cs/firefox/addon/image-info-extension/",
+                "https://github.com/iiic/imageInfo",
+                "https://github.com/iiic/imageInfo/blob/main/LICENSE",
+                "https://github.com/iiic/imageInfo/pulls"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/javascript-dialog-stylovani-a-polyfill/",
+            "version": "2026-11-27T18:38:04Z",
+            "targets": [
+                "http://creativecommons.org/licenses/by-sa/4.0/",
+                "https://developer.mozilla.org/en-US/docs/Web/HTML/Element/dialog",
+                "https://github.com/iiic/dialogic-polyfill",
+                "https://unpkg.com/dialogic-polyfill",
+                "https://www.npmjs.com/package/dialogic-polyfill",
+                "https://www.zdrojak.cz/clanky/custom-elements-v-praxi/"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/neznama-must-have-aplikace-pro-android/",
+            "version": "2026-11-27T18:38:16Z",
+            "targets": [
+                "https://web.archive.org/web/20150218084719/http://jdem.cz/",
+                "https://web.archive.org/web/20150218084719/https://play.google.com/store/apps/details?id=com.teaandtoys.unshorten",
+                "https://web.archive.org/web/20150218084719/https://play.google.com/store/apps/details?id=net.studiofly.android.yuzu"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/o-csp-v-2020/",
+            "version": "2026-11-27T18:37:45Z",
+            "targets": [
+                "https://creativecommons.org/licenses/by-sa/4.0/",
+                "https://csp-evaluator.withgoogle.com/",
+                "https://developer.mozilla.org/en-US/",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/base-uri",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/block-all-mixed-content",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/child-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/connect-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/default-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/font-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/form-action",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/frame-ancestors",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/frame-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/img-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/manifest-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/media-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/navigate-to",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/object-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/plugin-types",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/prefetch-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/referrer",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/report-to",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/report-uri",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/require-sri-for",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/sandbox",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src-attr",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src-elem",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/style-src",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/style-src-attr",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/style-src-elem",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/trusted-types",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/upgrade-insecure-requests",
+                "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/worker-src",
+                "https://firefox.com",
+                "https://securityheaders.com/",
+                "https://wiki.developer.mozilla.org/en-US/docs/Web/HTTP/CSP$history",
+                "https://www.w3.org/TR/2011/WD-CSP-20111129/",
+                "https://www.w3.org/TR/CSP2/",
+                "https://www.w3.org/TR/CSP3/",
+                "https://www.w3.org/TR/SRI/",
+                "https://www.zdrojak.cz/clanky/od-sledovani-uzivatelu-skrze-css-ke-content-security-policy/"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/startovac-vlastni-widget-do-webove-stranky/",
+            "version": "2026-11-27T18:37:48Z",
+            "targets": [
+                "http://creativecommons.org/licenses/by-sa/4.0/",
+                "https://creativecommons.org/licenses/by-sa/4.0/",
+                "https://github.com/iiic/StartovacWidgetic",
+                "https://startovac.cz",
+                "https://www.startovac.cz/novinky/detail/1222/",
+                "https://www.vzhurudolu.cz/prirucka/js-moduly"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/style-switch/",
+            "version": "2026-11-27T19:57:23Z",
+            "targets": [
+                "https://andybrewer.github.io/mvp/",
+                "https://creativecommons.org/licenses/by-sa/4.0/",
+                "https://css-naked-day.org/",
+                "https://github.com/iiic/StyleSwitch",
+                "https://github.com/iiic/StyleSwitch/issues",
+                "https://unpkg.com/style-switch",
+                "https://www.npmjs.com/package/style-switch"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/",
+            "version": "2026-11-27T18:37:54Z",
+            "targets": [
+                "https://bitsup.blogspot.com/2016/05/cache-control-immutable.html",
+                "https://caniuse.com/",
+                "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import",
+                "https://fetch.spec.whatwg.org/",
+                "https://requirejs.org/",
+                "https://www.google.com/chrome/",
+                "https://www.microsoftedgeinsider.com/en-us/download",
+                "https://www.mozilla.org/firefox/"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/svoboda-pro-port-80-na-windows-10/",
+            "version": "2026-11-27T18:38:09Z",
+            "targets": [
+                "https://social.technet.microsoft.com/Forums/ie/en-US/bcc1f713-1fc9-42c9-8b9e-0a172d34c1c6/microsofthttpapi20-listening-on-port-80-in-new-windows-10-installation-why?forum=win10itpronetworking",
+                "https://stackoverflow.com/questions/35277668/get-request-to-iis-returns-microsoft-httpapi-2-0",
+                "https://support.microsoft.com/en-us/help/2597817/http-service-cannot-be-stopped-when-the-microsoft-web-deployment-servi"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/tabgroups-automatically-organize-firefox-tabs-by-day/",
+            "version": "2026-12-06T18:15:02Z",
+            "targets": [
+                "https://addons.mozilla.org/cs/firefox/addon/tabgroups/",
+                "https://github.com/iiic/tabGroups",
+                "https://github.com/iiic/tabGroups/issues/new/choose"
+            ]
+        },
+        {
+            "url": "https://iiic.dev/uzamknete-webove-formulare-po-odeslani/",
+            "version": "2026-11-27T18:37:58Z",
+            "targets": [
+                "https://cs.wikipedia.org/w/index.php?title=Speci%C3%A1ln%C3%AD:P%C5%99ihl%C3%A1sit",
+                "https://senglehardt.com/demo/no_boundaries/loginmanager/index.html",
+                "https://www.chriswrites.com/third-parties-are-tricking-your-browser-and-password-manager-into-leaking-personal-info/"
+            ]
+        }
+    ]
+}

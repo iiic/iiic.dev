@@ -5,6 +5,8 @@ FIELD:'data-ddt-indieauth-field',
 ACTION:'data-ddt-indieauth-action',
 SCOPE:'data-ddt-indieauth-scope',
 TEXTS:'data-ddt-indieauth-texts',
+MASTODON:'data-ddt-indieauth-mastodon',
+FLOW:'data-ddt-indieauth-flow',
 PASSKEY_ROOT:'data-passkey-login',
 PASSKEY_STATE:'data-passkey-state',
 });
@@ -32,14 +34,20 @@ CHECK:'check',
 APPROVE:'approve',
 DENY:'deny',
 });
+const FLOWS=Object.freeze({
+MICROPUB:'micropub',
+MASTODON:'mastodon',
+});
+const FLOW_PARAMETER='ddt_flow';
 const PASSKEY_STATE_USER='user';
 const TIMEOUT=15000;
 class IndieAuthConsent{
 constructor(root)
 {
 this.root=root;
-this.endpoint=root.getAttribute(ATTRIBUTES.ROOT)||'/api/indieauth/consent';
 this.query=location.search;
+this.flow=new URLSearchParams(this.query).get(FLOW_PARAMETER)===FLOWS.MASTODON&&root.getAttribute(ATTRIBUTES.MASTODON)?FLOWS.MASTODON:FLOWS.MICROPUB;
+this.endpoint=(this.flow===FLOWS.MASTODON?root.getAttribute(ATTRIBUTES.MASTODON):root.getAttribute(ATTRIBUTES.ROOT))||'/api/indieauth/consent';
 this.texts={};
 this.busy=false;
 this.signedIn=null;
@@ -135,7 +143,7 @@ item.hidden=!grantable.includes(item.getAttribute(ATTRIBUTES.SCOPE));
 const checkbox=item.querySelector('input[type="checkbox"]');
 if(checkbox){
 checkbox.checked=!item.hidden;
-checkbox.disabled=item.hidden;
+checkbox.disabled=item.hidden||this.flow===FLOWS.MASTODON;
 }
 }
 const unsupported=Array.isArray(request.scopes?.unsupported)?request.scopes.unsupported:[];
@@ -181,6 +189,9 @@ return visible.length===0?null:visible.some((element)=>element.getAttribute(ATTR
 init()
 {
 this.root.hidden=false;
+for(const element of document.querySelectorAll(`[${ATTRIBUTES.FLOW}]`)){
+element.hidden=element.getAttribute(ATTRIBUTES.FLOW)!==this.flow;
+}
 this.part(PARTS.REQUEST)?.addEventListener('submit',(event)=>{
 event.preventDefault();
 this.decide(ACTIONS.APPROVE);

@@ -38,6 +38,7 @@ import {
 	DELIVERY_TOKEN_SECRET,
 	PUBLIC_AUDIENCE,
 	SECURITY_CONTEXT,
+	assetJson,
 	configOf,
 	errorResponse,
 	isOwnObject,
@@ -48,6 +49,8 @@ import {
 	privateKeyOf,
 	typesOf,
 } from './activitypub.js';
+import { createContext } from './mastodon.js';
+import { purge } from './mastodon-store.js';
 
 /** @type {Number} verze odpovědi */
 export const RESPONSE_VERSION = 1;
@@ -72,9 +75,6 @@ export const RETRY_MAX_SECONDS = 86400;
 
 /** @type {Number} sekund, na které si volání zamkne položky fronty (déle doručení netrvá – fetch má 10 s) */
 export const LEASE_SECONDS = 120;
-
-/** @type {Number} bajtů souboru z webu (delivery.json se stovkami článků má desítky kB) */
-const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 
 /** @type {Number} znaků chyby v D1 a v odpovědi */
 const ERROR_LIMIT = 300;
@@ -164,6 +164,12 @@ export const enqueueForFollowers = ( /** @type {Object} */ db, /** @type {Object
 export const enqueueForInbox = ( /** @type {Object} */ db, /** @type {Object} */ activity, /** @type {String} */ inbox, /** @type {Number} */ now ) => [
 	db.prepare( 'INSERT OR IGNORE INTO ap_activities ( id, body, created_at ) VALUES ( ?1, ?2, ?3 )' ).bind( activity.id, JSON.stringify( activity ), now ),
 	db.prepare( 'INSERT OR IGNORE INTO ap_deliveries ( activity, inbox, next_at, created_at ) VALUES ( ?1, ?2, ?3, ?3 )' ).bind( activity.id, inbox, now ),
+];
+
+/** @returns {Object[]} [2026-12-16] příkazy D1, které aktivitu zařadí do fronty pro vybrané schránky (aplikace pro Mastodon) – počet příkazů na počtu schránek nezávisí */
+export const enqueueForInboxes = ( /** @type {Object} */ db, /** @type {Object} */ activity, /** @type {String[]} */ inboxes, /** @type {Number} */ now ) => [
+	db.prepare( 'INSERT OR IGNORE INTO ap_activities ( id, body, created_at ) VALUES ( ?1, ?2, ?3 )' ).bind( activity.id, JSON.stringify( activity ), now ),
+	db.prepare( 'INSERT OR IGNORE INTO ap_deliveries ( activity, inbox, next_at, created_at ) SELECT ?1, value, ?3, ?3 FROM json_each( ?2 )' ).bind( activity.id, JSON.stringify( inboxes ), now ),
 ];
 
 /**
@@ -314,29 +320,6 @@ export const actorUpdateActivity = ( /** @type {Object} */ config, /** @type {Ob
 
 // -----------------------------------------------------------------------------------------------------------------------------
 // Synchronizace s exportem
-
-/** @returns {Promise<Object>} soubor JSON z nasazeného webu (env.ASSETS); vyhodí chybu */
-const assetJson = async function ( /** @type {Object} */ env, /** @type {Object} */ config, /** @type {String} */ path )
-{
-	if ( typeof env.ASSETS?.fetch !== 'function' ) {
-		throw new Error( 'vazba ASSETS (statické soubory webu) chybí' );
-	}
-
-	/** @type {Response} */
-	const response = await env.ASSETS.fetch( new URL( path, config.origin + '/' ).href );
-
-	if ( !response.ok ) {
-		throw new Error( `${ path }: HTTP ${ response.status }` );
-	}
-
-	/** @type {String|null} */
-	const text = await limitedText( response, MAX_ASSET_BYTES );
-
-	if ( text === null ) {
-		throw new Error( `${ path }: soubor je větší než ${ MAX_ASSET_BYTES } bajtů` );
-	}
-	return JSON.parse( text );
-};
 
 /**
 * Porovná activitypub/delivery.json s ap_objects a zařadí aktivity do fronty.
@@ -554,6 +537,13 @@ export const handleDeliverRequest = async function ( { request, env }, options =
 		body.remaining = Number( counts?.due ?? 0 ) + Number( body.sync?.pending ?? 0 );
 		body.scheduled = Number( counts?.later ?? 0 );
 		body.followers = Number( counts?.followers ?? 0 );
+
+		/** @type {Object|null} [2026-12-16] úklid starých příspěvků pro aplikace pro Mastodon – rozesílání kvůli němu selhat nesmí */
+		const clients = createContext( { env }, { now } );
+
+		if ( clients ) {
+			await purge( clients ).catch( ( error ) => console.warn( errorText( error ) ) );
+		}
 	} catch ( error ) {
 		console.error( error );
 		return errorResponse( 503, ERRORS.DATABASE, /no such table/i.test( String( error?.message ?? error ) )

@@ -16,6 +16,7 @@
         "/js/*",
         "/manifest.webmanifest",
         "/robots.txt",
+        "/webmention/*",
         "/wp-content/*",
         "/wp-includes/*",
         "/wp-sitemap-posts-organization-1.xml",

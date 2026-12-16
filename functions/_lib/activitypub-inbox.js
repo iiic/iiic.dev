@@ -20,7 +20,9 @@
 *   článku, jejich Update / Delete / Undo → ap_interactions (pro komentáře z fediverza a počty – další kroky; obsah se
 *   ukládá tak, jak přišel, čistí ho až ten, kdo ho zobrazí). Viditelnost (public / unlisted / private) se ukládá, aby
 *   neveřejné odpovědi na web nikdy nešly.
-* - Cokoli jiného (zmínky, Block, Flag, Move, EmojiReact…) se přijme (202) a zahodí.
+* - [2026-12-16] Se zapnutým přihlašováním z aplikací pro Mastodon (mastodon.js) navíc příspěvky sledovaných účtů, zmínky,
+*   sdílení, odpověď na naše sledování (Accept / Reject) a oznámení – handleClientActivity() v mastodon-inbox.js.
+* - Cokoli jiného (Block, Flag, Move, EmojiReact…) se přijme (202) a zahodí.
 *
 * Limity bezplatného tarifu: ověření podpisu je levné, stažení profilu je jeden podrequest a jeden podpis RSA, Accept
 * další. Ochrana proti zahlcení: pravidlo Rate limiting v Cloudflare (functions/README.md).
@@ -33,14 +35,13 @@
 import { VERIFY_ERRORS, checkRequest, verifyParsed } from './http-signature.js';
 import {
 	CONTEXT,
-	PUBLIC_AUDIENCE,
+	VISIBILITY,
 	actorFacts,
 	cleanUrl,
 	configOf,
 	errorResponse,
 	fetchDocument,
 	idOf,
-	idsOf,
 	isOwnObject,
 	limitedBytes,
 	notConfiguredResponse,
@@ -48,8 +49,13 @@ import {
 	originOf,
 	privateKeyOf,
 	typesOf,
+	visibilityOf,
 } from './activitypub.js';
 import { deliverPending, enqueueForInbox } from './activitypub-delivery.js';
+import { createContext } from './mastodon.js';
+import { handleClientActivity } from './mastodon-inbox.js';
+
+export { VISIBILITY, visibilityOf }; // [2026-12-16] definice v activitypub.js (používá je i API aplikací pro Mastodon)
 
 /** @type {Number} bajtů těla aktivity (odpověď s dlouhým textem má jednotky kB) */
 export const MAX_BODY_BYTES = 256 * 1024;
@@ -70,13 +76,6 @@ export const INTERACTIONS = Object.freeze( {
 	ANNOUNCE: 'announce',
 } );
 
-/** @type {Object} viditelnost odpovědi v ap_interactions.visibility */
-export const VISIBILITY = Object.freeze( {
-	PUBLIC: 'public', // Public v to – veřejná
-	UNLISTED: 'unlisted', // Public jen v cc – veřejná, ale mimo veřejné časové osy
-	PRIVATE: 'private', // jen sledujícím autora nebo zmíněným – na web nepatří
-} );
-
 /** @type {Set<String>} typy objektů, které se berou jako odpověď */
 const REPLY_TYPES = new Set( [ 'Note', 'Article', 'Page', 'Question' ] );
 
@@ -85,9 +84,6 @@ const ACTOR_TYPES = new Set( [ 'Person', 'Organization', 'Service', 'Application
 
 /** @type {Set<String>} typy obsahu, které schránka přijme (Mastodon posílá application/activity+json) */
 const CONTENT_TYPES = new Set( [ 'application/activity+json', 'application/ld+json', 'application/json' ] );
-
-/** @type {Set<String>} podoby veřejného adresáta (zkrácené tvary JSON-LD) */
-const PUBLIC_IDS = new Set( [ PUBLIC_AUDIENCE, 'as:Public', 'Public' ] );
 
 /** @type {Object} kódy chyb (podpis: VERIFY_ERRORS z http-signature.js) */
 export const ERRORS = Object.freeze( {
@@ -106,15 +102,6 @@ const accepted = () => new Response( null, { status: 202, headers: { 'Cache-Cont
 
 /** @returns {String} text omezený na znaky */
 const limited = ( /** @type {*} */ value, /** @type {Number} */ length ) => typeof value === 'string' ? value.slice( 0, length ) : '';
-
-/** @returns {String} viditelnost podle adresátů */
-export const visibilityOf = function ( /** @type {Object} */ object )
-{
-	if ( idsOf( object?.to ).some( ( id ) => PUBLIC_IDS.has( id ) ) ) {
-		return VISIBILITY.PUBLIC;
-	}
-	return idsOf( object?.cc ).some( ( id ) => PUBLIC_IDS.has( id ) ) ? VISIBILITY.UNLISTED : VISIBILITY.PRIVATE;
-};
 
 /** @returns {Object} údaje uloženého účtu ve tvaru actorFacts() */
 const rowFacts = ( /** @type {Object} */ row ) => ( {
@@ -564,6 +551,20 @@ export const handleInboxRequest = async function ( { request, env, waitUntil }, 
 			await handleReaction( INTERACTIONS.LIKE, activity, auth.facts, context );
 		} else if ( types.includes( 'Announce' ) ) {
 			await handleReaction( INTERACTIONS.ANNOUNCE, activity, auth.facts, context );
+		}
+
+		/** @type {Object|null} [2026-12-16] přihlašování z aplikací pro Mastodon (mastodon.js), null = vypnuté */
+		const clients = createContext( { env, waitUntil }, { ...options, now } );
+
+		if ( clients ) {
+			try {
+				await handleClientActivity( activity, auth.facts, clients );
+			} catch ( error ) {
+				if ( !/no such table/i.test( String( error?.message ?? error ) ) ) {
+					throw error;
+				}
+				console.warn( 'ActivityPub: tabulky pro aplikace v D1 chybí – migrace 0011_ddt_mastodon_api.sql ještě neproběhla.' ); // schránka funguje dál jako bez aplikací
+			}
 		}
 		if ( deliverNow !== null && privateKey ) {
 

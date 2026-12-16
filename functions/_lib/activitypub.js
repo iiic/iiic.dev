@@ -61,8 +61,21 @@ export const PUBLIC_AUDIENCE = 'https://www.w3.org/ns/activitystreams#Public';
 /** @type {Number} bajtů staženého dokumentu (profil účtu má jednotky kB, s dlouhým popisem desítky) */
 export const MAX_DOCUMENT_BYTES = 512 * 1024;
 
+/** @type {Number} bajtů souboru z webu (delivery.json se stovkami článků má desítky kB) */
+const MAX_ASSET_BYTES = 2 * 1024 * 1024;
+
 /** @type {Number} znaků adresy (ID účtu, schránky…) */
 export const MAX_URL_LENGTH = 2000;
+
+/** @type {Object} viditelnost odpovědi v ap_interactions.visibility */
+export const VISIBILITY = Object.freeze( {
+	PUBLIC: 'public', // Public v to – veřejná
+	UNLISTED: 'unlisted', // Public jen v cc – veřejná, ale mimo veřejné časové osy
+	PRIVATE: 'private', // jen sledujícím autora nebo zmíněným – na web nepatří
+} );
+
+/** @type {Set<String>} podoby veřejného adresáta (zkrácené tvary JSON-LD) */
+const PUBLIC_IDS = new Set( [ PUBLIC_AUDIENCE, 'as:Public', 'Public' ] );
 
 /** @type {String} kód chyby: fediverzum na webu vypnuté nebo neúplně nastavené */
 export const NOT_CONFIGURED = 'not-configured';
@@ -111,6 +124,15 @@ export const idsOf = ( /** @type {*} */ value ) => ( Array.isArray( value ) ? va
 
 /** @returns {String[]} typy objektu (type je řetězec nebo pole) */
 export const typesOf = ( /** @type {*} */ object ) => ( Array.isArray( object?.type ) ? object.type : [ object?.type ] ).filter( ( type ) => typeof type === 'string' );
+
+/** @returns {String} viditelnost podle adresátů */
+export const visibilityOf = function ( /** @type {Object} */ object )
+{
+	if ( idsOf( object?.to ).some( ( id ) => PUBLIC_IDS.has( id ) ) ) {
+		return VISIBILITY.PUBLIC;
+	}
+	return idsOf( object?.cc ).some( ( id ) => PUBLIC_IDS.has( id ) ) ? VISIBILITY.UNLISTED : VISIBILITY.PRIVATE;
+};
 
 /**
 * Nastavení účtu webu z proměnných projektu.
@@ -228,6 +250,29 @@ export const limitedText = async function ( /** @type {Request|Response} */ mess
 	const bytes = await limitedBytes( message, limit );
 
 	return bytes === null ? null : new TextDecoder().decode( bytes );
+};
+
+/** @returns {Promise<Object>} soubor JSON z nasazeného webu (env.ASSETS); vyhodí chybu */
+export const assetJson = async function ( /** @type {Object} */ env, /** @type {Object} */ config, /** @type {String} */ path )
+{
+	if ( typeof env.ASSETS?.fetch !== 'function' ) {
+		throw new Error( 'vazba ASSETS (statické soubory webu) chybí' );
+	}
+
+	/** @type {Response} */
+	const response = await env.ASSETS.fetch( new URL( path, config.origin + '/' ).href );
+
+	if ( !response.ok ) {
+		throw new Error( `${ path }: HTTP ${ response.status }` );
+	}
+
+	/** @type {String|null} */
+	const text = await limitedText( response, MAX_ASSET_BYTES );
+
+	if ( text === null ) {
+		throw new Error( `${ path }: soubor je větší než ${ MAX_ASSET_BYTES } bajtů` );
+	}
+	return JSON.parse( text );
 };
 
 /**

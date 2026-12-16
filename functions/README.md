@@ -38,6 +38,8 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `migrations/0004_ddt_activitypub.sql` | [2026-12-10] sledující, klíče cizích účtů, stav rozeslaných článků, fronta doručování a reakce z fediverza (odpovědi, oblíbení, sdílení) |
 | `.site-checks/activitypub.test.mjs` | [2026-12-10] testy fediverza (podpisy i proti `node:crypto`, schránka, rozesílání nad schématem z `migrations/`, skript workflow, API pro WordPress) |
 | `functions/api/activitypub-comments.js`, `functions/api/dashboard/activitypub.js`, `functions/_lib/activitypub-admin.js` | [2026-12-10] odpovědi z fediverza pro komentáře WordPressu a počty pro widget „Fediverzum“ na nástěnce (sekce „Fediverzum (ActivityPub)“, část „Pro WordPress: komentáře a nástěnka“ níže) |
+| `functions/api/v1/[[route]].js`, `functions/api/v2/[[route]].js`, `functions/oauth/[[route]].js`, `functions/api/activitypub/notes/[id].js`, `following.js`, `functions/_lib/mastodon*.js`, `migrations/0011_ddt_mastodon_api.sql` | [2026-12-16] účet webu ve fediverzu v aplikacích pro Mastodon (sekce „Přihlášení z aplikací pro Mastodon“ níže) |
+| `.site-checks/mastodon-api.test.mjs` | [2026-12-16] testy přihlášení z aplikací pro Mastodon (OAuth, sledování, domovská osa, příspěvky, oznámení, úklid nad schématem z `migrations/`, limity D1 a podrequestů) |
 | `.site-checks/activitypub-keygen.mjs` | [2026-12-10] klíče RSA účtu webu (veřejný pro WordPress, soukromý pro Cloudflare) a token rozesílání |
 | `.site-checks/activitypub-deliver.mjs`, `.github/workflows/activitypub-delivery.yml` | [2026-12-10] rozesílání po nasazení a každé 2 hodiny – **export je dává jen se zapnutým fediverzem** |
 | `migrations/0007_ddt_micropub_updates.sql` | [2026-12-15] Micropub fáze 2: příspěvky pro `q=source` a úpravy (`micropub_sources`), fronta úprav, smazání a obnovení pro WordPress (`micropub_actions`), revize stavu (sekce „Publikování z aplikací“ níže) |
@@ -170,6 +172,7 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `ACTIVITYPUB_ACTOR` | – | [2026-12-10] adresa profilu účtu webu ve fediverzu (`https://<doména>/activitypub/actor.json`, zároveň ID účtu); bez ní Functions fediverza odpoví 404. **Zapisuje ji export** se zapnutou volbou „Účet webu ve fediverzu“ (sekce „Fediverzum (ActivityPub)“) |
 | `ACTIVITYPUB_PRIVATE_KEY` | – | [2026-12-10] **tajná** proměnná: soukromý klíč RSA (PKCS#8 PEM, i na jednom řádku s `\n`) k veřejnému klíči v profilu – podpisy HTTP. Vytvoří ho `.site-checks/activitypub-keygen.mjs` |
 | `ACTIVITYPUB_DELIVERY_TOKEN` | – | [2026-12-10] **tajná** proměnná: token, kterým workflow volá `/api/activitypub/deliver`; stejná hodnota je v tajemstvích repozitáře na GitHubu |
+| `MASTODON_API_USERS` | – | [2026-12-16] ID účtů přístupových klíčů (D1 `users.id`, oddělená mezerou), které se smí přihlásit z aplikací pro Mastodon; bez ní trasy `/api/v1/*`, `/api/v2/*` a `/oauth/*` odpoví 404. **Zapisuje ji export** se zapnutou volbou „Fediverzum: přihlášení z aplikací pro Mastodon“ (sekce „Přihlášení z aplikací pro Mastodon“) |
 | `WEBSUB_ORIGIN` | – | [2026-12-16] hlavní adresa webu (`https://<doména>`), na kterou huby WebSub doručují novinky zpřátelených webů; bez ní trasy `/api/websub/*` odpoví 404. **Zapisuje ji export** se zapnutou volbou „Přijímat novinky zpřátelených webů (WebSub)“ (sekce „Novinky zpřátelených webů (WebSub)“) |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
@@ -749,7 +752,7 @@ zkusí doručit znovu, s fediverzem je ale lepší volba „přijímání soubor
 **Omezení:** změna domény = nový účet (sledující nepřejdou, přesun `Move` zatím není); změna jména účet zachová
 (ID je adresa profilu), hledání podle starého jména ale přestane fungovat. Smazaný článek
 zveřejněný znovu: Mastodon si smazané ID pamatuje a nový Create nemusí přijmout. Bez přímých zpráv, bez zmínek mimo
-vlákna článků, web nikoho nesleduje. Podpisy RFC 9421 a klíče Ed25519 zatím ne (Mastodon je serverům, které je
+vlákna článků, web nikoho nesleduje ([2026-12-16] obojí jde s přihlášením z aplikací pro Mastodon, sekce níže). Podpisy RFC 9421 a klíče Ed25519 zatím ne (Mastodon je serverům, které je
 neohlásí, neposílá). Ověřeno testy s podvrženými servery a v `wrangler pages dev` (workerd, lokální D1); se skutečným
 Mastodonem a na produkčním Cloudflare zatím ne.
 
@@ -778,6 +781,53 @@ pošle na vlastní doménu a prohlížeč odpověď nedostane.
   Odpověď ukládá WordPress do databáze (a ta jde do gitu), proto žádné účty ani jména sledujících.
 - WordPress ze stránky odpovědí dělá komentáře s moderováním (`\FUNCTIONS\ACTIVITYPUB_COMMENTS` ve `functions.php`
   šablony, README šablony „Fediverzum (ActivityPub)“ → „Komentáře z fediverza“), počty ukazuje widget „Fediverzum“.
+
+## Přihlášení z aplikací pro Mastodon – [2026-12-16]
+
+Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – fediverzum (ActivityPub)** →
+**Fediverzum: přihlášení z aplikací pro Mastodon**. Účet webu pak jde používat v běžné aplikaci pro Mastodon: jako server se
+zadá doména webu a Functions odpovídají jako [API Mastodonu](https://docs.joinmastodon.org/methods/) (verze 4.2). Postup
+zapnutí, co jde a co ne: README šablony, „Fediverzum (ActivityPub)“ → „Přihlášení z aplikací pro Mastodon“.
+
+Export zapíše `MASTODON_API_USERS` do `wrangler.toml` a `/.well-known/oauth-authorization-server`; potřebné jsou i proměnné
+fediverza (`ACTIVITYPUB_ACTOR`, `ACTIVITYPUB_PRIVATE_KEY`). Tabulky `ap_accounts`, `ap_following`, `ap_posts`
+a `ap_notifications` vytvoří `migrations/0011_ddt_mastodon_api.sql`.
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/v1/apps` | registrace aplikace – nic neukládá, údaje nese podepsané `client_id` |
+| `GET /oauth/authorize` | přesměruje na stránku povolení `/povoleni-aplikace/` (`ddt_flow=mastodon`) |
+| `POST /oauth/consent` | volá ji stránka povolení: jen ze stejné adresy a s relací přihlášení přístupovým klíčem |
+| `POST /oauth/token`, `POST /oauth/revoke` | výměna kódu za token (`client_secret` nebo PKCE S256), odhlášení |
+| `/api/v1/*`, `/api/v2/*` | API pro aplikace (`ROUTES` v `mastodon-api.js`); co web neumí, odpoví prázdným seznamem (`EMPTY`) nebo chybou 422 s vysvětlením (`UNSUPPORTED`) |
+| `GET /api/activitypub/notes/<číslo>` | veřejný příspěvek z aplikace – serverům fediverza JSON, prohlížeči stránka; smazaný 410 |
+| `GET /api/activitypub/following` | kolekce sledovaných v profilu účtu – jen počet |
+
+### Jak to funguje
+
+- **Přihlášení:** klíč HMAC pro `client_id` a `client_secret` se odvozuje z `ACTIVITYPUB_PRIVATE_KEY` – po výměně klíče účtu se
+  aplikace musí přihlásit znovu, už vydané tokeny platí dál. Kódy a tokeny jsou v tabulkách IndieAuth s druhem `mastodon`
+  (k Micropubu je použít nejde), platí rok od posledního použití a jsou v přehledu povolených aplikací
+  (`/api/indieauth/grants`, `/api/users`). Seznam `MASTODON_API_USERS` se kontroluje při každém požadavku. Název si aplikace
+  dává sama, proto stránka povolení ukazuje hlavně adresu, na kterou prohlížeč po povolení přejde.
+- **Příchozí:** schránka aktivitu zpracuje jako dřív a pak ji předá `handleClientActivity()` (`mastodon-inbox.js`): do D1 jdou
+  jen příspěvky sledovaných účtů, zmínky webu, odpovědi ve známých vláknech a reakce na vlastní příspěvky. Sdílený
+  příspěvek se stáhne z jeho serveru, obsahu vloženému v cizí aktivitě se nevěří. Cizí HTML se čistí při ukládání
+  (povolené značky a atributy, `mastodon-html.js`).
+- **Odchozí:** akce změní D1 a zařadí aktivitu do fronty `ap_deliveries`. Prvních 8 doručení jde hned po odpovědi, zbytek při
+  dalším načtení domovské osy a nejpozději z workflow rozesílání.
+- **Limity bezplatného tarifu:** 50 podrequestů a 50 dotazů D1 na volání hlídají testy; víc řádků se čte i píše jedním
+  příkazem přes `json_each()`. Profil nebo příspěvek z jiného serveru se zkouší nejdřív bez podpisu, po 401, 403 a 404 s podpisem.
+- **Úklid** (`purge()`) spouští rozesílání: cizí příspěvky starší než 60 dní, ke kterým nic neváže, a účty, o kterých už nikde
+  nic není.
+- Trasy odpovídají jen na doméně účtu nebo na `localhost` (na `*.pages.dev` 403).
+- **Ochrana zóny:** platí totéž co pro fediverzum výš – výzvy aplikace nevyřeší; pro `/api/v1/`, `/api/v2/` a `/oauth/` je
+  potřeba je vynechat a omezení počtu požadavků nenastavovat na celé API.
+- Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, `.dev.vars` se soukromým klíčem, `npx wrangler@4.168.0 pages
+  dev .` Testy: `cd .site-checks && node --test mastodon-api.test.mjs`. **Pozor:** workerd odmítne globální `fetch` volaný jako
+  metoda objektu (`context.fetch = fetch`), Node ne – proto obal v `createContext()`.
+
+**Neověřeno:** produkční Cloudflare, skutečné sledování a doručení na cizí server, jiné aplikace než Phanpy.
 
 ## Zmínky z jiných webů (Webmention a pingback) – [2026-12-11]
 
