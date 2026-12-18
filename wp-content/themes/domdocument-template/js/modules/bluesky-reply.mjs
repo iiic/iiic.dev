@@ -450,6 +450,12 @@ this.part('login').hidden=this.session!==null;
 this.part('user').hidden=this.session===null;
 this.part('handle').textContent=this.session?`@${this.session.handle}`:'';
 }
+reveal(focused)
+{
+this.root.open=true;
+this.form.scrollIntoView({block:'center'});
+focused.focus({preventScroll:true});
+}
 async restoreDraft()
 {
 const draft=await Store.get(KEYS.DRAFT);
@@ -463,8 +469,7 @@ if(this.session){
 this.report(text('ready'));
 }
 this.form.hidden=false;
-this.form.scrollIntoView({block:'center'});
-(draft.text&&this.session?this.part('send'):this.textarea).focus({preventScroll:true});
+this.reveal(draft.text&&this.session?this.part('send'):this.textarea);
 }
 async run(action)
 {
@@ -555,8 +560,7 @@ button.hidden=false;
 button.addEventListener('click',()=>{
 this.setTarget(button.getAttribute(TO_ATTRIBUTE),button.closest('article')?.querySelector('.p-nickname')?.textContent??'');
 this.report('');
-this.form.scrollIntoView({block:'center'});
-this.textarea.focus({preventScroll:true});
+this.reveal(this.textarea);
 });
 }
 window.addEventListener('pageshow',({persisted})=>{

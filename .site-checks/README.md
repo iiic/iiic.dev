@@ -87,8 +87,9 @@ node --test .site-checks/tls-check.test.mjs
 node .site-checks/activitypub-keygen.mjs
 node --test .site-checks/activitypub.test.mjs
 ACTIVITYPUB_DELIVERY_TOKEN=… node .site-checks/activitypub-deliver.mjs --no-wait
-# [2026-12-16] přihlášení z aplikací pro Mastodon (functions/README.md, stejnojmenná sekce):
-node --test .site-checks/mastodon-api.test.mjs
+# [2026-12-16] přihlášení z aplikací pro Mastodon (functions/README.md, stejnojmenná sekce); [2026-12-17] druhý soubor jsou
+# obrázky, push, ankety, seznamy a další, třetí citace, přestěhované účty a veřejný přehled; společné zázemí je mastodon-fixture.mjs:
+node --test .site-checks/mastodon-api.test.mjs .site-checks/mastodon-more.test.mjs .site-checks/mastodon-quotes.test.mjs
 # [2026-12-11] zmínky z jiných webů (Webmention a pingback – functions/README.md, stejnojmenná sekce):
 node --test .site-checks/mentions.test.mjs
 # [2026-12-11] publikování z aplikací (Micropub a IndieAuth – functions/README.md, stejnojmenná sekce):

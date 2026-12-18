@@ -25,6 +25,7 @@ import { PRIVATE_KEY_SECRET } from './activitypub.js';
 import { tokenMatches } from './activitypub-delivery.js';
 import { CONSENT_PAGE_PATH, bearerOf, cleanName, createCode, databaseError, errorResponse as consentError, findToken, hashOf, jsonResponse as consentJson, limitedBody, redirectUriOf, redirectWith, revokeToken } from './indieauth.js';
 import { ApiError, Parameters, errorResponse, json, open, preflightResponse, readParameters } from './mastodon.js';
+import { vapidPublicKey } from './mastodon-notify.js';
 import { getSession } from './session.js';
 import { randomBase64Url, toBase64Url } from './webauthn.js';
 
@@ -38,7 +39,7 @@ export const FLOW_PARAMETER = 'ddt_flow';
 export const FLOW = 'mastodon';
 
 /** @type {String[]} oprávnění, která API umí; podrobná (read:statuses…) patří pod read a write (\VARS\MASTODON_API::SCOPES) */
-export const SCOPES = Object.freeze( [ 'read', 'write', 'follow', 'profile' ] );
+export const SCOPES = Object.freeze( [ 'read', 'write', 'follow', 'profile', 'push' ] );
 
 /** @type {Number} s – platnost tokenu od posledního použití (Mastodon tokeny nechává platit navždy) */
 export const TOKEN_TTL = 365 * 86400;
@@ -120,7 +121,7 @@ export const handleAppsRequest = async function ( /** @type {Object} */ context,
 		client_id: clientId,
 		client_secret: await macOf( context, 'secret', clientId ),
 		client_secret_expires_at: 0,
-		vapid_key: '',
+		vapid_key: await vapidPublicKey( context ), // [2026-12-17] aplikace si s ním povolí oznámení
 	} );
 };
 

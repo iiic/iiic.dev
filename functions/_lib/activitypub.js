@@ -75,7 +75,7 @@ export const VISIBILITY = Object.freeze( {
 } );
 
 /** @type {Set<String>} podoby veřejného adresáta (zkrácené tvary JSON-LD) */
-const PUBLIC_IDS = new Set( [ PUBLIC_AUDIENCE, 'as:Public', 'Public' ] );
+export const PUBLIC_IDS = new Set( [ PUBLIC_AUDIENCE, 'as:Public', 'Public' ] );
 
 /** @type {String} kód chyby: fediverzum na webu vypnuté nebo neúplně nastavené */
 export const NOT_CONFIGURED = 'not-configured';

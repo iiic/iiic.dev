@@ -1,0 +1,22 @@
+.font-library__font-card__count[data-ddt-font-source]::before{
+content: attr(data-ddt-font-source);
+display:inline-block;
+margin-inline-end:12px;
+padding:0
+6px;
+border:1px
+solid
+#949494;
+border-radius:2px;
+color:#1e1e1e;
+font-size:11px;
+line-height:18px;
+white-space:nowrap;
+}
+@media
+(forced-colors:active){
+.font-library__font-card__count[data-ddt-font-source]::before{
+border-color:CanvasText;
+color:CanvasText;
+}
+}

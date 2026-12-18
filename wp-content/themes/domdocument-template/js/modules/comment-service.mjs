@@ -137,6 +137,7 @@ target=button.getAttribute(data.replyToAttribute);
 part('name').textContent=button.closest('article')?.querySelector('.p-nickname')?.textContent??'';
 targetBox.hidden=false;
 status.textContent='';
+element.open=true;
 element.scrollIntoView({block:'center'});
 input.focus({preventScroll:true});
 });

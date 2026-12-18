@@ -15,7 +15,11 @@
             "PropertyValue": "schema:PropertyValue",
             "value": "schema:value",
             "Hashtag": "as:Hashtag",
-            "sensitive": "as:sensitive"
+            "sensitive": "as:sensitive",
+            "featured": {
+                "@id": "toot:featured",
+                "@type": "@id"
+            }
         }
     ],
     "id": "https://iiic.dev/activitypub/actor.json",
@@ -28,6 +32,7 @@
     "outbox": "https://iiic.dev/activitypub/outbox.json",
     "followers": "https://iiic.dev/api/activitypub/followers",
     "following": "https://iiic.dev/api/activitypub/following",
+    "featured": "https://iiic.dev/api/activitypub/featured",
     "endpoints": {
         "sharedInbox": "https://iiic.dev/api/activitypub/inbox"
     },

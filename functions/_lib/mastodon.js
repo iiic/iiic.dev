@@ -6,14 +6,25 @@
 * a Functions odpovídají jako server Mastodonu. Účet je jeden (ten, který vysílá články) a přihlásit se do něj smí jen účty
 * přístupových klíčů z USERS_VARIABLE.
 *
-*   mastodon.js           tenhle soubor
-*   mastodon-html.js      čištění cizího HTML, text poznámky → HTML
-*   mastodon-store.js     účty a příspěvky v D1, stahování z jiných serverů, úklid
-*   mastodon-inbox.js     co se schránkou přijatou aktivitou (volá ji activitypub-inbox.js)
-*   mastodon-actions.js   sledování, oblíbení, sdílení, poznámky – odchozí aktivity; /api/activitypub/notes/<číslo>
-*   mastodon-entities.js  řádky D1 → objekty API (Status, Account…)
-*   mastodon-oauth.js     /api/v1/apps a /oauth/* – registrace aplikace, povolení, token
-*   mastodon-api.js       /api/v1/* a /api/v2/*
+*   mastodon.js              tenhle soubor
+*   mastodon-html.js         čištění cizího HTML, text poznámky → HTML
+*   mastodon-store.js        účty a příspěvky v D1, stahování z jiných serverů, úklid
+*   mastodon-inbox.js        co se schránkou přijatou aktivitou (volá ji activitypub-inbox.js)
+*   mastodon-actions.js      sledování, oblíbení, sdílení, poznámky a jejich úpravy – odchozí aktivity; /api/activitypub/notes/<číslo>
+*   mastodon-entities.js     řádky D1 → objekty API (Status, Account…)
+*   mastodon-oauth.js        /api/v1/apps a /oauth/* – registrace aplikace, povolení, token
+*   mastodon-api.js          /api/v1/* a /api/v2/*
+*   [2026-12-17] druhý krok (migrace 0012):
+*   mastodon-media.js        obrázky, videa a zvuk v R2, odstranění polohy a dalších metadat; /api/activitypub/media/<soubor>
+*   mastodon-notify.js       oznámení a jejich push do telefonu a prohlížeče
+*   mastodon-polls.js        ankety – vlastní i hlasování v cizích
+*   mastodon-relations.js    blokování, ztlumení, blokované servery, poznámky k účtům, nahlášení
+*   mastodon-collections.js  seznamy, filtry, soukromé konverzace
+*   mastodon-schedule.js     zveřejnění příspěvku, naplánované příspěvky a konec anket
+*   [2026-12-17] třetí krok (migrace 0013):
+*   mastodon-quotes.js       citace příspěvků a souhlas s nimi; /api/activitypub/quotes/<číslo>
+*   mastodon-move.js         přestěhované účty (aktivita Move)
+*   mastodon-profile.js      veřejný přehled příspěvků na webu (/fediverzum/)
 *
 * Proměnné projektu Cloudflare Pages: USERS_VARIABLE ([vars] ve wrangler.toml, zapisuje export z WordPressu – ID účtů
 * z tabulky users oddělená mezerou; bez ní všechny trasy 404) a proměnné fediverza z activitypub.js. Konstanty odpovídají
@@ -42,15 +53,22 @@ export const PATHS = Object.freeze( {
 	TOKEN: 'oauth/token',
 	REVOKE: 'oauth/revoke',
 	APPS: 'api/v1/apps',
+	MEDIA: 'api/activitypub/media', // [2026-12-17] soubory nahrané z aplikace: /<uuid>.<přípona>
+	FEATURED: 'api/activitypub/featured', // [2026-12-17] kolekce připnutých příspěvků (featured v profilu)
+	QUOTES: 'api/activitypub/quotes', // [2026-12-17] schválené citace vlastních příspěvků: /<číslo>
+	PROFILE: 'fediverzum', // [2026-12-17] stránka webu s přehledem příspěvků (\VARS\MASTODON_API::PROFILE_PATH)
 } );
 
-/** @type {String} verze Mastodonu, se kterou je API srovnatelné – podle ní aplikace zapínají funkce (4.3+ by chtěla /api/v2/notifications) */
-export const API_VERSION = '4.2.0 (compatible; domdocument-template)';
+/** @type {String} verze Mastodonu, se kterou je API srovnatelné – podle ní aplikace zapínají funkce; [2026-12-17] dřív 4.2.0 (bez citací a /api/v2/notifications) */
+export const API_VERSION = '4.5.0 (compatible; domdocument-template)';
+
+/** @type {Number} [2026-12-17] totéž jako číslo (api_versions.mastodon v /api/v2/instance): od 2 seskupená oznámení, od 7 citace; 8 (nová úprava profilu) web neumí */
+export const API_LEVEL = 7;
 
 /** @type {Number} znaků poznámky */
 export const MAX_CHARACTERS = 5000;
 
-/** @type {Number} bajtů těla požadavku (poznámka se zmínkami má jednotky kB) */
+/** @type {Number} bajtů těla požadavku (poznámka se zmínkami má jednotky kB; soubory čte mastodon-media.js samo) */
 const MAX_BODY_BYTES = 128 * 1024;
 
 /** @type {RegExp} ID účtu v tabulce users */
@@ -91,6 +109,9 @@ export const json = ( /** @type {*} */ data, /** @type {Number} */ status = 200,
 /** @returns {Response} */
 export const preflightResponse = () => new Response( null, { status: 204, headers: PREFLIGHT_HEADERS } );
 
+/** @returns {Boolean} [2026-12-17] chyba D1: tabulka nebo sloupec ještě není (migrace neproběhla)? */
+export const isMigrationMissing = ( /** @type {*} */ error ) => /no such (?:table|column)|has no column named/i.test( String( error?.message ?? error ) );
+
 /** @returns {Response} chyba jako u Mastodonu: { error } nebo (OAuth) { error: kód, error_description } */
 export const errorResponse = function ( /** @type {*} */ error )
 {
@@ -98,15 +119,15 @@ export const errorResponse = function ( /** @type {*} */ error )
 		return json( error.code !== '' ? { error: error.code, error_description: error.message } : { error: error.message }, error.status );
 	}
 	console.error( error );
-	return /no such table/i.test( String( error?.message ?? error ) )
-		? json( { error: 'Tabulky pro aplikace v D1 chybí – migrace 0011_ddt_mastodon_api.sql ještě neproběhla (spustí ji příští nasazení).' }, 503 )
+	return isMigrationMissing( error )
+		? json( { error: 'Tabulky pro aplikace v D1 chybí nebo jsou staré – migrace 0011_ddt_mastodon_api.sql až 0013_ddt_mastodon_quotes.sql ještě neproběhly (spustí je příští nasazení).' }, 503 )
 		: json( { error: 'Chyba serveru.' }, 500 );
 };
 
 /**
 * Nastavení účtu pro aplikace.
 *
-* @returns {Object|null} configOf() z activitypub.js + { users (Set), siteName, notesPrefix, following }; null = vypnuto
+* @returns {Object|null} configOf() z activitypub.js + { users (Set), siteName, notesPrefix, mediaPrefix, quotesPrefix, following, featured }; null = vypnuto
 */
 export const clientsConfigOf = function ( /** @type {Object} */ env )
 {
@@ -122,7 +143,10 @@ export const clientsConfigOf = function ( /** @type {Object} */ env )
 		users,
 		siteName: String( env?.RP_NAME ?? '' ).trim() || config.host,
 		notesPrefix: `${ config.origin }/${ PATHS.NOTES }/`,
+		mediaPrefix: `${ config.origin }/${ PATHS.MEDIA }/`,
+		quotesPrefix: `${ config.origin }/${ PATHS.QUOTES }/`,
 		following: `${ config.origin }/${ PATHS.FOLLOWING }`,
+		featured: `${ config.origin }/${ PATHS.FEATURED }`,
 	} : null;
 };
 
@@ -156,6 +180,8 @@ export const createContext = function ( /** @type {Object} */ { env, waitUntil }
 		fetch: ( /** @type {Array} */ ...parameters ) => ( options.fetch ?? fetch )( ...parameters ), // obal: workerd globální fetch volaný jako metoda objektu odmítne (Illegal invocation)
 		budget: 40, // požadavků na jiné servery (limit 50 na volání, zbytek na doručování)
 		own: null, // ownAccount() z mastodon-store.js – čte se nejvýš jednou
+		filters: null, // activeFilters() z mastodon-collections.js – totéž
+		quotesResolved: false, // [2026-12-17] loadQuotes() z mastodon-quotes.js už ověřování citací na pozadí spustilo
 		privateKey: () => key ??= privateKeyOf( env ),
 		background: ( /** @type {Promise} */ promise ) => {
 
@@ -207,13 +233,20 @@ export const recordId = function ( /** @type {*} */ value )
 	return Number.isSafeInteger( number ) ? number : null;
 };
 
+/** @returns {Boolean} hodnota parametru znamená ano? */
+export const isTrue = ( /** @type {*} */ value ) => [ 'true', '1', 'on', 't' ].includes( String( value ).toLowerCase() );
+
 /**
 * Parametry z adresy a těla (formulář, multipart i JSON) pod stejnými jmény: pole bez [] na konci (media_ids[] = media_ids),
-* vnořené hodnoty jako ve formuláři (home[last_read_id]).
+* vnořené hodnoty jako ve formuláři (home[last_read_id]). [2026-12-17] Pole objektů (keywords_attributes, media_attributes)
+* vrací records() – z formuláře jméno[][klíč] i jméno[0][klíč], z JSON totéž.
 */
 export class Parameters {
 
 	#values = new Map();
+
+	/** @type {Array[]} [ jméno, hodnota ] v pořadí, v jakém přišly */
+	#entries = [];
 
 	add ( /** @type {String} */ name, /** @type {*} */ value )
 	{
@@ -225,6 +258,7 @@ export class Parameters {
 			this.#values.set( key, [] );
 		}
 		this.#values.get( key ).push( String( value ) );
+		this.#entries.push( [ key, String( value ) ] );
 	}
 
 	/** Hodnota z JSON: pole po položkách, objekt jako jméno[klíč] */
@@ -234,7 +268,7 @@ export class Parameters {
 			return;
 		}
 		if ( Array.isArray( value ) ) {
-			value.forEach( ( item ) => this.addJson( name, item, depth + 1 ) );
+			value.forEach( ( item, index ) => this.addJson( item && typeof item === 'object' && !Array.isArray( item ) ? `${ name }[${ index }]` : name, item, depth + 1 ) );
 		} else if ( typeof value === 'object' ) {
 			for ( const [ key, item ] of Object.entries( value ) ) {
 				this.addJson( name === '' ? key : `${ name }[${ key }]`, item, depth + 1 );
@@ -270,7 +304,37 @@ export class Parameters {
 	/** @returns {Boolean} */
 	flag ( /** @type {String} */ name, /** @type {Boolean} */ fallback = false )
 	{
-		return this.has( name ) ? [ 'true', '1', 'on', 't' ].includes( this.get( name ).toLowerCase() ) : fallback;
+		return this.has( name ) ? isTrue( this.get( name ) ) : fallback;
+	}
+
+	/** @returns {Object[]} [2026-12-17] pole objektů; ve formuláři bez čísel (jméno[][klíč]) začíná další objekt klíčem, který už v předchozím je */
+	records ( /** @type {String} */ name )
+	{
+
+		/** @type {Map<String, Object>} */
+		const records = new Map();
+
+		/** @type {Number} */
+		let unnumbered = 0;
+
+		for ( const [ key, value ] of this.#entries ) {
+
+			/** @type {RegExpExecArray|null} */
+			const match = key.startsWith( name + '[' ) ? /^\[(\d{0,4})\]\[([a-z_]{1,40})\]$/.exec( key.slice( name.length ) ) : null;
+
+			if ( !match ) {
+				continue;
+			}
+			if ( match[ 1 ] === '' && Object.hasOwn( records.get( `-${ unnumbered }` ) ?? {}, match[ 2 ] ) ) {
+				unnumbered++;
+			}
+
+			/** @type {String} */
+			const index = match[ 1 ] === '' ? `-${ unnumbered }` : match[ 1 ];
+
+			records.set( index, { ...records.get( index ), [ match[ 2 ] ]: value } );
+		}
+		return [ ...records.values() ];
 	}
 
 	/** @returns {Number|null} číslo záznamu (max_id…), null = chybí nebo není číslo */

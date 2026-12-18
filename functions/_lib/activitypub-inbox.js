@@ -22,7 +22,10 @@
 *   neveřejné odpovědi na web nikdy nešly.
 * - [2026-12-16] Se zapnutým přihlašováním z aplikací pro Mastodon (mastodon.js) navíc příspěvky sledovaných účtů, zmínky,
 *   sdílení, odpověď na naše sledování (Accept / Reject) a oznámení – handleClientActivity() v mastodon-inbox.js.
-* - Cokoli jiného (Block, Flag, Move, EmojiReact…) se přijme (202) a zahodí.
+* - [2026-12-17] Od účtu nebo serveru, který je v aplikaci zablokovaný (mastodon-relations.js), se přijme jen Undo, Delete
+*   a Block; ostatní se zahodí, než se cokoli uloží – ani odpověď pod článek.
+* - Cokoli jiného (Flag, EmojiReact…) se přijme (202) a zahodí; [2026-12-17] Move a QuoteRequest umí jen přihlášení z aplikací
+*   pro Mastodon (handleClientActivity()).
 *
 * Limity bezplatného tarifu: ověření podpisu je levné, stažení profilu je jeden podrequest a jeden podpis RSA, Accept
 * další. Ochrana proti zahlcení: pravidlo Rate limiting v Cloudflare (functions/README.md).
@@ -52,8 +55,11 @@ import {
 	visibilityOf,
 } from './activitypub.js';
 import { deliverPending, enqueueForInbox } from './activitypub-delivery.js';
-import { createContext } from './mastodon.js';
+import { createContext, isMigrationMissing } from './mastodon.js';
 import { handleClientActivity } from './mastodon-inbox.js';
+import { isVote } from './mastodon-polls.js';
+import { isRefused } from './mastodon-relations.js';
+import { tick } from './mastodon-schedule.js';
 
 export { VISIBILITY, visibilityOf }; // [2026-12-16] definice v activitypub.js (používá je i API aplikací pro Mastodon)
 
@@ -267,8 +273,8 @@ const eraseStatements = ( /** @type {Object} */ db, /** @type {String} */ where,
 /** @returns {Object|null} údaje odpovědi k uložení, null = objekt není použitelná odpověď */
 const replyFacts = function ( /** @type {Object} */ object, /** @type {Object} */ facts )
 {
-	if ( !object || typeof object !== 'object' || !typesOf( object ).some( ( type ) => REPLY_TYPES.has( type ) ) ) {
-		return null;
+	if ( !object || typeof object !== 'object' || !typesOf( object ).some( ( type ) => REPLY_TYPES.has( type ) ) || isVote( object ) ) {
+		return null; // hlas v anketě vypadá jako odpověď bez textu
 	}
 
 	/** @type {String} */
@@ -534,6 +540,18 @@ export const handleInboxRequest = async function ( { request, env, waitUntil }, 
 		/** @type {String[]} */
 		const types = typesOf( activity );
 
+		/** @type {Object|null} [2026-12-16] přihlašování z aplikací pro Mastodon (mastodon.js), null = vypnuté */
+		const clients = createContext( { env, waitUntil }, { ...options, now } );
+
+		if ( clients && !types.some( ( type ) => [ 'Undo', 'Delete', 'Block', 'Move' ].includes( type ) ) && await isRefused( clients, auth.facts.id ).catch( ( error ) => {
+			if ( isMigrationMissing( error ) ) {
+				return false; // bez migrace 0012 není nikdo zablokovaný
+			}
+			throw error;
+		} ) ) {
+			return accepted();
+		}
+
 		/** @type {String|null} */
 		let deliverNow = null;
 
@@ -553,15 +571,13 @@ export const handleInboxRequest = async function ( { request, env, waitUntil }, 
 			await handleReaction( INTERACTIONS.ANNOUNCE, activity, auth.facts, context );
 		}
 
-		/** @type {Object|null} [2026-12-16] přihlašování z aplikací pro Mastodon (mastodon.js), null = vypnuté */
-		const clients = createContext( { env, waitUntil }, { ...options, now } );
-
 		if ( clients ) {
 			try {
 				await handleClientActivity( activity, auth.facts, clients );
+				clients.background( tick( clients ) ); // [2026-12-17] naplánované příspěvky a konce anket
 			} catch ( error ) {
-				if ( !/no such table/i.test( String( error?.message ?? error ) ) ) {
-					throw error;
+				if ( !/no such table: (?:main\.)?ap_(?:accounts|following|posts|notifications)\b/i.test( String( error?.message ?? error ) ) ) {
+					throw error; // i chybějící migrace 0012 → 503, odesílatel aktivitu pošle znovu
 				}
 				console.warn( 'ActivityPub: tabulky pro aplikace v D1 chybí – migrace 0011_ddt_mastodon_api.sql ještě neproběhla.' ); // schránka funguje dál jako bez aplikací
 			}
@@ -575,8 +591,8 @@ export const handleInboxRequest = async function ( { request, env, waitUntil }, 
 		}
 	} catch ( error ) {
 		console.error( error );
-		return errorResponse( 503, ERRORS.DATABASE, /no such table/i.test( String( error?.message ?? error ) )
-			? 'Tabulky fediverza v D1 chybí – migrace 0004_ddt_activitypub.sql ještě neproběhla.'
+		return errorResponse( 503, ERRORS.DATABASE, isMigrationMissing( error )
+			? 'Tabulky fediverza v D1 chybí – migrace (od 0004_ddt_activitypub.sql) ještě neproběhly.'
 			: 'Databáze D1 neodpověděla.' );
 	}
 	return accepted();

@@ -10,27 +10,26 @@
 *   vloženému v aktivitě se nevěří). Lemmy posílá Announce s aktivitou Create uvnitř – bere se ID jejího příspěvku.
 * - Like a Announce vlastního příspěvku (článek, poznámka) a Follow → oznámení a počty
 * - Undo, Update a Delete totéž mění a maže
+* - [2026-12-17] hlas ve vlastní anketě → ap_poll_votes; nový příspěvek účtu se zapnutým zvonkem → oznámení; upravený
+*   příspěvek → předchozí verze do historie (a oznámení, když ho web sdílí); Block → web účet přestane sledovat. Nová
+*   oznámení se na pozadí pošlou do telefonů a prohlížečů (announce() v mastodon-notify.js).
+* - [2026-12-17] QuoteRequest, odpověď na náš a Delete schválení → citace (mastodon-quotes.js); Move → přestěhovaný účet
+*   (mastodon-move.js)
 * Příspěvky, které se webu netýkají, se neukládají.
 *
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
-* statického webu – upravovat ho ve šabloně. Testy: .site-checks/mastodon-api.test.mjs.
+* statického webu – upravovat ho ve šabloně. Testy: .site-checks/mastodon-api.test.mjs, mastodon-more.test.mjs,
+* mastodon-quotes.test.mjs.
 */
 
 import { cleanUrl, idOf, idsOf, originOf, typesOf } from './activitypub.js';
-import { KINDS, accountFrom, accountStub, backfill, belongsHome, fetchPosts, findAccount, isOwnPost, noteOf, postIdOf, recountStatement, storeAccountsStatement, storePosts, storePostsStatements } from './mastodon-store.js';
-
-/** @type {Object} druhy oznámení (stejné hodnoty jako v API Mastodonu) */
-export const NOTIFICATIONS = Object.freeze( {
-	MENTION: 'mention',
-	FAVOURITE: 'favourite',
-	REBLOG: 'reblog',
-	FOLLOW: 'follow',
-} );
-
-/** @returns {Object} příkaz D1: oznámení (stejné source podruhé nic neudělá) */
-const notificationStatement = ( /** @type {Object} */ context, /** @type {String} */ type, /** @type {String} */ source, /** @type {String} */ actor, /** @type {String} */ post = '' ) => context.db.prepare(
-	'INSERT OR IGNORE INTO ap_notifications ( source, type, actor, post, created_at ) VALUES ( ?1, ?2, ?3, ?4, ?5 )'
-).bind( source, type, actor, post, context.now );
+import { forgetFollowingStatements, keepVersionStatement, versionOf } from './mastodon-actions.js';
+import { handleMove } from './mastodon-move.js';
+import { NOTIFICATIONS, announce, notificationStatement } from './mastodon-notify.js';
+import { isVote, recordVote } from './mastodon-polls.js';
+import { authorizationDeletedStatement, handleQuoteAnswer, handleQuoteRequest, quotedUpdateStatements, resolveQuotes } from './mastodon-quotes.js';
+import { handleBlocked } from './mastodon-relations.js';
+import { KINDS, accountFrom, accountStub, backfill, belongsHome, fetchPosts, findAccount, findPost, inheritMuteStatement, isOwnPost, noteOf, postIdOf, recountStatement, storeAccountsStatement, storePosts, storePostsStatements } from './mastodon-store.js';
 
 /** @returns {Promise<Object>} vizitka odesílatele z údajů, které schránka zná z jeho profilu (actorFacts()) */
 const senderStub = ( /** @type {Object} */ facts ) => accountStub( facts.id, /^@([^@]+)@/.exec( facts.handle )?.[ 1 ] ?? '', { name: facts.name, url: facts.url, avatar: facts.icon } );
@@ -49,10 +48,7 @@ const handleAnswer = async function ( /** @type {Object} */ activity, /** @type 
 		return;
 	}
 	if ( !accepted ) { // odmítnutí i pozdější odebrání sledujícího
-		await context.db.batch( [
-			context.db.prepare( 'DELETE FROM ap_following WHERE actor = ?1' ).bind( facts.id ),
-			context.db.prepare( 'UPDATE ap_posts SET home = 0 WHERE actor = ?1 AND home = 1' ).bind( facts.id ),
-		] );
+		await context.db.batch( forgetFollowingStatements( context.db, facts.id ) );
 		return;
 	}
 	if ( row.state !== 'accepted' ) {
@@ -74,6 +70,13 @@ const handleCreate = async function ( /** @type {Object} */ activity, /** @type 
 {
 	const { db, config } = context;
 
+	if ( isVote( activity.object ) ) {
+		if ( idOf( activity.object.attributedTo ) === facts.id ) {
+			await recordVote( context, activity.object, facts.id );
+		}
+		return;
+	}
+
 	/** @type {Object|null} */
 	const note = await noteOf( context, activity.object, { actor: facts.id } );
 
@@ -83,7 +86,7 @@ const handleCreate = async function ( /** @type {Object} */ activity, /** @type 
 
 	/** @type {Object[]} */
 	const [ followedRows, parentRows ] = ( await db.batch( [
-		db.prepare( "SELECT actor FROM ap_following WHERE state = 'accepted' AND actor IN ( SELECT value FROM json_each( ?1 ) )" ).bind( JSON.stringify( [ facts.id, ...note.mentions.map( ( mention ) => mention.actor ) ] ) ),
+		db.prepare( "SELECT actor, notify FROM ap_following WHERE state = 'accepted' AND actor IN ( SELECT value FROM json_each( ?1 ) )" ).bind( JSON.stringify( [ facts.id, ...note.mentions.map( ( mention ) => mention.actor ) ] ) ),
 		db.prepare( "SELECT actor FROM ap_posts WHERE uri = ?1 AND kind = 'post'" ).bind( note.inReplyTo ),
 	] ) ).map( ( result ) => result.results );
 
@@ -104,10 +107,19 @@ const handleCreate = async function ( /** @type {Object} */ activity, /** @type 
 		return;
 	}
 	note.home = followed.has( facts.id ) && belongsHome( config, note, parentActor, followed ) ? 1 : 0;
-	await db.batch( [
+
+	/** @type {Boolean} zvonek u účtu: nové příspěvky a pokračování vlastního vlákna, ne odpovědi ostatním (jako Mastodon) */
+	const watched = !mentioned && ( note.inReplyTo === '' || parentActor === facts.id ) && followedRows.some( ( row ) => row.actor === facts.id && Number( row.notify ) === 1 );
+
+	announce( context, await db.batch( [
 		...await storePostsStatements( context, [ note ], [ await senderStub( facts ) ] ),
+		...note.inReplyTo !== '' ? [ inheritMuteStatement( context, note.uri ) ] : [],
 		...mentioned ? [ notificationStatement( context, NOTIFICATIONS.MENTION, note.uri, facts.id, note.uri ) ] : [],
-	] );
+		...watched ? [ notificationStatement( context, NOTIFICATIONS.STATUS, note.uri + '#status', facts.id, note.uri ) ] : [],
+	] ) );
+	if ( note.quoteOf !== '' ) {
+		context.background( resolveQuotes( context, [ note.uri ] ) );
+	}
 };
 
 /** Like vlastního příspěvku */
@@ -123,11 +135,11 @@ const handleLike = async function ( /** @type {Object} */ activity, /** @type {O
 	if ( originOf( id ) !== originOf( facts.id ) || !isOwnPost( context.config, post ) ) {
 		return;
 	}
-	await context.db.batch( [
+	announce( context, await context.db.batch( [
 		storeAccountsStatement( context, [ await senderStub( facts ) ] ),
 		notificationStatement( context, NOTIFICATIONS.FAVOURITE, id, facts.id, post ),
 		recountStatement( context, post ),
-	] );
+	] ) );
 };
 
 /** Announce: vlastní příspěvek = oznámení, od sledovaného = sdílení v domovské ose */
@@ -148,11 +160,11 @@ const handleAnnounce = async function ( /** @type {Object} */ activity, /** @typ
 		return;
 	}
 	if ( isOwnPost( config, target ) ) {
-		await db.batch( [
+		announce( context, await db.batch( [
 			storeAccountsStatement( context, [ await senderStub( facts ) ] ),
 			notificationStatement( context, NOTIFICATIONS.REBLOG, id, facts.id, target ),
 			recountStatement( context, target ),
-		] );
+		] ) );
 		return;
 	}
 	if ( typesOf( inner ).some( ( type ) => [ 'Like', 'Dislike', 'Undo', 'Update', 'Delete', 'Remove', 'Add', 'Block', 'Lock', 'Follow', 'Accept', 'Announce' ].includes( type ) )
@@ -205,6 +217,11 @@ const handleUndo = async function ( /** @type {Object} */ activity, /** @type {O
 	/** @type {String} cíl zrušené aktivity – pro servery, které u vloženého Like / Announce ID neuvádí */
 	const target = typeof object === 'object' ? idOf( object?.object ) : '';
 
+	if ( typesOf( object ).includes( 'Block' ) ) {
+		await handleBlocked( context, object.object, facts.id, false );
+		return;
+	}
+
 	/** @type {String|undefined} */
 	const type = typesOf( object ).includes( 'Like' ) ? NOTIFICATIONS.FAVOURITE : typesOf( object ).includes( 'Announce' ) ? NOTIFICATIONS.REBLOG : typesOf( object ).includes( 'Follow' ) && target === config.actorId ? NOTIFICATIONS.FOLLOW : undefined;
 
@@ -241,8 +258,24 @@ const handleUpdate = async function ( /** @type {Object} */ activity, /** @type 
 	/** @type {Object|null} */
 	const note = await noteOf( context, activity.object, { actor: facts.id } );
 
-	if ( note ) {
-		await context.db.prepare( "UPDATE ap_posts SET data = ?3 WHERE uri = ?1 AND actor = ?2 AND kind = 'post'" ).bind( note.uri, facts.id, JSON.stringify( note.data ) ).run();
+	/** @type {Object|null} */
+	const known = note ? await findPost( context, note.uri ) : null;
+
+	if ( !known || known.actor !== facts.id ) {
+		return;
+	}
+
+	/** @type {Boolean} úprava textu (má nový čas updated), ne jen nové počty hlasů v anketě */
+	const edited = note.data.edited !== '' && note.data.edited !== known.data.edited && JSON.stringify( versionOf( note.data ) ) !== JSON.stringify( versionOf( known.data ) );
+
+	announce( context, await context.db.batch( [
+		...edited ? [ keepVersionStatement( context, known ) ] : [],
+		...await storePostsStatements( context, [ note ] ),
+		...edited && known.boostId !== null ? [ notificationStatement( context, NOTIFICATIONS.UPDATE, `${ note.uri }#update-${ note.data.edited }`, facts.id, note.uri ) ] : [],
+		...edited ? await quotedUpdateStatements( context, note, facts.id ) : [],
+	] ) );
+	if ( note.quoteOf !== '' ) {
+		context.background( resolveQuotes( context, [ note.uri ] ) ); // přibyl souhlas autora citovaného příspěvku
 	}
 };
 
@@ -256,13 +289,18 @@ const handleDelete = async function ( /** @type {Object} */ activity, /** @type 
 
 	if ( id === facts.id ) {
 		await db.batch( [
+			db.prepare( "UPDATE ap_posts SET quote_state = 'deleted', quote_auth = '' WHERE quote_of != '' AND quote_of IN ( SELECT uri FROM ap_posts WHERE actor = ?1 )" ).bind( id ),
+			db.prepare( 'DELETE FROM ap_quote_grants WHERE actor = ?1' ).bind( id ),
 			db.prepare( "DELETE FROM ap_posts WHERE boost_of != '' AND boost_of IN ( SELECT uri FROM ap_posts WHERE actor = ?1 )" ).bind( id ),
-			...[ 'ap_posts', 'ap_notifications', 'ap_following', 'ap_accounts' ].map( ( table ) => db.prepare( `DELETE FROM ${ table } WHERE actor = ?1` ).bind( id ) ),
+			...[ 'ap_posts', 'ap_notifications', 'ap_following', 'ap_list_accounts', 'ap_poll_votes', 'ap_accounts' ].map( ( table ) => db.prepare( `DELETE FROM ${ table } WHERE actor = ?1` ).bind( id ) ),
 		] );
 		return;
 	}
 	if ( id !== '' && originOf( id ) === originOf( facts.id ) ) {
 		await db.batch( [
+			authorizationDeletedStatement( context, id, facts.id ), // [2026-12-17] odvolaný souhlas s citací
+			db.prepare( "UPDATE ap_posts SET quote_state = 'deleted', quote_auth = '' WHERE quote_of != '' AND quote_of = ( SELECT uri FROM ap_posts WHERE uri = ?1 AND actor = ?2 )" ).bind( id, facts.id ),
+			db.prepare( 'DELETE FROM ap_quote_grants WHERE quoting = ?1 AND actor = ?2' ).bind( id, facts.id ),
 			db.prepare( "DELETE FROM ap_notifications WHERE post != '' AND post = ( SELECT uri FROM ap_posts WHERE uri = ?1 AND actor = ?2 )" ).bind( id, facts.id ),
 			db.prepare( "DELETE FROM ap_posts WHERE boost_of != '' AND boost_of = ( SELECT uri FROM ap_posts WHERE uri = ?1 AND actor = ?2 )" ).bind( id, facts.id ),
 			db.prepare( 'DELETE FROM ap_posts WHERE uri = ?1 AND actor = ?2' ).bind( id, facts.id ),
@@ -285,18 +323,20 @@ export const handleClientActivity = async function ( activity, facts, context )
 	const types = typesOf( activity );
 
 	if ( types.includes( 'Accept' ) || types.includes( 'Reject' ) ) {
-		await handleAnswer( activity, facts, context, types.includes( 'Accept' ) );
+		if ( !await handleQuoteAnswer( activity, facts, context, types.includes( 'Accept' ) ) ) {
+			await handleAnswer( activity, facts, context, types.includes( 'Accept' ) );
+		}
 	} else if ( types.includes( 'Follow' ) ) {
 
 		/** @type {String} */
 		const id = cleanUrl( idOf( activity ), true );
 
 		if ( id !== '' && idOf( activity.object ) === context.config.actorId ) {
-			await context.db.batch( [
+			announce( context, await context.db.batch( [
 				storeAccountsStatement( context, [ await senderStub( facts ) ] ),
 				context.db.prepare( 'DELETE FROM ap_notifications WHERE actor = ?1 AND type = ?2 AND source != ?3' ).bind( facts.id, NOTIFICATIONS.FOLLOW, id ), // sledování znovu = jedno oznámení
 				notificationStatement( context, NOTIFICATIONS.FOLLOW, id, facts.id ),
-			] );
+			] ) );
 		}
 	} else if ( types.includes( 'Undo' ) ) {
 		await handleUndo( activity, facts, context );
@@ -310,5 +350,11 @@ export const handleClientActivity = async function ( activity, facts, context )
 		await handleLike( activity, facts, context );
 	} else if ( types.includes( 'Announce' ) ) {
 		await handleAnnounce( activity, facts, context );
+	} else if ( types.includes( 'Block' ) ) {
+		await handleBlocked( context, activity.object, facts.id, true );
+	} else if ( types.includes( 'QuoteRequest' ) ) {
+		await handleQuoteRequest( activity, facts, context );
+	} else if ( types.includes( 'Move' ) ) {
+		await handleMove( activity, facts, context );
 	}
 };

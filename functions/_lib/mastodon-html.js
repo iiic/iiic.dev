@@ -110,6 +110,9 @@ const attributesOf = function ( /** @type {String} */ tag, /** @type {String} */
 		}
 		result += ` href="${ escapeHtml( href ) }" rel="nofollow noopener noreferrer" target="_blank"`;
 	}
+	if ( tag === 'p' && /(?:^|\s)quote-inline(?:\s|$)/.test( attributes.get( 'class' ) ?? '' ) ) { // [2026-12-17] „RE: adresa“ nad citací – aplikace, které citaci ukážou, ho schovají
+		result += ' class="quote-inline"';
+	}
 	if ( tag === 'a' || tag === 'span' ) {
 
 		/** @type {String[]} */

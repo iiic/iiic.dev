@@ -916,6 +916,13 @@ text-decoration:none;
 padding:0
 1rem;
 }
+.fediverse-posts
+img,
+.fediverse-posts
+video{
+max-width:100%;
+height:auto;
+}
 nav.language-versions>ul{
 display:flex;
 flex-wrap:wrap;

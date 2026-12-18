@@ -14,7 +14,20 @@
             "PropertyValue": "schema:PropertyValue",
             "value": "schema:value",
             "Hashtag": "as:Hashtag",
-            "sensitive": "as:sensitive"
+            "sensitive": "as:sensitive",
+            "gts": "https://gotosocial.org/ns#",
+            "interactionPolicy": {
+                "@id": "gts:interactionPolicy",
+                "@type": "@id"
+            },
+            "canQuote": {
+                "@id": "gts:canQuote",
+                "@type": "@id"
+            },
+            "automaticApproval": {
+                "@id": "gts:automaticApproval",
+                "@type": "@id"
+            }
         }
     ],
     "id": "https://iiic.dev/activitypub/objects/431.json",
@@ -82,5 +95,12 @@
             "height": 450
         }
     ],
-    "sensitive": false
+    "sensitive": false,
+    "interactionPolicy": {
+        "canQuote": {
+            "automaticApproval": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ]
+        }
+    }
 }

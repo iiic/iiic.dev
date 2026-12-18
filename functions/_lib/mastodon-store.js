@@ -1,6 +1,7 @@
 /**
 * [2026-12-16] Fediverzum z aplikací pro Mastodon – účty a příspěvky v D1 (ap_accounts, ap_posts; migrace
-* migrations/0011_ddt_mastodon_api.sql), jejich stahování z jiných serverů a úklid starých (popis celku v mastodon.js).
+* migrations/0011_ddt_mastodon_api.sql, [2026-12-17] 0012_ddt_mastodon_more.sql, 0013_ddt_mastodon_quotes.sql), jejich
+* stahování z jiných serverů a úklid starých (popis celku v mastodon.js).
 *
 * Co v D1 je:
 * - ap_accounts: účty, které se v aplikaci ukazují. Účet ze zmínky nebo z příchozí aktivity je zpočátku jen „vizitka“
@@ -17,7 +18,7 @@
 * statického webu – upravovat ho ve šabloně. Testy: .site-checks/mastodon-api.test.mjs.
 */
 
-import { ACTOR_FILE, VISIBILITY, assetJson, cleanUrl, fetchDocument, idOf, idsOf, isOwnObject, limitedText, originOf, typesOf, visibilityOf } from './activitypub.js';
+import { ACTOR_FILE, PUBLIC_IDS, VISIBILITY, assetJson, cleanUrl, fetchDocument, idOf, idsOf, isOwnObject, limitedText, originOf, typesOf, visibilityOf } from './activitypub.js';
 import { ApiError } from './mastodon.js';
 import { escapeHtml, plainText, sanitizeHtml } from './mastodon-html.js';
 
@@ -29,6 +30,21 @@ export const KINDS = Object.freeze( {
 	POST: 'post',
 	BOOST: 'boost',
 	DELETED: 'deleted',
+} );
+
+/**
+* [2026-12-17] Stav citace (ap_posts.quote_state, '' = příspěvek nic necituje). Stejné hodnoty má API Mastodonu, jen LEGACY je
+* navíc: starší druh citace (Misskey, Fedibird…), u kterého se autor citovaného příspěvku na souhlas neptá.
+*
+* @type {Object}
+*/
+export const QUOTES = Object.freeze( {
+	PENDING: 'pending', // čeká na souhlas autora, nebo se souhlas ještě neověřil
+	LEGACY: 'legacy',
+	ACCEPTED: 'accepted',
+	REJECTED: 'rejected',
+	REVOKED: 'revoked',
+	DELETED: 'deleted', // citovaný příspěvek autor smazal
 } );
 
 /** @type {Set<String>} typy účtů */
@@ -45,6 +61,9 @@ export const ACCOUNT_REFRESH_SECONDS = 86400;
 
 /** @type {Number} sekund, po kterých se při zobrazení profilu znovu načtou jeho poslední příspěvky */
 export const OUTBOX_REFRESH_SECONDS = 1800;
+
+/** @type {Number} připnutých příspěvků na profilu (vlastních i stažených z cizího) */
+export const MAX_PINNED = 5;
 
 /** @type {Number} cizí příspěvky starší (podle přijetí) se mažou, když k nim nic neváže */
 export const RETENTION_SECONDS = 60 * 86400;
@@ -119,6 +138,30 @@ const linkOf = function ( /** @type {*} */ value )
 const emojisOf = ( /** @type {Object} */ document ) => listOf( document.tag ).filter( ( tag ) => typesOf( tag ).includes( 'Emoji' ) )
 	.map( ( tag ) => ( { shortcode: limited( tag.name, 100 ).replace( /^:|:$/g, '' ), url: linkOf( tag.icon ) } ) )
 	.filter( ( emoji ) => /^[\p{L}\p{N}_-]+$/u.test( emoji.shortcode ) && emoji.url !== '' ).slice( 0, LIMITS.EMOJIS );
+
+/** @returns {String} SQL: doména serveru (i s portem) z adresy ve sloupci nebo parametru */
+export const hostSql = function ( /** @type {String} */ column )
+{
+
+	/** @type {String} adresa za https:// */
+	const address = `substr( ${ column }, instr( ${ column }, '://' ) + 3 )`;
+
+	return `substr( ${ address }, 1, instr( ${ address } || '/', '/' ) - 1 )`;
+};
+
+/** @returns {String} podmínka SQL: server z adresy je doména domain (výraz SQL) nebo její subdoména */
+export const onDomainSql = ( /** @type {String} */ column, /** @type {String} */ domain ) => `( ${ hostSql( column ) } = ${ domain } OR substr( ${ hostSql( column ) }, -length( ${ domain } ) - 1 ) = '.' || ${ domain } )`;
+
+/**
+* Podmínka SQL, že účet ani jeho server nejsou zablokované a účet není ztlumený. Vyřazuje se až při čtení – po odblokování se
+* příspěvky a oznámení zase ukážou. (LIKE se nehodí, D1 bere vzor nejvýš 50 bajtů.)
+*
+* @param {String} column sloupec s adresou profilu
+* @param {Boolean} notifications jde o oznámení – ztlumený účet je v nich vidět, když je ztlumení nemá zahrnovat
+* @returns {String}
+*/
+export const shownSql = ( /** @type {Object} */ context, column, notifications = false ) => `NOT EXISTS ( SELECT 1 FROM ap_relations hidden WHERE hidden.actor = ${ column } AND ( hidden.blocked = 1 OR ( hidden.muted = 1 AND `
+	+ `${ notifications ? 'hidden.mute_notifications = 1 AND ' : '' }( hidden.mute_until = 0 OR hidden.mute_until > ${ Math.floor( context.now ) } ) ) ) ) AND NOT EXISTS ( SELECT 1 FROM ap_domain_blocks banned WHERE ${ onDomainSql( column, 'banned.domain' ) } )`;
 
 // -----------------------------------------------------------------------------------------------------------------------------
 // Stahování
@@ -224,6 +267,7 @@ const accountOf = ( /** @type {Object} */ row ) => ( {
 	fetchedAt: Number( row.fetched_at ),
 	checkedAt: Number( row.checked_at ),
 	outboxAt: Number( row.outbox_at ),
+	featuredAt: Number( row.featured_at ?? 0 ),
 	createdAt: Number( row.created_at ),
 } );
 
@@ -245,6 +289,8 @@ export const profileOf = ( /** @type {Object} */ document ) => ( {
 	outbox: cleanUrl( idOf( document.outbox ) ),
 	followers: cleanUrl( idOf( document.followers ) ),
 	following: cleanUrl( idOf( document.following ) ),
+	featured: cleanUrl( idOf( document.featured ) ), // [2026-12-17] připnuté příspěvky
+	moved: cleanUrl( idOf( document.movedTo ) ), // [2026-12-17] účet, na který se tenhle přestěhoval
 } );
 
 /** @returns {Promise<Object|null>} účet z jeho profilu (připravený pro storeAccountsStatement()), null = dokument není účet */
@@ -468,8 +514,9 @@ export const ownAccount = async function ( /** @type {Object} */ context )
 // -----------------------------------------------------------------------------------------------------------------------------
 // Příspěvky
 
-/** @type {String} SQL příspěvku s počtem odpovědí, vlastním sdílením a rodičem; ?1 = účet webu, další podmínky od ?2 */
+/** @type {String} SQL příspěvku s počtem odpovědí a [2026-12-17] citací, vlastním sdílením a rodičem; ?1 = účet webu, další podmínky od ?2 */
 const SELECT_POSTS = "SELECT p.*, ( SELECT COUNT(*) FROM ap_posts r WHERE r.in_reply_to = p.uri AND r.in_reply_to != '' AND r.kind = 'post' ) AS replies, "
+	+ "( SELECT COUNT(*) FROM ap_posts q WHERE q.quote_of = p.uri AND q.quote_of != '' AND q.quote_state = 'accepted' ) AS quotes, "
 	+ "( SELECT b.id FROM ap_posts b WHERE b.boost_of = p.uri AND b.boost_of != '' AND b.actor = ?1 AND b.kind = 'boost' LIMIT 1 ) AS boost_id, parent.id AS parent_id, parent.actor AS parent_actor "
 	+ "FROM ap_posts p LEFT JOIN ap_posts parent ON parent.uri = p.in_reply_to AND p.in_reply_to != '' AND parent.kind = 'post' ";
 
@@ -485,10 +532,16 @@ const postOf = ( /** @type {Object} */ row ) => ( {
 	data: parsed( row.data ),
 	liked: row.liked,
 	bookmarked: Number( row.bookmarked ) === 1,
+	pinned: Number( row.pinned ?? 0 ),
+	muted: Number( row.muted ?? 0 ) === 1,
 	likes: Number( row.likes ),
 	boosts: Number( row.boosts ),
 	replies: Number( row.replies ),
 	repliesAt: Number( row.replies_at ),
+	quotes: Number( row.quotes ),
+	quoteOf: row.quote_of,
+	quoteState: row.quote_state,
+	quoteAuth: row.quote_auth,
 	attempts: Number( row.attempts ),
 	boostId: row.boost_id ? Number( row.boost_id ) : null,
 	parentId: row.parent_id ? Number( row.parent_id ) : null,
@@ -514,7 +567,7 @@ export const findPosts = async function ( /** @type {Object} */ context, /** @ty
 /** @returns {Promise<Object|null>} */
 export const findPost = async ( /** @type {Object} */ context, /** @type {String} */ uri ) => ( await findPosts( context, [ uri ] ) ).get( uri ) ?? null;
 
-/** @returns {Object|null} přílohy objektu: { type, url, preview, description, blurhash, width, height } */
+/** @returns {Object|null} přílohy objektu: { type, url, preview, description, blurhash, width, height, focus („x,y“) } */
 const attachmentOf = function ( /** @type {Object} */ item )
 {
 
@@ -538,6 +591,7 @@ const attachmentOf = function ( /** @type {Object} */ item )
 		blurhash: /^[\x21-\x7e]{6,120}$/.test( item.blurhash ?? '' ) ? item.blurhash : '',
 		width: size( item.width ),
 		height: size( item.height ),
+		focus: Array.isArray( item.focalPoint ) && item.focalPoint.length === 2 && item.focalPoint.every( ( value ) => typeof value === 'number' && Math.abs( value ) <= 1 ) && item.focalPoint.some( ( value ) => value !== 0 ) ? item.focalPoint.join( ',' ) : '',
 	};
 };
 
@@ -561,10 +615,46 @@ const pollOf = function ( /** @type {Object} */ object )
 };
 
 /**
+* [2026-12-17] Kdo smí příspěvek citovat (interactionPolicy.canQuote).
+*
+* @returns {Object|null} { automatic, manual } – 'public' nebo adresy účtů a kolekcí (sledující autora…), prázdné = nikdo; null = autor nic neuvádí
+*/
+const quotePolicyOf = function ( /** @type {Object} */ object, /** @type {String} */ author )
+{
+
+	/** @type {*} */
+	const policy = object.interactionPolicy?.canQuote;
+
+	/** @returns {String[]} */
+	const allowed = ( /** @type {*} */ value ) => [ ...new Set( idsOf( value ).filter( ( id ) => id !== author ).map( ( id ) => PUBLIC_IDS.has( id ) ? 'public' : cleanUrl( id, true ) ) ) ].filter( Boolean ).slice( 0, 5 );
+
+	return policy && typeof policy === 'object' ? { automatic: allowed( policy.automaticApproval ), manual: allowed( policy.manualApproval ) } : null;
+};
+
+/** @returns {Object} [2026-12-17] citace v příspěvku: { quoteOf, quoteState, quoteAuth }, samé '' = nic necituje */
+const quoteOf = function ( /** @type {Object} */ object, /** @type {String} */ uri )
+{
+
+	/** @type {String} */
+	const key = [ 'quote', '_misskey_quote', 'quoteUrl', 'quoteUri' ].find( ( name ) => idOf( object[ name ] ) !== '' ) ?? '';
+
+	/** @type {String} */
+	const target = key !== '' ? cleanUrl( idOf( object[ key ] ), true ) : '';
+
+	if ( typesOf( object.quote ).includes( 'Tombstone' ) ) {
+		return { quoteOf: target, quoteState: target !== '' ? QUOTES.DELETED : '', quoteAuth: '' };
+	}
+	if ( target === '' || target === uri || ( key !== 'quote' && originOf( target ) !== originOf( uri ) ) ) { // starší druh jen jako citace sebe, jinak zůstane odkaz v textu (jako Mastodon)
+		return { quoteOf: '', quoteState: '', quoteAuth: '' };
+	}
+	return { quoteOf: target, quoteState: key === 'quote' ? QUOTES.PENDING : QUOTES.LEGACY, quoteAuth: cleanUrl( idOf( object.quoteAuthorization ), true ) };
+};
+
+/**
 * Objekt ActivityPub → příspěvek připravený pro storePosts().
 *
 * @param {Object} options actor = autor, který musí sedět ('' = kterýkoli ze stejné domény); version = verze článku webu
-* @returns {Promise<Object|null>} { id, uri, actor, kind, inReplyTo, visibility, home: 0, data, mentions, likes, boosts }, null = nepoužitelný
+* @returns {Promise<Object|null>} { id, uri, actor, kind, inReplyTo, visibility, home: 0, data, mentions, likes, boosts, [2026-12-17] quoteOf, quoteState, quoteAuth }, null = nepoužitelný
 */
 export const noteOf = async function ( /** @type {Object} */ context, /** @type {*} */ object, /** @type {Object} */ { actor = '', version = '' } = {} )
 {
@@ -641,6 +731,7 @@ export const noteOf = async function ( /** @type {Object} */ context, /** @type 
 		mentions,
 		likes: Math.max( 0, Number( object.likes?.totalItems ) || 0 ), // Mastodon 4.4+
 		boosts: Math.max( 0, Number( object.shares?.totalItems ) || 0 ),
+		...quoteOf( object, uri ),
 		data: {
 			url,
 			content,
@@ -655,10 +746,14 @@ export const noteOf = async function ( /** @type {Object} */ context, /** @type 
 			emojis: emojisOf( object ),
 			poll: pollOf( object ),
 			replies: originOf( cleanUrl( idOf( object.replies ) ) ) === originOf( uri ) ? cleanUrl( idOf( object.replies ) ) : '',
+			quoting: quotePolicyOf( object, author ),
 			...version !== '' ? { version } : {},
 		},
 	};
 };
+
+/** @type {String} SQL: [2026-12-17] citace v novém obsahu je stejná jako v uloženém – její ověřený stav platí dál (i ověřené smazání) */
+const SAME_QUOTE = "( excluded.quote_of = ap_posts.quote_of AND excluded.quote_auth = ap_posts.quote_auth AND excluded.quote_state != 'deleted' )";
 
 /**
 * Příkazy D1, které uloží příspěvky i vizitky účtů, o kterých se v nich mluví. Už uložený příspěvek dostane nový obsah,
@@ -685,13 +780,17 @@ export const storePostsStatements = async function ( /** @type {Object} */ conte
 	return [
 		...stubs.size ? [ storeAccountsStatement( context, [ ...stubs.values() ] ) ] : [],
 		...posts.length ? [ context.db.prepare(
-			'INSERT INTO ap_posts ( id, uri, actor, kind, boost_of, in_reply_to, visibility, home, data, likes, boosts, received_at ) '
-			+ "SELECT value ->> 'id', value ->> 'uri', value ->> 'actor', value ->> 'kind', value ->> 'boostOf', value ->> 'inReplyTo', value ->> 'visibility', value ->> 'home', value ->> 'data', value ->> 'likes', value ->> 'boosts', ?2 FROM json_each( ?1 ) WHERE true "
-			+ 'ON CONFLICT ( uri ) DO UPDATE SET data = excluded.data, visibility = excluded.visibility, home = MAX( ap_posts.home, excluded.home ), likes = MAX( ap_posts.likes, excluded.likes ), boosts = MAX( ap_posts.boosts, excluded.boosts ) '
+			'INSERT INTO ap_posts ( id, uri, actor, kind, boost_of, in_reply_to, visibility, home, data, likes, boosts, quote_of, quote_state, quote_auth, received_at ) '
+			+ "SELECT value ->> 'id', value ->> 'uri', value ->> 'actor', value ->> 'kind', value ->> 'boostOf', value ->> 'inReplyTo', value ->> 'visibility', value ->> 'home', value ->> 'data', value ->> 'likes', value ->> 'boosts', value ->> 'quoteOf', value ->> 'quoteState', value ->> 'quoteAuth', ?2 FROM json_each( ?1 ) WHERE true "
+			+ 'ON CONFLICT ( uri ) DO UPDATE SET data = excluded.data, visibility = excluded.visibility, home = MAX( ap_posts.home, excluded.home ), likes = MAX( ap_posts.likes, excluded.likes ), boosts = MAX( ap_posts.boosts, excluded.boosts ), '
+			+ `quote_of = excluded.quote_of, quote_auth = excluded.quote_auth, quote_state = CASE WHEN ${ SAME_QUOTE } THEN ap_posts.quote_state ELSE excluded.quote_state END, attempts = CASE WHEN ${ SAME_QUOTE } THEN ap_posts.attempts ELSE 0 END `
 			+ 'WHERE ap_posts.actor = excluded.actor AND ap_posts.kind = excluded.kind ON CONFLICT DO NOTHING'
-		).bind( JSON.stringify( posts.map( ( post ) => ( { ...post, boostOf: post.boostOf ?? '', inReplyTo: post.inReplyTo ?? '', visibility: post.visibility ?? VISIBILITY.PUBLIC, home: post.home ?? 0, likes: post.likes ?? 0, boosts: post.boosts ?? 0, mentions: undefined, data: JSON.stringify( post.data ?? {} ) } ) ) ), context.now ) ] : [],
+		).bind( JSON.stringify( posts.map( ( post ) => ( { ...post, boostOf: post.boostOf ?? '', inReplyTo: post.inReplyTo ?? '', visibility: post.visibility ?? VISIBILITY.PUBLIC, home: post.home ?? 0, likes: post.likes ?? 0, boosts: post.boosts ?? 0, quoteOf: post.quoteOf ?? '', quoteState: post.quoteState ?? '', quoteAuth: post.quoteAuth ?? '', mentions: undefined, data: JSON.stringify( post.data ?? {} ) } ) ) ), context.now ) ] : [],
 	];
 };
+
+/** @returns {Object} příkaz D1: [2026-12-17] odpověď ve ztlumeném vláknu je ztlumená taky */
+export const inheritMuteStatement = ( /** @type {Object} */ context, /** @type {String} */ uri ) => context.db.prepare( "UPDATE ap_posts SET muted = 1 WHERE uri = ?1 AND in_reply_to != '' AND in_reply_to IN ( SELECT uri FROM ap_posts WHERE muted = 1 )" ).bind( uri );
 
 /** @returns {Promise<void>} */
 export const storePosts = async function ( /** @type {Object} */ context, /** @type {Object[]} */ posts, /** @type {Object[]} */ accounts = [] )
@@ -807,6 +906,51 @@ export const backfill = async function ( /** @type {Object} */ context, /** @typ
 	}
 };
 
+/**
+* [2026-12-17] Připnuté příspěvky cizího účtu (kolekce featured z jeho profilu) – stáhne je a označí v ap_posts.pinned.
+*
+* @returns {Promise<void>} chyba sítě se jen zapíše do protokolu
+*/
+export const fetchFeatured = async function ( /** @type {Object} */ context, /** @type {Object} */ account )
+{
+	const { db, now } = context;
+
+	await db.prepare( 'UPDATE ap_accounts SET featured_at = ?2 WHERE actor = ?1' ).bind( account.actor, now ).run();
+	try {
+
+		/** @type {String} */
+		const url = account.profile.featured ?? '';
+
+		if ( url === '' || originOf( url ) !== originOf( account.actor ) ) {
+			return;
+		}
+
+		/** @type {Object} */
+		const collection = await fetchRemote( context, url );
+
+		/** @type {Array} příspěvky celé (Mastodon) nebo jen jejich adresy */
+		const items = listOf( collection.orderedItems ?? collection.items ).slice( 0, MAX_PINNED );
+
+		/** @type {Object[]} */
+		const notes = ( await Promise.all( items.map( ( item ) => noteOf( context, item, { actor: account.actor } ) ) ) ).filter( Boolean );
+
+		await storePosts( context, notes );
+
+		/** @type {Map<String, String>} */
+		const found = await fetchPosts( context, items.map( ( item ) => cleanUrl( idOf( item ), true ) ), MAX_PINNED );
+
+		/** @type {String} */
+		const pinned = JSON.stringify( items.map( ( item ) => found.get( cleanUrl( idOf( item ), true ) ) ).filter( Boolean ) );
+
+		await db.batch( [
+			db.prepare( 'UPDATE ap_posts SET pinned = 0 WHERE actor = ?1 AND pinned != 0' ).bind( account.actor ),
+			db.prepare( 'UPDATE ap_posts SET pinned = ?3 - ( SELECT key FROM json_each( ?2 ) WHERE value = ap_posts.uri ) WHERE actor = ?1 AND uri IN ( SELECT value FROM json_each( ?2 ) )' ).bind( account.actor, pinned, now ),
+		] );
+	} catch ( error ) {
+		console.warn( `Připnuté příspěvky účtu ${ account.actor } nejde načíst: ${ error?.message ?? error }` );
+	}
+};
+
 /** @type {String} SQL: počet reakcí na vlastní příspěvek ?1 – na článek z ap_interactions (i před zapnutím aplikací), na poznámku z oznámení */
 const countSql = ( /** @type {String} */ interaction, /** @type {String} */ notification ) => `( SELECT COUNT(*) FROM ap_interactions WHERE object = ?1 AND type = '${ interaction }' AND deleted_at = 0 ) + CASE WHEN ?2 THEN 0 ELSE ( SELECT COUNT(*) FROM ap_notifications WHERE post = ?1 AND post != '' AND type = '${ notification }' ) END`;
 
@@ -864,12 +1008,19 @@ export const purge = async function ( /** @type {Object} */ context )
 			'DELETE FROM ap_posts WHERE id IN ( SELECT p.id FROM ap_posts p WHERE p.received_at < ?2 AND p.actor != ?1 '
 			+ "AND p.liked = '' AND p.bookmarked = 0 AND NOT EXISTS ( SELECT 1 FROM ap_notifications n WHERE n.post = p.uri AND n.post != '' ) "
 			+ "AND NOT EXISTS ( SELECT 1 FROM ap_posts r WHERE r.in_reply_to = p.uri AND r.in_reply_to != '' AND r.actor = ?1 ) AND NOT EXISTS ( SELECT 1 FROM ap_posts b WHERE b.boost_of = p.uri AND b.boost_of != '' AND ( b.actor = ?1 OR b.received_at >= ?2 ) ) "
+			+ "AND NOT EXISTS ( SELECT 1 FROM ap_posts q WHERE q.quote_of = p.uri AND q.quote_of != '' ) " // [2026-12-17] citovaný zmizí, až když zmizí ten, kdo cituje
 			+ 'ORDER BY p.received_at LIMIT ?3 )'
 		).bind( config.actorId, now - RETENTION_SECONDS, PURGE_LIMIT ),
 		db.prepare(
 			'DELETE FROM ap_accounts WHERE id IN ( SELECT a.id FROM ap_accounts a WHERE a.actor != ?1 AND MAX( a.created_at, a.checked_at ) < ?2 AND NOT EXISTS ( SELECT 1 FROM ap_posts p WHERE p.actor = a.actor ) '
-			+ 'AND NOT EXISTS ( SELECT 1 FROM ap_following f WHERE f.actor = a.actor ) AND NOT EXISTS ( SELECT 1 FROM ap_notifications n WHERE n.actor = a.actor ) LIMIT ?3 )'
+			+ 'AND NOT EXISTS ( SELECT 1 FROM ap_following f WHERE f.actor = a.actor ) AND NOT EXISTS ( SELECT 1 FROM ap_notifications n WHERE n.actor = a.actor ) AND NOT EXISTS ( SELECT 1 FROM ap_relations r WHERE r.actor = a.actor ) LIMIT ?3 )'
 		).bind( config.actorId, now - RETENTION_SECONDS, PURGE_LIMIT ),
 		db.prepare( "DELETE FROM ap_state WHERE key LIKE 'idempotency:%' AND updated_at < ?1" ).bind( now - 86400 ),
+
+		// [2026-12-17] co patřilo ke smazaným příspěvkům a odhlášeným aplikacím
+		db.prepare( "DELETE FROM ap_edits WHERE NOT EXISTS ( SELECT 1 FROM ap_posts p WHERE p.uri = ap_edits.post AND p.kind = 'post' )" ),
+		db.prepare( "DELETE FROM ap_poll_votes WHERE NOT EXISTS ( SELECT 1 FROM ap_posts p WHERE p.uri = ap_poll_votes.post AND p.kind = 'post' )" ),
+		db.prepare( 'DELETE FROM ap_filter_statuses WHERE NOT EXISTS ( SELECT 1 FROM ap_posts p WHERE p.id = ap_filter_statuses.post )' ),
+		db.prepare( 'DELETE FROM ap_push WHERE NOT EXISTS ( SELECT 1 FROM indieauth_tokens t WHERE t.token_hash = ap_push.token_hash AND t.expires_at > ?1 )' ).bind( now ),
 	] );
 };

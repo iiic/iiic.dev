@@ -20,6 +20,8 @@
 *    nepřijme – jako Mastodon); jinak se zkusí znovu s delším odkladem (RETRY_BASE_SECONDS × 2^pokus, nejvýš
 *    RETRY_MAX_SECONDS) a po MAX_ATTEMPTS pokusech se zahodí. Položky si volání nejdřív zamkne (UPDATE … RETURNING),
 *    takže dvě souběžná volání stejnou aktivitu dvakrát nepošlou.
+* 3. [2026-12-17] Se zapnutými aplikacemi pro Mastodon (mastodon.js) ještě před doručením jeden naplánovaný příspěvek nebo
+*    konec ankety (tick() v mastodon-schedule.js), a když nic na řadě není, úklid starých příspěvků a nepoužitých souborů.
 *
 * Limity bezplatného tarifu (Workers Free: 50 podrequestů, 50 dotazů D1 a ~10 ms CPU na volání; podpis RSA stojí
 * kolem 1 ms): proto malé dávky a víc volání ze skriptu, ne jedno velké.
@@ -50,6 +52,8 @@ import {
 	typesOf,
 } from './activitypub.js';
 import { createContext } from './mastodon.js';
+import { purgeMedia } from './mastodon-media.js';
+import { tick } from './mastodon-schedule.js';
 import { purge } from './mastodon-store.js';
 
 /** @type {Number} verze odpovědi */
@@ -171,6 +175,19 @@ export const enqueueForInboxes = ( /** @type {Object} */ db, /** @type {Object} 
 	db.prepare( 'INSERT OR IGNORE INTO ap_activities ( id, body, created_at ) VALUES ( ?1, ?2, ?3 )' ).bind( activity.id, JSON.stringify( activity ), now ),
 	db.prepare( 'INSERT OR IGNORE INTO ap_deliveries ( activity, inbox, next_at, created_at ) SELECT ?1, value, ?3, ?3 FROM json_each( ?2 )' ).bind( activity.id, JSON.stringify( inboxes ), now ),
 ];
+
+/** @returns {Object[]} [2026-12-17] příkazy D1, které zařadí do fronty víc různých aktivit, každou pro jednu schránku: [ { activity, inbox } ] */
+export const enqueueActivities = function ( /** @type {Object} */ db, /** @type {Object[]} */ items, /** @type {Number} */ now )
+{
+
+	/** @type {String} */
+	const rows = JSON.stringify( items.map( ( item ) => ( { id: item.activity.id, body: JSON.stringify( item.activity ), inbox: item.inbox } ) ) );
+
+	return items.length ? [
+		db.prepare( "INSERT OR IGNORE INTO ap_activities ( id, body, created_at ) SELECT value ->> 'id', value ->> 'body', ?2 FROM json_each( ?1 )" ).bind( rows, now ),
+		db.prepare( "INSERT OR IGNORE INTO ap_deliveries ( activity, inbox, next_at, created_at ) SELECT value ->> 'id', value ->> 'inbox', ?2, ?2 FROM json_each( ?1 )" ).bind( rows, now ),
+	] : [];
+};
 
 /**
 * Doručí položky fronty, které jsou na řadě.
@@ -464,11 +481,11 @@ export const syncObjects = async function ( /** @type {Object} */ env, { config,
 // /api/activitypub/deliver
 
 /**
-* @param {Object} context kontext Pages Function ({ request, env })
-* @param {Object} options pro testy: now (sekundy), fetch (odchozí požadavky)
+* @param {Object} context kontext Pages Function ({ request, env, waitUntil })
+* @param {Object} options pro testy: now (sekundy), fetch (odchozí požadavky), waitUntil
 * @returns {Promise<Response>}
 */
-export const handleDeliverRequest = async function ( { request, env }, options = {} )
+export const handleDeliverRequest = async function ( { request, env, waitUntil }, options = {} )
 {
 
 	/** @type {Object|null} */
@@ -526,6 +543,18 @@ export const handleDeliverRequest = async function ( { request, env }, options =
 			body.syncError = errorText( error ); // fronta se doručuje i tak
 		}
 
+		/** @type {Object|null} [2026-12-16] aplikace pro Mastodon – rozesílání kvůli nim selhat nesmí */
+		const clients = createContext( { env, waitUntil }, { ...options, now } );
+
+		/** @type {Boolean} změny článků – na naplánované příspěvky by už nemusely zbýt dotazy D1, udělá je další volání */
+		const busy = [ 'created', 'updated', 'deleted', 'recorded' ].some( ( key ) => Number( body.sync?.[ key ] ?? 0 ) > 0 );
+
+		/** @type {Number} [2026-12-17] naplánovaný příspěvek nebo konec ankety – jeden na volání; > 0 = zavolat ještě jednou, může toho být víc */
+		const more = !clients ? 0 : busy ? 1 : await tick( clients ).catch( ( error ) => {
+			console.warn( errorText( error ) );
+			return 0;
+		} );
+
 		/** @type {Object} */
 		const delivery = await deliverPending( env.DB, { config, privateKey, now, fetch: options.fetch ?? fetch } );
 
@@ -534,15 +563,13 @@ export const handleDeliverRequest = async function ( { request, env }, options =
 		/** @type {Object|null} */
 		const counts = await env.DB.prepare( 'SELECT ( SELECT COUNT(*) FROM ap_deliveries WHERE next_at <= ?1 ) AS due, ( SELECT COUNT(*) FROM ap_deliveries WHERE next_at > ?1 ) AS later, ( SELECT COUNT(*) FROM ap_followers ) AS followers' ).bind( now ).first();
 
-		body.remaining = Number( counts?.due ?? 0 ) + Number( body.sync?.pending ?? 0 );
+		body.remaining = Number( counts?.due ?? 0 ) + Number( body.sync?.pending ?? 0 ) + more;
 		body.scheduled = Number( counts?.later ?? 0 );
 		body.followers = Number( counts?.followers ?? 0 );
 
-		/** @type {Object|null} [2026-12-16] úklid starých příspěvků pro aplikace pro Mastodon – rozesílání kvůli němu selhat nesmí */
-		const clients = createContext( { env }, { now } );
-
-		if ( clients ) {
-			await purge( clients ).catch( ( error ) => console.warn( errorText( error ) ) );
+		// [2026-12-16] úklid starých příspěvků a [2026-12-17] nepoužitých souborů, když zbývají dotazy D1
+		for ( const task of clients && !more ? [ purge, purgeMedia ] : [] ) {
+			await task( clients ).catch( ( error ) => console.warn( errorText( error ) ) );
 		}
 	} catch ( error ) {
 		console.error( error );

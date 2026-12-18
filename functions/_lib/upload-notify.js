@@ -810,7 +810,7 @@ const sendWebhook = async function ( /** @type {Object} */ settings, /** @type {
 // Notifikace (Web Push)
 
 /** @returns {Promise<Uint8Array>} HKDF-SHA-256 (extract + expand) */
-const hkdf = async function ( /** @type {Uint8Array} */ salt, /** @type {Uint8Array} */ inputKey, /** @type {Uint8Array} */ info, /** @type {Number} */ length )
+export const hkdf = async function ( /** @type {Uint8Array} */ salt, /** @type {Uint8Array} */ inputKey, /** @type {Uint8Array} */ info, /** @type {Number} */ length )
 {
 
 	/** @type {CryptoKey} */

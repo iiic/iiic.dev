@@ -39,6 +39,10 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `.site-checks/activitypub.test.mjs` | [2026-12-10] testy fediverza (podpisy i proti `node:crypto`, schránka, rozesílání nad schématem z `migrations/`, skript workflow, API pro WordPress) |
 | `functions/api/activitypub-comments.js`, `functions/api/dashboard/activitypub.js`, `functions/_lib/activitypub-admin.js` | [2026-12-10] odpovědi z fediverza pro komentáře WordPressu a počty pro widget „Fediverzum“ na nástěnce (sekce „Fediverzum (ActivityPub)“, část „Pro WordPress: komentáře a nástěnka“ níže) |
 | `functions/api/v1/[[route]].js`, `functions/api/v2/[[route]].js`, `functions/oauth/[[route]].js`, `functions/api/activitypub/notes/[id].js`, `following.js`, `functions/_lib/mastodon*.js`, `migrations/0011_ddt_mastodon_api.sql` | [2026-12-16] účet webu ve fediverzu v aplikacích pro Mastodon (sekce „Přihlášení z aplikací pro Mastodon“ níže) |
+| `functions/api/activitypub/media/[file].js`, `featured.js`, `functions/_lib/mastodon-media.js`, `mastodon-notify.js`, `mastodon-polls.js`, `mastodon-schedule.js`, `mastodon-relations.js`, `mastodon-collections.js`, `migrations/0012_ddt_mastodon_more.sql` | [2026-12-17] k témuž: přílohy v R2, push, ankety, plánování, blokování a ztlumení, seznamy, filtry a konverzace |
+| `functions/api/activitypub/quotes/[id].js`, `functions/fediverzum/[[path]].js`, `functions/_lib/mastodon-quotes.js`, `mastodon-move.js`, `mastodon-profile.js`, `migrations/0013_ddt_mastodon_quotes.sql` | [2026-12-17] k témuž: citace příspěvků a souhlas s nimi, přestěhované účty, veřejný přehled příspěvků `/fediverzum/` |
+| `.site-checks/mastodon-quotes.test.mjs` | [2026-12-17] jejich testy |
+| `.site-checks/mastodon-more.test.mjs`, `.site-checks/mastodon-fixture.mjs` | [2026-12-17] jejich testy a společné zázemí obou testů (web, vzdálené účty, podvržená síť a služba push, bucket R2 v paměti, hlídání limitů) |
 | `.site-checks/mastodon-api.test.mjs` | [2026-12-16] testy přihlášení z aplikací pro Mastodon (OAuth, sledování, domovská osa, příspěvky, oznámení, úklid nad schématem z `migrations/`, limity D1 a podrequestů) |
 | `.site-checks/activitypub-keygen.mjs` | [2026-12-10] klíče RSA účtu webu (veřejný pro WordPress, soukromý pro Cloudflare) a token rozesílání |
 | `.site-checks/activitypub-deliver.mjs`, `.github/workflows/activitypub-delivery.yml` | [2026-12-10] rozesílání po nasazení a každé 2 hodiny – **export je dává jen se zapnutým fediverzem** |
@@ -435,8 +439,8 @@ style-src 'self' 'nonce-…'; style-src-attr 'unsafe-inline'; object-src 'none';
 - `'unsafe-hashes'` s hashi: šablona má u modulů ověřovaných přes SRI obsluhy `onload` / `onerror` v atributech, na ty
   nonce nepůsobí. Bez hashů by se nespustily moduly, které na výsledek načtení čekají (ověřeno v Chrome: 4 porušení
   a nefunkční dialogy).
-- Styly: z vlastního webu, cizí (Google Fonts) a bloky `<style>` jen s nonce. Atributy `style="…"` v obsahu zůstávají
-  povolené.
+- Styly: z vlastního webu, cizí a bloky `<style>` jen s nonce. Atributy `style="…"` v obsahu zůstávají povolené.
+  [2026-12-18] Cizí styly šablona už nemá, odkaz na Google Fonts (Rubik) je pryč.
 - Bez pluginů (`<object>`, `<embed>`) a bez cizího `<base>`.
 
 **Mezipaměť:** u stránek Function odebere podmínky požadavku (`If-None-Match`, `If-Modified-Since`, `Range`) a z odpovědi
@@ -749,7 +753,8 @@ zkusí doručit znovu, s fediverzem je ale lepší volba „přijímání soubor
   `npx wrangler@4.168.0 pages dev .` – schránka a rozesílání odpovídají jen na doméně účtu nebo na `localhost`. Testy:
   `cd .site-checks && node --test activitypub.test.mjs`.
 
-**Omezení:** změna domény = nový účet (sledující nepřejdou, přesun `Move` zatím není); změna jména účet zachová
+**Omezení:** změna domény = nový účet (sledující nepřejdou; web umí `Move` jen přijmout – [2026-12-17] za přestěhovaným účtem přejde a sledující
+z dřívějšího účtu na jiném serveru převezme, sám se odstěhovat neumí); změna jména účet zachová
 (ID je adresa profilu), hledání podle starého jména ale přestane fungovat. Smazaný článek
 zveřejněný znovu: Mastodon si smazané ID pamatuje a nový Create nemusí přijmout. Bez přímých zpráv, bez zmínek mimo
 vlákna článků, web nikoho nesleduje ([2026-12-16] obojí jde s přihlášením z aplikací pro Mastodon, sekce níže). Podpisy RFC 9421 a klíče Ed25519 zatím ne (Mastodon je serverům, které je
@@ -786,12 +791,14 @@ pošle na vlastní doménu a prohlížeč odpověď nedostane.
 
 Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – fediverzum (ActivityPub)** →
 **Fediverzum: přihlášení z aplikací pro Mastodon**. Účet webu pak jde používat v běžné aplikaci pro Mastodon: jako server se
-zadá doména webu a Functions odpovídají jako [API Mastodonu](https://docs.joinmastodon.org/methods/) (verze 4.2). Postup
+zadá doména webu a Functions odpovídají jako [API Mastodonu](https://docs.joinmastodon.org/methods/) ([2026-12-17] verze 4.5). Postup
 zapnutí, co jde a co ne: README šablony, „Fediverzum (ActivityPub)“ → „Přihlášení z aplikací pro Mastodon“.
 
 Export zapíše `MASTODON_API_USERS` do `wrangler.toml` a `/.well-known/oauth-authorization-server`; potřebné jsou i proměnné
 fediverza (`ACTIVITYPUB_ACTOR`, `ACTIVITYPUB_PRIVATE_KEY`). Tabulky `ap_accounts`, `ap_following`, `ap_posts`
-a `ap_notifications` vytvoří `migrations/0011_ddt_mastodon_api.sql`.
+a `ap_notifications` vytvoří `migrations/0011_ddt_mastodon_api.sql`, tabulky pro přílohy, úpravy, ankety, plánování, vztahy
+k účtům, seznamy, filtry a push [2026-12-17] `0012_ddt_mastodon_more.sql`, sloupce a tabulku pro citace
+`0013_ddt_mastodon_quotes.sql`. Bez nich API odpoví chybou s nápovědou a schránka 503, aby to servery zkusily znovu.
 
 | Trasa | Co dělá |
 |---|---|
@@ -802,6 +809,10 @@ a `ap_notifications` vytvoří `migrations/0011_ddt_mastodon_api.sql`.
 | `/api/v1/*`, `/api/v2/*` | API pro aplikace (`ROUTES` v `mastodon-api.js`); co web neumí, odpoví prázdným seznamem (`EMPTY`) nebo chybou 422 s vysvětlením (`UNSUPPORTED`) |
 | `GET /api/activitypub/notes/<číslo>` | veřejný příspěvek z aplikace – serverům fediverza JSON, prohlížeči stránka; smazaný 410 |
 | `GET /api/activitypub/following` | kolekce sledovaných v profilu účtu – jen počet |
+| `GET /api/activitypub/featured` | [2026-12-17] kolekce připnutých příspěvků v profilu účtu |
+| `GET /api/activitypub/media/<soubor>` | [2026-12-17] obrázek, video nebo zvuk z R2 (i po částech, `Range`) |
+| `GET /api/activitypub/quotes/<číslo>` | [2026-12-17] souhlas s citací vlastního příspěvku nebo článku (`QuoteAuthorization`); odvolaný 404 |
+| `GET /fediverzum/` | [2026-12-17] stránka z exportu doplněná o veřejné příspěvky z D1 |
 
 ### Jak to funguje
 
@@ -818,16 +829,44 @@ a `ap_notifications` vytvoří `migrations/0011_ddt_mastodon_api.sql`.
   dalším načtení domovské osy a nejpozději z workflow rozesílání.
 - **Limity bezplatného tarifu:** 50 podrequestů a 50 dotazů D1 na volání hlídají testy; víc řádků se čte i píše jedním
   příkazem přes `json_each()`. Profil nebo příspěvek z jiného serveru se zkouší nejdřív bez podpisu, po 401, 403 a 404 s podpisem.
+- [2026-12-17] **Přílohy** (`mastodon-media.js`): bucket z vazby `UPLOADS`, klíče `activitypub/<uuid>.<přípona>`, stejná kvóta
+  jako `/api/upload`. Typ podle obsahu, obrázek 16 MB, video a zvuk 40 MB (paměť Function je 128 MB a soubor se kvůli metadatům
+  drží celý). Z JPEG, PNG, WebP, MP4 a MOV se odstraní metadata s místem pořízení. Nepoužité soubory a soubory smazaných
+  příspěvků maže po dni `purgeMedia()`.
+- [2026-12-17] **Push** (`mastodon-notify.js`): klíče VAPID si web vytvoří při prvním použití; soukromý je v `ap_state`
+  zašifrovaný klíčem odvozeným z `ACTIVITYPUB_PRIVATE_KEY`, stejně jako token aplikace u odběru (aplikace ho v oznámení čeká).
+  Nová tajná proměnná není potřeba. Šifrování `aes128gcm` (RFC 8291), pro aplikace, které o něj neřeknou, starší `aesgcm`
+  jako Mastodon. Odběr, který služba odmítne (4xx kromě 408 a 429), se smaže. Klíče jsou jiné než u oznámení o nahraných
+  souborech.
+- [2026-12-17] **Co se má stát později** (naplánovaný příspěvek, konec ankety) je v `ap_scheduled` a provede to `tick()` při
+  načtení domovské osy nebo oznámení, při aktivitě ve schránce a z rozesílání – jednu věc na volání, kvůli limitu dotazů
+  D1. `/api/activitypub/deliver` je počítá do `remaining`, takže skript workflow volá, dokud něco zbývá.
+- [2026-12-17] **Blokování:** aktivity zablokovaných účtů a serverů schránka přijme (202) a zahodí, kromě Undo, Delete a Block
+  (`isRefused()`). Ztlumení je jen filtr při čtení (`shownSql()`).
+- [2026-12-17] **Ankety:** hlas je v ActivityPubu odpověď s názvem možnosti místo textu; schránka ji proto pozná dřív než
+  odpovědi pro komentáře. Počty hlasů ve vlastní anketě se dopočítají v SQL z `ap_poll_votes`.
+- [2026-12-17] **Citace** (`mastodon-quotes.js`, návrh [FEP-044f](https://w3id.org/fep/044f)): příspěvek s `quote` se rozešle hned ve
+  stavu `pending` a autorovi jde `QuoteRequest`. Po `Accept` si web stáhne `QuoteAuthorization`, ověří ji a příspěvek pošle znovu
+  jako `Update` s `quoteAuthorization`. Na cizí `QuoteRequest` odpoví podle `data.quoting` příspěvku (článek kdokoli) a souhlas uloží do
+  `ap_quote_grants`. Cizí citace se ukáže, až když je citovaný příspěvek stažený a souhlas ověřený na serveru jeho autora – nejvýš
+  3 citace na volání, nejvýš 3 pokusy. Starší druhy (`_misskey_quote`, `quoteUrl`, `quoteUri`) jen u citace sebe.
+- [2026-12-17] **Stěhování** (`mastodon-move.js`): `Move` platí, jen když čerstvě stažený nový účet uvádí starý v `alsoKnownAs`. Nedostupný
+  server nového účtu = schránka 503 a odesílatel to zkusí znovu. `Move` účtu, se kterým web nic nemá (nesleduje ho, neblokuje,
+  neztlumil a nemá k němu poznámku), se přijme a nic nezmění.
+- [2026-12-17] **Přehled** (`mastodon-profile.js`): `HTMLRewriter` vloží příspěvky do prvku `data-ddt-fediverse-posts` stránky z exportu.
+  Popisky a časové pásmo jsou v hodnotě atributu (JSON). Chyba D1 = stránka z exportu beze změny a `no-store`. Mezipaměť 60 s. S CSP
+  s nonce prochází i `functions/_middleware.js`.
 - **Úklid** (`purge()`) spouští rozesílání: cizí příspěvky starší než 60 dní, ke kterým nic neváže, a účty, o kterých už nikde
   nic není.
 - Trasy odpovídají jen na doméně účtu nebo na `localhost` (na `*.pages.dev` 403).
 - **Ochrana zóny:** platí totéž co pro fediverzum výš – výzvy aplikace nevyřeší; pro `/api/v1/`, `/api/v2/` a `/oauth/` je
   potřeba je vynechat a omezení počtu požadavků nenastavovat na celé API.
 - Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, `.dev.vars` se soukromým klíčem, `npx wrangler@4.168.0 pages
-  dev .` Testy: `cd .site-checks && node --test mastodon-api.test.mjs`. **Pozor:** workerd odmítne globální `fetch` volaný jako
+  dev .` Testy: `cd .site-checks && node --test mastodon-api.test.mjs mastodon-more.test.mjs mastodon-quotes.test.mjs`. **Pozor:** workerd odmítne globální `fetch` volaný jako
   metoda objektu (`context.fetch = fetch`), Node ne – proto obal v `createContext()`.
 
-**Neověřeno:** produkční Cloudflare, skutečné sledování a doručení na cizí server, jiné aplikace než Phanpy.
+**Neověřeno** [2026-12-17]: skutečné služby push a doručení úprav, anket, blokování, citací a stěhování na skutečný Mastodon. Přihlášení z několika
+aplikací na produkci funguje.
 
 ## Zmínky z jiných webů (Webmention a pingback) – [2026-12-11]
 

@@ -37,7 +37,8 @@
 *     a 'strict-dynamic' ignorují.
 *   style-src 'self' 'nonce-…'
 *     Styly z vlastního webu (i ty, které přidá JavaScript – knihovna Dialogic si svůj styl připojuje sama), cizí styly
-*     (Google Fonts) a bloky <style> jen s nonce.
+*     a bloky <style> jen s nonce. [2026-12-18] Cizí styly šablona už nemá: odkaz na Google Fonts (Rubik) je pryč, písma
+*     jsou jen z vlastního webu.
 *   style-src-attr 'unsafe-inline'
 *     Atributy style="…" v obsahu (bloky WordPressu) zůstávají povolené.
 *   object-src 'none'; base-uri 'self'
