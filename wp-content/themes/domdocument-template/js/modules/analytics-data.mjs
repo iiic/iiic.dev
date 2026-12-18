@@ -57,7 +57,7 @@ export const isStale=function(id)
 {
 const record=getRecord(id);
 const source=getSource(id);
-return!record||!source||(Number(record.savedAt)+Number(source.maxAge))*1000<=Date.now();
+return!record||!source||(Number(record.savedAt)+Number(source.maxAge))*1000<=Date.now()||(source.personal===true&&record.personal===undefined);
 };
 export const subscribe=function(callback)
 {
@@ -164,7 +164,9 @@ if(inFlight.has(id)){
 return inFlight.get(id);
 }
 const promise=(async()=>{
-const report=await fetchReport(source);
+const fetched=await fetchReport(source);
+const personalKey=settings.personalKey||'personal';
+const{[personalKey]:personal,...report}=fetched;
 let record;
 let warning=null;
 try{
@@ -172,6 +174,9 @@ record=await storeReport(source,report);
 }catch(error){
 warning=errorText(error);
 record={history:{},...getRecord(id),source:id,savedAt:Math.floor(Date.now()/1000),report,unsaved:true};
+}
+if(personal!==undefined){
+record={...record,personal};
 }
 records.set(id,record);
 for(const listener of listeners){

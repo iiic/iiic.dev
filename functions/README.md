@@ -22,6 +22,8 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `functions/api/dashboard/referrers.js`, `functions/_lib/dashboard-referrers.js` | [2026-11-27] `GET /api/dashboard/referrers` – odkazující weby (HTTP požadavky zóny a Web Analytics) pro stránku Analytická data ve WordPressu |
 | `functions/api/dashboard/github.js`, `functions/_lib/dashboard-github.js` | [2026-11-27] `GET /api/dashboard/github` – provoz repozitáře na GitHubu (tajná proměnná `DASHBOARD_GITHUB_TOKEN`) pro stránku Analytická data |
 | `.site-checks/dashboard-referrers.test.mjs`, `.site-checks/dashboard-github.test.mjs` | [2026-11-27] testy obou tras (podvržené API Cloudflare a GitHubu) |
+| `functions/api/dashboard/security.js`, `functions/_lib/dashboard-security.js` | [2026-12-18] `GET /api/dashboard/security` – provoz zóny podle zdroje (IP adresy, zařízení, systémy, prohlížeče, metody, země, verze HTTP), bezpečnostní události s podrobnostmi a zobrazení stránek podle cesty pro stránku Analytická data |
+| `.site-checks/dashboard-security.test.mjs` | [2026-12-18] testy `/api/dashboard/security` (pole podle tarifu, součty po dnech, osobní údaje jen v `personal`, opakování dotazu bez nedovolených polí, zobrazení stránek podle cesty, podvržené API Cloudflare) |
 | `functions/api/zone-settings.js`, `functions/_lib/zone-settings.js` | [2026-11-27] `GET` a `POST /api/zone-settings` – stav a změny voleb zóny Cloudflare pro nástroj „Nastavení Cloudflare“ ve WordPressu (sekce „Nastavení zóny z WordPressu“ níže) |
 | `.site-checks/zone-settings.test.mjs` | [2026-11-27] testy `/api/zone-settings` (token, povolené volby, zóna projektu, pravidla WAF, bot management, podvržené API Cloudflare; [2026-12-08] bezpečnostní hlavičky) |
 | `functions/api/users.js`, `functions/_lib/users.js` | [2026-12-02] `GET /api/users` – účty z D1 s přístupovými klíči pro stránku Uživatelé → Uživatelé z Cloudflare D1 ve WordPressu (sekce „Účty z D1 ve WordPressu“ níže) |
@@ -247,7 +249,7 @@ stejný `DASHBOARD_API_TOKEN`, stejné CORS. Zónu najde podle vlastních domén
 [2026-11-27] Parametr `?days=` (1–31) změní počet dní tabulky po dnech – stránka Analytická data ve WordPressu chce 30.
 
 [2026-11-27] Pro stránku **Analytická data** ve WordPressu (ta údaje ukládá a skládá z nich historii po dnech; widgety
-nástěnky je berou od ní) jsou ještě dvě trasy se stejným tokenem WordPressu a CORS:
+nástěnky je berou od ní) jsou ještě tyto trasy se stejným tokenem WordPressu a CORS:
 
 - `GET /api/dashboard/referrers` (`functions/api/dashboard/referrers.js`, logika `functions/_lib/dashboard-referrers.js`)
   – odkazující weby za posledních 30 dní (celé dny podle UTC, nebo kolik dovolí tarif): z HTTP požadavků zóny
@@ -260,6 +262,19 @@ nástěnky je berou od ní) jsou ještě dvě trasy se stejným tokenem WordPres
   a klonování po dnech za 14 dní, odkud lidé na repozitář přišli, nejnavštěvovanější stránky, hvězdy, forky, sledující.
   Repozitář („uživatel/název“) je v tokenu WordPressu (údaj `repository`), token GitHubu jen v tajné proměnné
   `DASHBOARD_GITHUB_TOKEN`. Odpověď si instance pamatuje 5 minut.
+- [2026-12-18] `GET /api/dashboard/security` (`functions/api/dashboard/security.js`, logika
+  `functions/_lib/dashboard-security.js`) – jako Security → Analytics a Events v administraci Cloudflare: požadavky zóny
+  po dnech podle typu zařízení, operačního systému, prohlížeče, metody HTTP, země a verze HTTP
+  (`httpRequestsAdaptiveGroups`), nejčastější zdrojové IP adresy (se zemí a sítí AS) a bezpečnostní události
+  s podrobnostmi (`firewallEventsAdaptive`, od nejnovější). Za posledních 30 dní (`?days=` 1–31; události jen tolik,
+  kolik dovolí tarif), pole podle `settings.availableFields` zóny, tři samostatné dotazy na zónu (chyba jednoho
+  nezastaví ostatní). **IP adresy a události jsou osobní údaje** – jsou v části odpovědi `personal`, kterou WordPress
+  jen ukáže a neukládá (jeho databáze jde do gitu). Stačí oprávnění Zone → Analytics → Read. Odpověď si instance
+  pamatuje 2 minuty. [2026-12-18] Čtvrtý dotaz na zónu (`DdtSecurityPages`) vrací v části `cloudflare.pages`
+  zobrazení stránek podle cesty (`clientRequestPath`) za celý rozsah – jen odpovědi 200, HTML, návštěvníci, vlastní
+  domény a bez ověřených robotů, pokud to tarif dovolí (`filters` řekne, co platilo); cesty sečtené přes zóny
+  a upravené (`normalizePagePath()`), soubory vynechané, nejčtenějších 300 (`truncated`, `minViews`). WordPress
+  z nich ukazuje zobrazení u příspěvků (sloupec ve výpisu, meta box v editoru).
 
 **Nastavení (jednou):**
 

@@ -8,6 +8,8 @@ REFERRERS:'referrers',
 GITHUB:'github',
 SOURCES:'sources',
 SUMMARY:'summary',
+SECURITY:'security',
+EVENTS:'events',
 });
 const DAY=86400000;
 const COMPACT_FROM=10000;
@@ -189,7 +191,115 @@ return step*power;
 }
 return 10*power;
 };
-const columnChart=function(title,range,values,format=formatNumber)
+const MARKER_KINDS=['posts','deployments'];
+const MARKER_TEXTS={posts:'markerPosts',deployments:'markerDeployments'};
+const TOOLTIP_EVENTS=5;
+const markersShown={posts:true,deployments:true};
+const annotationSettings=JSON.parse(document.getElementById(settings.annotationsId??'')?.textContent??'null');
+const marker=function(kind)
+{
+const node=element('span',[classes.chartMarker,'is-'+kind]);
+node.setAttribute('aria-hidden','true');
+return node;
+};
+const deploymentText=function(item)
+{
+const time=Number.isNaN(Date.parse(item.time))?'':text('deploymentTime',new Intl.DateTimeFormat(settings.locale,{timeStyle:'short',timeZone:'UTC'}).format(new Date(item.time)));
+return[time,item.hash,item.message].filter(Boolean).join(' · ');
+};
+const annotationsIn=function(range)
+{
+if(!annotationSettings){
+return null;
+}
+const byDate=new Map();
+const add=(date,kind,item)=>{
+if(date>=range.since&&date<=range.until){
+const day=byDate.get(date)??{posts:[],deployments:[]};
+day[kind].push(item);
+byDate.set(date,day);
+}
+};
+for(const post of Array.isArray(annotationSettings.posts)?annotationSettings.posts:[]){
+add(String(post?.date??''),'posts',{title:String(post?.title??''),url:String(post?.url??'')});
+}
+for(const[date,items]of seriesIn(recordOf('cloudflare'),settings.deploymentsSeries,range)){
+for(const item of Array.isArray(items)?items:[]){
+add(date,'deployments',{time:String(item?.[0]??''),message:String(item?.[1]??''),hash:String(item?.[2]??'')});
+}
+}
+return byDate;
+};
+const eventsSummary=function(day)
+{
+return MARKER_KINDS.filter((kind)=>markersShown[kind]&&day?.[kind].length).map((kind)=>kind==='posts'
+?text('eventsList',plural('eventsPublished',day.posts.length),day.posts.map((post)=>post.title).join(', '))
+:plural('eventsDeployed',day.deployments.length)).join('; ');
+};
+const tooltipEvents=function(day)
+{
+const items=[];
+for(const kind of MARKER_KINDS){
+const list=markersShown[kind]?day?.[kind]??[]:[];
+for(const item of list.slice(0,TOOLTIP_EVENTS)){
+items.push(element('li',[],[marker(kind),element('span',[],[kind==='posts'?item.title:deploymentText(item)])]));
+}
+if(list.length>TOOLTIP_EVENTS){
+items.push(element('li',[],[marker(kind),element('span',[],[text('tooltipMore',formatNumber(list.length-TOOLTIP_EVENTS))])]));
+}
+}
+return items.length?[element('ul',[],items)]:[];
+};
+const markerLegend=function(annotations,onChange)
+{
+const counts={posts:0,deployments:0};
+for(const day of annotations.values()){
+for(const kind of MARKER_KINDS){
+counts[kind]+=day[kind].length;
+}
+}
+const legend=element('div',classes.chartLegend);
+legend.setAttribute('role','group');
+legend.setAttribute('aria-label',text('markersLegend'));
+for(const kind of MARKER_KINDS.filter((kind)=>counts[kind])){
+const input=element('input');
+input.type='checkbox';
+input.checked=markersShown[kind];
+input.addEventListener('change',()=>{
+markersShown[kind]=input.checked;
+onChange();
+});
+legend.append(element('label',[],[input,marker(kind),text('optionCount',text(MARKER_TEXTS[kind]),formatNumber(counts[kind]))]));
+}
+return legend.childElementCount?legend:null;
+};
+const annotationCell=function(day)
+{
+const parts=[];
+if(day?.posts.length){
+parts.push(marker('posts'),' ');
+day.posts.forEach((post,index)=>{
+const link=post.url?element('a',[],[post.title]):null;
+if(link){
+link.href=post.url;
+}
+parts.push(...(index?[', ']:[]),link??post.title);
+});
+}
+if(day?.deployments.length){
+const hashes=day.deployments.map((item)=>item.hash).filter(Boolean);
+parts.push(...(parts.length?[element('br')]:[]),marker('deployments'),' ',plural('eventsDeployed',day.deployments.length)+(hashes.length?' ('+hashes.join(', ')+')':''));
+}
+return parts;
+};
+const markersNote=function(range)
+{
+const deployments=recordOf('cloudflare')?.history?.[settings.deploymentsSeries];
+const dates=deployments&&typeof deployments==='object'&&!Array.isArray(deployments)?Object.keys(deployments).sort():[];
+const since=!dates.length?text('deploymentsNone'):(dates[0]>range.since?text('deploymentsSince',formatDay(dates[0],false)):'');
+return note(text('markersNote'),...(since?[' ',since]:[]));
+};
+const columnChart=function(title,range,values,format=formatNumber,annotations=null)
 {
 const dates=[];
 for(let time=timeOfDate(range.since);time<=timeOfDate(range.until);time+=DAY){
@@ -203,11 +313,13 @@ axis.setAttribute('aria-hidden','true');
 const bars=element('div',classes.chartBars);
 bars.setAttribute('role','list');
 bars.style.setProperty('--ddt-analytics-days',String(dates.length));
+const markerRow=annotations?.size?element('div',classes.chartMarkers):null;
+markerRow?.setAttribute('aria-hidden','true');
 const tooltip=element('div',classes.tooltip);
 tooltip.hidden=true;
 tooltip.setAttribute('aria-hidden','true');
-const show=(bar,value,label)=>{
-tooltip.replaceChildren(element('strong',[],[value]),element('span',[],[label]));
+const show=(bar,value,label,day)=>{
+tooltip.replaceChildren(element('strong',[],[value??label]),...(value===null?[]:[element('span',[],[label])]),...tooltipEvents(day));
 tooltip.hidden=false;
 const barBox=bar.getBoundingClientRect();
 const box=figure.getBoundingClientRect();
@@ -217,27 +329,61 @@ tooltip.style.top=Math.max(0,barBox.top-box.top-tooltip.offsetHeight-6)+'px';
 const hide=()=>{
 tooltip.hidden=true;
 };
+const labelled=[];
+const markerNodes={posts:[],deployments:[]};
 for(const date of dates){
 const slot=element('div',[]);
 slot.setAttribute('role','listitem');
-if(values.has(date)){
-const value=values.get(date);
+const day=annotations?.get(date)??null;
 const label=date===range.until?text('today'):formatDay(date);
+const value=values.has(date)?format(values.get(date)):null;
+if(value!==null||day){
 const bar=element('span',classes.chartBar);
-bar.style.height=(max>0?(value/max)*100:0)+'%';
+bar.style.height=(value!==null&&max>0?(values.get(date)/max)*100:0)+'%';
 bar.tabIndex=0;
-bar.setAttribute('aria-label',text('barLabel',label,format(value)));
-slot.addEventListener('pointerenter',()=>show(bar,format(value),label));
+labelled.push({bar,label,value,day});
+const open=()=>show(bar,value,label,day);
+slot.addEventListener('pointerenter',open);
 slot.addEventListener('pointerleave',hide);
-bar.addEventListener('focus',()=>show(bar,format(value),label));
+bar.addEventListener('focus',open);
 bar.addEventListener('blur',hide);
 slot.append(bar);
+if(markerRow&&day){
+const markerSlot=element('div',[],MARKER_KINDS.filter((kind)=>day[kind].length).map((kind)=>{
+const node=marker(kind);
+markerNodes[kind].push(node);
+return node;
+}));
+markerSlot.addEventListener('pointerenter',open);
+markerSlot.addEventListener('pointerleave',hide);
+markerRow.append(markerSlot);
+}
+}
+if(markerRow&&!day){
+markerRow.append(element('div',[]));
 }
 bars.append(slot);
 }
+const apply=()=>{
+for(const kind of MARKER_KINDS){
+for(const node of markerNodes[kind]){
+node.hidden=!markersShown[kind];
+}
+}
+for(const item of labelled){
+const base=item.value===null?item.label:text('barLabel',item.label,item.value);
+const events=eventsSummary(item.day);
+item.bar.setAttribute('aria-label',events?text('barWithEvents',base,events):base);
+}
+};
+apply();
+const legend=annotations?.size?markerLegend(annotations,apply):null;
+if(legend){
+figure.append(legend);
+}
 const labels=element('div',classes.chartAxis+'-x',[element('span',[],[formatDay(dates[0],false)]),element('span',[],[text('today')])]);
 labels.setAttribute('aria-hidden','true');
-figure.append(element('div',classes.chart+'-plot',[axis,bars,element('span'),labels]),tooltip);
+figure.append(element('div',classes.chart+'-plot',[axis,bars,...(markerRow?[element('span'),markerRow]:[]),element('span'),labels]),tooltip);
 return figure;
 };
 const ranking=function(items,format=formatNumber)
@@ -248,7 +394,7 @@ for(const item of items){
 const bar=element('span',[]);
 bar.style.width=(item.value/max)*100+'%';
 bar.setAttribute('aria-hidden','true');
-list.append(element('li',[],[element('span',[],[item.label]),element('span',[],[bar]),element('span',classes.number,[format(item.value)])]));
+list.append(element('li',[],[element('span',[],[item.label].flat()),element('span',[],[bar]),element('span',classes.number,[format(item.value)])]));
 }
 return list;
 };
@@ -324,17 +470,23 @@ if(days.length){
 if(days.length<range.days){
 content.push(note(text('daysCovered',formatNumber(days.length),formatNumber(range.days),formatDay(days[0][0],false))));
 }
-content.push(columnChart(text('trafficChart'),range,new Map(days.map(([date,day])=>[date,Number(day.pageViews)||0]))));
+const annotations=annotationsIn(range);
+const withAnnotations=Boolean(annotations?.size);
+content.push(columnChart(text('trafficChart'),range,new Map(days.map(([date,day])=>[date,Number(day.pageViews)||0])),formatNumber,annotations));
 content.push(note(text('trafficChartNote')));
+if(annotations){
+content.push(markersNote(range));
+}
 const rows=[...days].reverse().map(([date,day])=>[
 date===range.until?text('today'):formatDay(date),
 formatNumber(Number(day.pageViews)||0),
 formatNumber(Number(day.requests)||0),
 formatBytes(Number(day.bytes)||0),
 formatShare(Number(day.cachedRequests)||0,Number(day.requests)||0),
+...(withAnnotations?[annotationCell(annotations.get(date))]:[]),
 ]);
-content.push(detailsTable(text('showTable'),table(text('trafficChart'),[text('dayColumn'),text('pageViews'),text('requests'),text('bytes'),text('cached')],rows,
-[text('total'),formatNumber(sumOf(days,'pageViews')),formatNumber(sumOf(days,'requests')),formatBytes(sumOf(days,'bytes')),formatShare(sumOf(days,'cachedRequests'),sumOf(days,'requests'))],
+content.push(detailsTable(text('showTable'),table(text('trafficChart'),[text('dayColumn'),text('pageViews'),text('requests'),text('bytes'),text('cached'),...(withAnnotations?[text('annotationsColumn')]:[])],rows,
+[text('total'),formatNumber(sumOf(days,'pageViews')),formatNumber(sumOf(days,'requests')),formatBytes(sumOf(days,'bytes')),formatShare(sumOf(days,'cachedRequests'),sumOf(days,'requests')),...(withAnnotations?['']:[])],
 [1,2,3,4])));
 }
 return content;
@@ -616,11 +768,429 @@ pingLink.href=settings.links?.pingbacks??'#';
 content.push(subheading(text('summaryPingbacks')),element('p',[],[pingLink,...(pingbacks[0]?[' · ',pingbacks[0].url?externalLink(pingbacks[0].url,pingbacks[0].title||pingbacks[0].host):pingbacks[0].title]:[])]));
 return content;
 };
+const normalizeCode=function(value)
+{
+return String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+};
+const regionNames=(()=>{
+try{
+return new Intl.DisplayNames([settings.locale],{type:'region'});
+}catch{
+return null;
+}
+})();
+const countryName=function(code)
+{
+const value=String(code??'').toUpperCase();
+if(value==='T1'){
+return text('countryTor');
+}
+if(value===''||value==='XX'||value==='?'){
+return text('unknown');
+}
+try{
+const name=regionNames?.of(value);
+return name&&name!==value?name:value;
+}catch{
+return value;
+}
+};
+const secondary=function(...content)
+{
+return element('span',classes.secondary,content);
+};
+const dimensionLabel=function(key,value)
+{
+const raw=String(value??'');
+if(raw===''||raw==='?'||raw.toLowerCase()==='unknown'){
+return[text('unknown')];
+}
+if(key==='countries'){
+return[countryName(raw),' ',secondary(raw.toUpperCase())];
+}
+if(key==='deviceTypes'){
+return[settings.texts?.deviceTypes?.[raw.toLowerCase()]??raw];
+}
+return[raw];
+};
+const aggregateValues=function(days,key)
+{
+const map=new Map();
+for(const[,day]of days){
+for(const[value,count]of Array.isArray(day?.[key])?day[key]:[]){
+map.set(String(value),(map.get(String(value))??0)+(Number(count)||0));
+}
+}
+return[...map.entries()].map(([value,count])=>({value,count})).sort((a,b)=>b.count-a.count||a.value.localeCompare(b.value));
+};
+const card=function(title,content)
+{
+return element('section',classes.card,[subheading(title),...content]);
+};
+const zoneLink=function(key)
+{
+const template=settings.links?.[key];
+if(!template){
+return null;
+}
+const zones=(recordOf('security')?.report?.cloudflare?.zones?.items??[]).filter((zone)=>zone?.name&&!zone.error);
+return externalLink(zones.length===1?template.replace(':zone',encodeURIComponent(zones[0].name)):template,text('openInCloudflare'));
+};
+const securityLoading=function()
+{
+return Boolean(sourceStates.get(settings.sources?.security)?.loading);
+};
+const ipsCardContent=function(range,requestsByDate)
+{
+const record=recordOf('security');
+const ips=record?.personal?.ips;
+if(!record?.personal){
+return[note(securityLoading()?text('ipsLoading'):text('ipsNotLoaded'))];
+}
+if(!ips||ips.error){
+return[note(ips?.error?codeText(ips.error):text('dimensionUnavailable'))];
+}
+const days=(Array.isArray(ips.days)?ips.days:[]).filter((day)=>day?.date>=range.since&&day?.date<=range.until);
+const map=new Map();
+for(const day of days){
+for(const item of Array.isArray(day.items)?day.items:[]){
+const entry=map.get(item.ip)??{...item,count:0};
+entry.count+=Number(item.count)||0;
+map.set(item.ip,entry);
+}
+}
+const items=[...map.values()].sort((a,b)=>b.count-a.count||String(a.ip).localeCompare(String(b.ip))).slice(0,Number(settings.securityTop)||10);
+if(!items.length){
+return[note(text('dimensionEmpty'))];
+}
+const base=days.reduce((sum,day)=>sum+(requestsByDate.get(day.date)??0),0);
+const since=days.map((day)=>day.date).sort()[0];
+return[
+ranking(items.map((item)=>({
+label:[element('code',[],[item.ip]),' ',secondary([item.country?countryName(item.country):null,item.asnName?(item.asn?text('ipNetwork',item.asn,item.asnName):item.asnName):null].filter(Boolean).join(' · '))],
+value:item.count,
+})),(value)=>base>0?text('valueShare',formatNumber(value),formatShare(value,base)):formatNumber(value)),
+note(text('ipsNote',formatDay(since,false))),
+];
+};
+const securityContent=function()
+{
+const record=recordOf('security');
+const cloudflare=record?.report?.cloudflare;
+const breakdowns=cloudflare?.breakdowns;
+const content=[];
+if(cloudflare?.error){
+content.push(warning(codeText(cloudflare.error)));
+}else if(breakdowns?.error){
+content.push(warning(codeText(breakdowns.error)));
+}
+const range=rangeOf(period,earliestOf([[record,'days']]));
+const days=seriesIn(record,'days',range);
+if(!days.length&&!record?.personal){
+if(!content.length){
+content.push(note(securityLoading()?text('loading'):text('noData')));
+}
+return content;
+}
+const withRequests=days.filter(([,day])=>day?.requests!==undefined);
+const requestsByDate=new Map(withRequests.map(([date,day])=>[date,Number(day.requests)||0]));
+if(withRequests.length){
+const total=sumOf(withRequests,'requests');
+const previous=range.previous?seriesIn(record,'days',range.previous).filter(([,day])=>day?.requests!==undefined):[];
+content.push(element('div',classes.tiles,[tile(text('zoneRequests'),formatTileNumber(total),range.previous?{current:total,previous:previous.length?sumOf(previous,'requests'):null,days:range.days}:null)]));
+}
+if(days.length&&days.length<range.days){
+content.push(note(text('daysCovered',formatNumber(days.length),formatNumber(range.days),formatDay(days[0][0],false))));
+}
+const titles=settings.texts?.dimensionTitles??{};
+const top=Number(settings.securityTop)||10;
+const cards=element('div',classes.cards,[card(titles.ips??'IP',ipsCardContent(range,requestsByDate))]);
+for(const key of Array.isArray(settings.dimensions)?settings.dimensions:[]){
+const info=breakdowns?.dimensions?.[key];
+const daysWith=days.filter(([,day])=>Array.isArray(day?.[key]));
+let body;
+if(!daysWith.length){
+body=[note(info?.available===false?text('dimensionUnavailable'):(info?.error?codeText(info.error):text('dimensionNoHistory')))];
+}else{
+const items=aggregateValues(daysWith,key);
+const base=daysWith.reduce((sum,[date])=>sum+(requestsByDate.get(date)??0),0)||items.reduce((sum,item)=>sum+item.count,0);
+body=items.length
+?[ranking(items.slice(0,top).map((item)=>({label:dimensionLabel(key,item.value),value:item.count})),(value)=>text('valueShare',formatNumber(value),formatShare(value,base)))]
+:[note(text('dimensionEmpty'))];
+if(info?.error){
+body.push(note(codeText(info.error)));
+}
+if(daysWith.length<days.length){
+body.push(note(text('daysCovered',formatNumber(daysWith.length),formatNumber(range.days),formatDay(daysWith[0][0],false))));
+}
+}
+cards.append(card(titles[key]??key,body));
+}
+content.push(cards);
+const link=zoneLink('securityAnalytics');
+content.push(note(text('securityNote'),...(link?[' ',link]:[])));
+return content;
+};
+const eventFilter={kind:'',source:'',search:'',shown:0};
+const expandedEvents=new Set();
+let eventRowCounter=0;
+const EVENT_KINDS=['blocked','challenged','other'];
+const EVENT_KIND_TEXTS={blocked:'kindBlocked',challenged:'kindChallenged',other:'kindOther'};
+const eventKey=function(event)
+{
+return[event.rayName,event.datetime,event.clientIP,event.action,event.source,event.ruleId,event.clientRequestPath].join('\n');
+};
+const actionLabel=function(action)
+{
+return settings.texts?.actions?.[normalizeCode(action)]??String(action??'');
+};
+const serviceLabel=function(source)
+{
+return settings.texts?.services?.[normalizeCode(source)]??String(source??'');
+};
+const eventTime=function(datetime,options={dateStyle:'short',timeStyle:'medium'})
+{
+const time=Date.parse(datetime);
+const node=element('time',[],[Number.isFinite(time)?new Intl.DateTimeFormat(settings.locale,options).format(new Date(time)):String(datetime??'')]);
+if(Number.isFinite(time)){
+node.dateTime=new Date(time).toISOString();
+}
+return node;
+};
+const eventFieldValue=function(field,value)
+{
+switch(field){
+case'datetime':
+return[eventTime(value,{dateStyle:'medium',timeStyle:'medium'}),' ',secondary(String(value))];
+case'action':
+return[actionLabel(value),' ',secondary(String(value))];
+case'source':
+return[serviceLabel(value),' ',secondary(String(value))];
+case'clientCountryName':
+return[countryName(value),' ',secondary(String(value).toUpperCase())];
+case'sampleInterval':
+return[formatNumber(Number(value)||1)];
+case'clientIP':
+case'clientRequestPath':
+case'clientRequestQuery':
+case'userAgent':
+case'rayName':
+case'ruleId':
+case'rulesetId':
+return[element('code',[],[String(value)])];
+default:
+return[String(value)];
+}
+};
+const eventMatches=function(event)
+{
+if(eventFilter.kind&&event.kind!==eventFilter.kind){
+return false;
+}
+if(eventFilter.source&&normalizeCode(event.source)!==eventFilter.source){
+return false;
+}
+const search=eventFilter.search.trim().toLowerCase();
+if(!search){
+return true;
+}
+return[event.clientIP,event.clientRequestHTTPHost,event.clientRequestPath,event.clientRequestQuery,event.rayName,event.ruleId,event.description,event.userAgent,event.clientASNDescription,event.clientCountryName,event.clientCountryName?countryName(event.clientCountryName):'',actionLabel(event.action),serviceLabel(event.source)]
+.some((value)=>value!==undefined&&value!==null&&String(value).toLowerCase().includes(search));
+};
+const eventRows=function(event,fields)
+{
+const key=eventKey(event);
+const detailsId='ddt-analytics-event-'+(++eventRowCounter);
+const list=element('dl',classes.detailsList);
+for(const field of Object.keys(settings.texts?.eventFields??{})){
+if(event[field]===undefined||event[field]===null||event[field]===''){
+continue;
+}
+list.append(element('dt',[],[settings.texts.eventFields[field]]),element('dd',[],eventFieldValue(field,event[field])));
+}
+const detailsCell=element('td',[],[list]);
+detailsCell.colSpan=6;
+const details=element('tr',classes.eventDetails,[detailsCell]);
+details.id=detailsId;
+details.hidden=!expandedEvents.has(key);
+const toggle=element('button',[classes.button],[text('eventsDetails')]);
+toggle.type='button';
+toggle.setAttribute('aria-expanded',String(!details.hidden));
+toggle.setAttribute('aria-controls',detailsId);
+toggle.setAttribute('aria-label',text('eventsDetailsOf',event.rayName??event.datetime??''));
+toggle.addEventListener('click',()=>{
+details.hidden=!details.hidden;
+toggle.setAttribute('aria-expanded',String(!details.hidden));
+if(details.hidden){
+expandedEvents.delete(key);
+}else{
+expandedEvents.add(key);
+}
+});
+const client=[
+...(event.clientIP?[element('code',[],[event.clientIP])]:[]),
+...(event.clientCountryName?[' ',secondary(countryName(event.clientCountryName))]:[]),
+];
+const request=[
+...(event.clientRequestHTTPMethodName?[event.clientRequestHTTPMethodName,' ']:[]),
+...(event.clientRequestPath!==undefined||event.clientRequestHTTPHost!==undefined?[element('code',[],[(fields.includes('clientRequestHTTPHost')&&event.clientRequestHTTPHost?event.clientRequestHTTPHost:'')+(event.clientRequestPath??'')+(event.clientRequestQuery??'')])]:[]),
+];
+const row=element('tr',[],[
+cell('td',[eventTime(event.datetime)]),
+cell('td',[actionLabel(event.action)]),
+cell('td',[serviceLabel(event.source)]),
+cell('td',client.length?client:['–']),
+cell('td',request.length?request:['–']),
+cell('td',[toggle]),
+]);
+return[row,details];
+};
+const eventsContent=function()
+{
+const record=recordOf('security');
+const cloudflare=record?.report?.cloudflare;
+if(cloudflare?.error){
+return[warning(codeText(cloudflare.error))];
+}
+if(!record?.personal){
+return[note(securityLoading()?text('eventsLoading'):text('eventsNotLoaded'))];
+}
+const events=record.personal.events;
+if(!events||events.error){
+return[warning(events?.error?codeText(events.error):text('eventsNotLoaded'))];
+}
+const range=rangeOf(period);
+const sinceDate=String(events.since??'').slice(0,10);
+const all=(Array.isArray(events.items)?events.items:[]).filter((event)=>{
+const date=String(event?.datetime??'').slice(0,10);
+return date>=range.since&&date<=range.until;
+});
+const fields=Array.isArray(events.fields)?events.fields:[];
+const weight=(event)=>Math.max(1,Number(event.sampleInterval)||1);
+const totals={blocked:0,challenged:0,other:0};
+for(const event of all){
+totals[EVENT_KINDS.includes(event.kind)?event.kind:'other']+=weight(event);
+}
+const content=[element('div',classes.tiles,[
+tile(text('eventsBlocked'),formatTileNumber(totals.blocked)),
+tile(text('eventsChallenged'),formatTileNumber(totals.challenged)),
+tile(text('eventsOther'),formatTileNumber(totals.other)),
+])];
+const chartRange={since:sinceDate&&sinceDate>range.since?sinceDate:range.since,until:range.until};
+const perDay=new Map();
+for(let time=timeOfDate(chartRange.since);time<=timeOfDate(chartRange.until);time+=DAY){
+perDay.set(isoDate(time),0);
+}
+for(const event of all){
+const date=String(event.datetime).slice(0,10);
+if(perDay.has(date)){
+perDay.set(date,perDay.get(date)+weight(event));
+}
+}
+content.push(columnChart(text('eventsChart'),chartRange,perDay));
+const notes=[];
+if(sinceDate&&sinceDate>range.since){
+notes.push(text('eventsSince',formatDay(sinceDate,false)));
+}
+if(events.truncated){
+notes.push(text('eventsTruncated',formatNumber(Number(events.limit)||all.length),eventTime(events.completeSince).textContent));
+}
+if(events.sampled){
+notes.push(text('eventsSampled'));
+}
+if(Array.isArray(events.missingFields)&&events.missingFields.length){
+notes.push(text('eventsMissingFields',events.missingFields.map((field)=>settings.texts?.eventFields?.[field]??field).join(', ')));
+}
+notes.push(text('eventsNote'));
+const link=zoneLink('securityEvents');
+const footer=note(notes.join(' '),...(link?[' ',link]:[]));
+if(!all.length){
+content.push(note(text('eventsEmpty')),footer);
+return content;
+}
+const pageSize=Number(settings.eventsPageSize)||25;
+eventFilter.shown||=pageSize;
+const select=(label,options,key)=>{
+const node=element('select',[],options.map(([value,optionLabel])=>{
+const option=element('option',[],[optionLabel]);
+option.value=value;
+option.selected=value===eventFilter[key];
+return option;
+}));
+node.addEventListener('change',()=>{
+eventFilter[key]=node.value;
+eventFilter.shown=pageSize;
+renderList();
+});
+return element('label',[],[label+' ',node]);
+};
+const kindCounts=new Map(EVENT_KINDS.map((kind)=>[kind,all.filter((event)=>event.kind===kind).length]));
+const sourceCounts=new Map();
+for(const event of all){
+const code=normalizeCode(event.source);
+const item=sourceCounts.get(code)??{code,label:serviceLabel(event.source),count:0};
+item.count++;
+sourceCounts.set(code,item);
+}
+if(eventFilter.kind&&!kindCounts.get(eventFilter.kind)){
+eventFilter.kind='';
+}
+if(eventFilter.source&&!sourceCounts.has(eventFilter.source)){
+eventFilter.source='';
+}
+const search=element('input');
+search.type='search';
+search.value=eventFilter.search;
+search.addEventListener('input',()=>{
+eventFilter.search=search.value;
+eventFilter.shown=pageSize;
+renderList();
+});
+const filters=element('div',classes.eventFilters,[
+select(text('filterKind'),[['',text('optionCount',text('filterAll'),formatNumber(all.length))],...EVENT_KINDS.filter((kind)=>kindCounts.get(kind)).map((kind)=>[kind,text('optionCount',text(EVENT_KIND_TEXTS[kind]),formatNumber(kindCounts.get(kind)))])],'kind'),
+select(text('filterSource'),[['',text('filterAll')],...[...sourceCounts.values()].sort((a,b)=>b.count-a.count).map((item)=>[item.code,text('optionCount',item.label,formatNumber(item.count))])],'source'),
+element('label',[],[text('filterSearch')+' ',search]),
+]);
+const list=element('div');
+list.setAttribute('aria-live','polite');
+const renderList=()=>{
+const matching=all.filter(eventMatches);
+if(!matching.length){
+list.replaceChildren(note(text('eventsNoMatch')));
+return;
+}
+const shown=matching.slice(0,eventFilter.shown);
+const body=element('tbody',[],shown.flatMap((event)=>eventRows(event,fields)));
+const tableElement=element('table',[[classes.widefat].flat()[0],classes.table],[
+element('caption',classes.screenReader,[text('eventsCaption')]),
+element('thead',[],[element('tr',[],[text('columnTime'),text('columnAction'),text('columnService'),text('columnClient'),text('columnRequest'),''].map((label)=>cell('th',[label],'col')))]),
+body,
+]);
+const parts=[element('p',[],[text('eventsShown',formatNumber(shown.length),formatNumber(matching.length))]),tableElement];
+if(matching.length>shown.length){
+const more=element('button',[classes.button],[text('eventsMore',formatNumber(Math.min(pageSize,matching.length-shown.length)))]);
+more.type='button';
+more.addEventListener('click',()=>{
+const first=shown.length;
+eventFilter.shown+=pageSize;
+renderList();
+list.querySelectorAll('tbody > tr:not([id]) button')[first]?.focus();
+});
+parts.push(element('p',[],[more]));
+}
+list.replaceChildren(...parts);
+};
+renderList();
+content.push(filters,list,footer);
+return content;
+};
 const VIEW_BUILDERS={
-[VIEWS.TRAFFIC]:{build:trafficContent,sources:['traffic','referrers']},
+[VIEWS.TRAFFIC]:{build:trafficContent,sources:['traffic','referrers'],annotations:['cloudflare']},
+[VIEWS.SECURITY]:{build:securityContent,sources:['security']},
+[VIEWS.EVENTS]:{build:eventsContent,sources:['security']},
 [VIEWS.REFERRERS]:{build:referrersContent,sources:['referrers','github']},
 [VIEWS.GITHUB]:{build:githubContent,sources:['github']},
-[VIEWS.SOURCES]:{build:sourcesContent,sources:['traffic','referrers','github','cloudflare']},
+[VIEWS.SOURCES]:{build:sourcesContent,sources:['traffic','referrers','security','github','cloudflare']},
 [VIEWS.SUMMARY]:{build:summaryContent,sources:['traffic','referrers']},
 };
 const views=[...document.querySelectorAll('['+settings.attribute+']')].map((root)=>({
@@ -665,7 +1235,8 @@ view.root.classList.toggle(classes.loading,loading&&records.length>0);
 const render=function(sourceId=null)
 {
 for(const view of views){
-if(sourceId&&!sourceIdsOf(view).includes(sourceId)&&view.name!==VIEWS.SOURCES){
+const annotationIds=(VIEW_BUILDERS[view.name].annotations??[]).map((key)=>settings.sources?.[key]);
+if(sourceId&&!sourceIdsOf(view).includes(sourceId)&&!annotationIds.includes(sourceId)&&view.name!==VIEWS.SOURCES){
 continue;
 }
 try{
