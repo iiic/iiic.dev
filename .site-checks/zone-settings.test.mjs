@@ -13,6 +13,9 @@
 * [2026-12-09] + e-mail na doméně (Email Routing): hodnoty voleb, stav (nastavení, vlastní adresy po stránkách, catch-all,
 * cílové adresy účtu, záznamy DNS), zapnutí a vypnutí, subaddressing, catch-all, vlastní adresy (doména zóny, duplicita,
 * úpravy, smazání), cílové adresy, chyba neověřené adresy, aktivita přes GraphQL (GET ?activity=).
+* [2026-12-18] + bezpečnostní přehled (Security Insights): hodnoty skenu, odkaz „jak opravit“ jen na Cloudflare, tvar
+* a řazení skenů a nálezů, GET ?insights= (jen zóna projektu, chyba oprávnění jedné části), spuštění skenu (celá zóna,
+* jeden typ, vyčerpaná kvóta).
 *
 * Spouští ho .site-checks/check-site.php (kontrola „testy-api“). Ručně: cd .site-checks && node --test zone-settings.test.mjs
 *
@@ -50,6 +53,10 @@ import {
 	RATE_LIMIT_PLANS,
 	RATE_LIMIT_RULE,
 	REDIRECT_PHASE,
+	SECURITY_INSIGHTS_LIMIT,
+	SECURITY_ISSUE_TYPES,
+	SECURITY_SCAN_FULL,
+	SECURITY_SCAN_QUOTA,
 	SETTINGS,
 	TOKEN_SCOPE,
 	ZONE_ERRORS,
@@ -79,6 +86,9 @@ import {
 	redirectMissingPaths,
 	redirectListName,
 	redirectRule,
+	resolveLinkOf,
+	securityInsightsOf,
+	securityScansOf,
 	shapeValues,
 	siteOf,
 } from '../functions/_lib/zone-settings.js';
@@ -1322,4 +1332,147 @@ test( 'GET ?activity: poslední zprávy Email Routing, jen zóna projektu', asyn
 	assert.equal( ( await foreign.json() ).error, ZONE_ERRORS.FOREIGN_ZONE );
 	const bad = await call( 'GET', claimsOf(), {}, '?activity=x' );
 	assert.equal( ( await bad.json() ).error, ZONE_ERRORS.BAD_ZONE );
+} );
+
+// -----------------------------------------------------------------------------------------------------------------------------
+// [2026-12-18] Bezpečnostní přehled (Security Insights)
+
+const SCANS_ROUTE = `/zones/${ ZONE }/security-center/insights/scans`;
+const INSIGHTS_ROUTE = `/zones/${ ZONE }/security-center/insights`;
+
+test( 'Security Insights: hodnoty skenu, povolené změny, odkaz „jak opravit“', () => {
+	assert.deepEqual( SETTINGS.security_scan.values, [ SECURITY_SCAN_FULL, ...SECURITY_ISSUE_TYPES ] );
+	assert.deepEqual( SETTINGS.security_insights.values, [] );
+	assert.ok( isAllowedChange( { setting: 'security_scan', value: SECURITY_SCAN_FULL } ) );
+	assert.ok( isAllowedChange( { setting: 'security_scan', value: 'insecure_configuration' } ) );
+	assert.ok( !isAllowedChange( { setting: 'security_scan', value: 'a_record_dangling' } ), 'třída nálezu není typ' );
+	assert.ok( !isAllowedChange( { setting: 'security_scan', value: '' } ) );
+	assert.ok( !isAllowedChange( { setting: 'security_scan', value: SECURITY_SCAN_FULL, target: 'abc' } ) );
+	assert.ok( !isAllowedChange( { setting: 'security_insights', value: SECURITY_SCAN_FULL } ), 'nálezy jsou jen ke čtení' );
+	const values = shapeValues( { settings: { items: [] }, bots: { config: {} }, rules: { rules: [] } } );
+	assert.deepEqual( values.security_scan, { value: '', editable: true, modifiedOn: null, timeRemaining: null } );
+	assert.equal( values.security_insights.editable, false );
+
+	assert.equal( resolveLinkOf( 'https://dash.cloudflare.com/?to=/:account/:zone/ssl-tls/edge-certificates' ), 'https://dash.cloudflare.com/?to=/:account/:zone/ssl-tls/edge-certificates' );
+	assert.equal( resolveLinkOf( '/abc/example.cz/dns/records' ), 'https://dash.cloudflare.com/abc/example.cz/dns/records', 'cesta = administrace Cloudflare' );
+	assert.equal( resolveLinkOf( 'https://developers.cloudflare.com/dns/' ), 'https://developers.cloudflare.com/dns/' );
+	for ( const link of [ '', null, 42, 'javascript:alert(1)', 'http://dash.cloudflare.com/x', 'https://evil.example/x', '//evil.example/x', 'https://dash.cloudflare.com.evil.example/', 'https://user:pass@dash.cloudflare.com/', 'https://dash.cloudflare.com:8443/' ] ) {
+		assert.equal( resolveLinkOf( link ), null, String( link ) );
+	}
+} );
+
+test( 'Security Insights: tvar skenů a nálezů, řazení, počty', () => {
+	assert.deepEqual( securityScansOf( { quota: { available: 3, used: 2 }, scans: [
+		{ scan_id: 'old', started_at: '2026-12-17T08:00:00Z', status: 'completed' },
+		{ scan_id: 'new', started_at: '2026-12-18T09:00:00Z', status: 'in_progress' },
+	] } ), { quota: { available: 3, used: 2 }, items: [
+		{ id: 'new', startedAt: '2026-12-18T09:00:00Z', status: 'in_progress' },
+		{ id: 'old', startedAt: '2026-12-17T08:00:00Z', status: 'completed' },
+	] } );
+	assert.deepEqual( securityScansOf( null ), { quota: { available: null, used: null }, items: [] } );
+	assert.deepEqual( securityScansOf( { quota: { available: -1, used: '2' } } ).quota, { available: null, used: null } );
+
+	const shaped = securityInsightsOf( { count: 5, page: 1, per_page: 200, issues: [
+		{ id: 'low', issue_class: 'x_low', issue_type: 'configuration_suggestion', severity: 'Low', status: 'active', since: '2026-12-01T00:00:00Z' },
+		{ id: 'resolved', issue_class: 'x_res', severity: 'Critical', status: 'resolved' },
+		{ id: 'crit', issue_class: 'always_use_https_not_enabled', issue_type: 'compliance_violation', severity: 'Critical', status: 'active', subject: 'example.cz\nnavíc', resolve_text: 'Enable Always Use HTTPS', resolve_link: 'javascript:alert(1)', payload: { detection_method: 'zone settings', zone_tag: ZONE }, user_classification: 'accept_risk', has_extended_context: true, since: '2026-12-10T00:00:00Z', timestamp: '2026-12-18T00:00:00Z' },
+		{ id: 'mod', issue_class: 'x_mod', severity: 'Moderate', since: '2026-12-02T00:00:00Z' },
+		'nesmysl',
+	] } );
+	assert.deepEqual( shaped.items.map( ( item ) => item.id ), [ 'crit', 'mod', 'low', 'resolved' ], 'aktivní od nejzávažnějšího, vyřešené na konci' );
+	assert.deepEqual( shaped.items[ 0 ], {
+		id: 'crit', issueClass: 'always_use_https_not_enabled', issueType: 'compliance_violation', severity: 'Critical', status: 'active', subject: 'example.cz',
+		resolveText: 'Enable Always Use HTTPS', resolveLink: null, since: '2026-12-10T00:00:00Z', timestamp: '2026-12-18T00:00:00Z', detectionMethod: 'zone settings', userClassification: 'accept_risk', extendedContext: true,
+	} );
+	assert.equal( shaped.active, 3, 'nález bez status je aktivní' );
+	assert.deepEqual( shaped.bySeverity, { Critical: 1, Moderate: 1, Low: 1 } );
+	assert.equal( shaped.total, 5 );
+	assert.equal( shaped.truncated, true, 'count je větší než vrácené nálezy' );
+	assert.equal( securityInsightsOf( { count: 1, issues: [] } ).truncated, true );
+	assert.deepEqual( securityInsightsOf( [] ), { items: [], total: 0, truncated: false, active: 0, bySeverity: { Critical: 0, Moderate: 0, Low: 0 } } );
+} );
+
+test( 'GET ?insights: skeny a nálezy jen zóny projektu, chyba oprávnění jedné části', async () => {
+	let insightsUrl = null;
+	const calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + SCANS_ROUTE ]: () => ok( { quota: { available: 4, used: 1 }, scans: [ { scan_id: 's1', started_at: '2026-12-18T09:00:00Z', status: 'in_progress' } ] } ),
+		[ 'GET ' + INSIGHTS_ROUTE ]: ( body, url ) => {
+			insightsUrl = url;
+			return ok( { count: 1, page: 1, per_page: SECURITY_INSIGHTS_LIMIT, issues: [ { id: 'i1', issue_class: 'a_record_dangling', issue_type: 'exposed_infrastructure', severity: 'Moderate', status: 'active', subject: 'stary.example.cz', resolve_link: 'https://dash.cloudflare.com/?to=/:account/:zone/dns/records' } ] } );
+		},
+	} );
+	const response = await call( 'GET', claimsOf(), {}, '?insights=' + ZONE );
+	assert.equal( response.status, 200 );
+	assert.equal( response.headers.get( 'Cache-Control' ), 'no-store' );
+	const data = await response.json();
+	assert.equal( data.cloudflare, undefined, 'místo stavu voleb' );
+	assert.deepEqual( data.security.scans, { quota: { available: 4, used: 1 }, items: [ { id: 's1', startedAt: '2026-12-18T09:00:00Z', status: 'in_progress' } ] } );
+	assert.equal( data.security.insights.items[ 0 ].subject, 'stary.example.cz' );
+	assert.equal( data.security.insights.items[ 0 ].resolveLink, 'https://dash.cloudflare.com/?to=/:account/:zone/dns/records' );
+	assert.equal( data.security.quota, SECURITY_SCAN_QUOTA );
+	assert.equal( data.security.limit, SECURITY_INSIGHTS_LIMIT );
+	assert.equal( insightsUrl.searchParams.get( 'dismissed' ), 'false', 'archivované nálezy ne' );
+	assert.equal( insightsUrl.searchParams.get( 'per_page' ), String( SECURITY_INSIGHTS_LIMIT ) );
+	assert.equal( calls.filter( ( item ) => !item.key.startsWith( 'GET ' ) ).length, 0, 'GET nic nemění (žádný sken)' );
+
+	mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'GET ' + SCANS_ROUTE ]: () => failure( 403, 'Authentication error' ),
+		[ 'GET ' + INSIGHTS_ROUTE ]: () => failure( 403, 'Authentication error' ),
+	} );
+	const denied = await ( await call( 'GET', claimsOf(), {}, '?insights=' + ZONE ) ).json();
+	assert.equal( denied.security.scans.error.code, ERRORS.CLOUDFLARE_API );
+	assert.equal( denied.security.insights.error.message, 'Authentication error' );
+
+	mockApi( { [ DOMAINS_ROUTE ]: domains } );
+	const foreign = await call( 'GET', claimsOf(), {}, '?insights=' + OTHER_ZONE );
+	assert.equal( foreign.status, 403 );
+	assert.equal( ( await foreign.json() ).error, ZONE_ERRORS.FOREIGN_ZONE );
+	const bad = await ( await call( 'GET', claimsOf(), {}, '?insights=' ) ).json();
+	assert.equal( bad.error, ZONE_ERRORS.BAD_ZONE );
+	assert.match( bad.message, /parametr insights/ );
+	const missing = await call( 'GET', claimsOf(), { [ API_TOKEN_SECRET ]: '' }, '?insights=' + ZONE );
+	assert.equal( ( await missing.json() ).error, ZONE_ERRORS.TOKEN_MISSING );
+} );
+
+test( 'POST: sken Security Insights – celá zóna, jeden typ, vyčerpaná kvóta, nepovolená hodnota', async () => {
+	const calls = mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'POST ' + SCANS_ROUTE ]: () => ok( { scan_id: 'd5e94e48-504f-4a7f-a8c4-e0dc2e05e5f2' } ),
+	} );
+	const post = async ( value ) => call( 'POST', claimsOf( { jti: 'zaznam1', change: { zone: ZONE, setting: 'security_scan', value } } ) );
+	const full = await ( await post( SECURITY_SCAN_FULL ) ).json();
+	assert.deepEqual( calls.at( -1 ), { key: 'POST ' + SCANS_ROUTE, body: {} } );
+	assert.equal( full.result.scanId, 'd5e94e48-504f-4a7f-a8c4-e0dc2e05e5f2' );
+	assert.equal( full.result.after, SECURITY_SCAN_FULL );
+	assert.equal( full.change.jti, 'zaznam1' );
+	await post( 'email_security' );
+	assert.deepEqual( calls.at( -1 ), { key: 'POST ' + SCANS_ROUTE, body: { issue_type: 'email_security' } } );
+
+	const before = calls.length;
+	const refused = await post( 'always_use_https_not_enabled' );
+	assert.equal( refused.status, 400 );
+	assert.equal( ( await refused.json() ).error, ZONE_ERRORS.NOT_ALLOWED );
+	assert.equal( calls.length, before, 'nepovolená hodnota se k Cloudflare nedostane' );
+	const insights = await call( 'POST', claimsOf( { change: { zone: ZONE, setting: 'security_insights', value: SECURITY_SCAN_FULL } } ) );
+	assert.equal( ( await insights.json() ).error, ZONE_ERRORS.NOT_ALLOWED );
+
+	mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'POST ' + SCANS_ROUTE ]: () => failure( 429, 'Scan quota exceeded', 10429 ),
+	} );
+	const quota = await post( SECURITY_SCAN_FULL );
+	assert.equal( quota.status, 429 );
+	const quotaData = await quota.json();
+	assert.equal( quotaData.error, ZONE_ERRORS.SCAN_QUOTA );
+	assert.match( quotaData.message, /Scan quota exceeded/ );
+
+	mockApi( {
+		[ DOMAINS_ROUTE ]: domains,
+		[ 'POST ' + SCANS_ROUTE ]: () => failure( 403, 'Authentication error' ),
+	} );
+	const denied = await post( SECURITY_SCAN_FULL );
+	assert.equal( denied.status, 502 );
+	assert.equal( ( await denied.json() ).error, ERRORS.CLOUDFLARE_API );
 } );

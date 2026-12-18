@@ -25,7 +25,12 @@ EMAIL_RULES:'email-rules',
 EMAIL_CATCH_ALL:'email-catch-all',
 EMAIL_DNS:'email-dns',
 EMAIL_ACTIVITY:'email-activity',
+SECURITY_SCAN:'security-scan',
+SECURITY_INSIGHTS:'security-insights',
 });
+const SECURITY_CONTROLS=Object.freeze([CONTROLS.SECURITY_SCAN,CONTROLS.SECURITY_INSIGHTS]);
+const READ_TOKEN_REUSE=120000;
+const SCAN_PENDING_GRACE=90000;
 const EMAIL_LIST_CONTROLS=Object.freeze([CONTROLS.EMAIL_DESTINATIONS,CONTROLS.EMAIL_RULES,CONTROLS.EMAIL_CATCH_ALL,CONTROLS.EMAIL_DNS,CONTROLS.EMAIL_ACTIVITY]);
 const EMAIL_VALUE_CONTROLS=Object.freeze([CONTROLS.EMAIL_DESTINATIONS,CONTROLS.EMAIL_RULES,CONTROLS.EMAIL_CATCH_ALL]);
 const EMAIL_ROUTING_SETTING='email_routing';
@@ -410,6 +415,13 @@ class ZoneSettingsTool{
 #detailsOpen=new Map();
 #emailActivity=new Map();
 #dnsChecks=new Map();
+#security=new Map();
+#securityLoading=false;
+#securityTimer=0;
+#readTokenCache=null;
+#pendingScan=null;
+#pollSince=new Map();
+#scanScope='';
 constructor(root)
 {
 this.#root=root;
@@ -525,6 +537,7 @@ ajax({action:settings.stateAction,[settings.nonceName]:settings.stateNonce,[sett
 .catch((error)=>console.warn('Nastavení Cloudflare: stav pro nástěnku se neuložil –',error?.message??error));
 this.#render();
 this.#setStatus([text('loaded',formatTime(new Date(),{timeStyle:'short'}))]);
+this.#loadSecurity();
 }catch(error){
 if(!(error instanceof ToolError)){
 console.error(error);
@@ -601,6 +614,7 @@ select.addEventListener('change',()=>
 {
 this.#zoneId=select.value;
 this.#render();
+this.#loadSecurity();
 });
 const label=element('label',[],[text('zoneSelect'),' ']);
 label.htmlFor=select.id;
@@ -661,6 +675,10 @@ return;
 }
 if(EMAIL_LIST_CONTROLS.includes(definition.control)){
 this.#renderEmailRow(id,definition,state,zone,stateCell,controlCell,wide);
+return;
+}
+if(SECURITY_CONTROLS.includes(definition.control)){
+this.#renderSecurityRow(definition,zone,stateCell,controlCell,wide);
 return;
 }
 const value=String(state.value??'');
@@ -1662,6 +1680,235 @@ this.#setStatus([]);
 }
 this.#render();
 }
+async #readToken()
+{
+if(this.#readTokenCache&&this.#readTokenCache.until>Date.now()){
+return this.#readTokenCache.token;
+}
+const{token}=await requestToken();
+this.#readTokenCache={token,until:Date.now()+READ_TOKEN_REUSE};
+return token;
+}
+#scanRunning(zoneId)
+{
+const items=this.#security.get(zoneId)?.data?.scans?.items??[];
+if(items.some((scan)=>scan.status===settings.security.running)){
+return true;
+}
+const pending=this.#pendingScan;
+if(!pending||pending.zone!==zoneId){
+return false;
+}
+if((pending.id&&items.some((scan)=>scan.id===pending.id))||Date.now()-pending.startedAt>SCAN_PENDING_GRACE){
+this.#pendingScan=null;
+return false;
+}
+return true;
+}
+#pollStopped(zoneId)
+{
+return Date.now()-(this.#pollSince.get(zoneId)??Date.now())>settings.security.pollLimit*1000;
+}
+async #loadSecurity()
+{
+clearTimeout(this.#securityTimer);
+this.#securityTimer=0;
+const zone=this.#zone();
+const state=zone?.values?.[settings.security.scanSetting];
+if(!zone||!state||state.error||this.#securityLoading){
+return;
+}
+const zoneId=zone.id;
+const previous=this.#security.get(zoneId);
+this.#securityLoading=true;
+this.#renderSecurityRows();
+try{
+const token=await this.#readToken();
+const data=await callApi('GET',token,'?'+settings.security.parameter+'='+encodeURIComponent(zoneId));
+if(!data.security||typeof data.security!=='object'){
+throw new ToolError(text('securityOutdated'));
+}
+this.#security.set(zoneId,{data:data.security,loadedAt:new Date()});
+}catch(error){
+if(!(error instanceof ToolError)){
+console.error(error);
+}
+this.#readTokenCache=null;
+this.#security.set(zoneId,{data:previous?.data??null,loadedAt:previous?.loadedAt??new Date(),error:error instanceof ToolError?error.message:text('unexpectedError')});
+}finally{
+this.#securityLoading=false;
+}
+this.#afterSecurity(zoneId);
+}
+#afterSecurity(zoneId)
+{
+const loaded=this.#security.get(zoneId);
+const running=this.#scanRunning(zoneId);
+if(running&&!this.#pollSince.has(zoneId)){
+this.#pollSince.set(zoneId,Date.now());
+}else if(!running&&this.#pollSince.has(zoneId)&&!loaded?.error){
+this.#pollSince.delete(zoneId);
+if(loaded?.data?.scans?.items?.[0]?.status&&loaded.data.scans.items[0].status!==settings.security.running){
+this.#addNotice('change',settings.classes.noticeSuccess,parts('securityScanFinished',loaded.data.insights?.active??'?'));
+}
+}
+if(zoneId!==this.#zone()?.id){
+return;
+}
+this.#renderSecurityRows();
+if(running&&!this.#pollStopped(zoneId)){
+this.#securityTimer=setTimeout(()=>
+{
+this.#securityTimer=0;
+if(document.hidden){
+document.addEventListener('visibilitychange',()=>this.#loadSecurity(),{once:true});
+return;
+}
+this.#loadSecurity();
+},settings.security.pollInterval*1000);
+}
+}
+#renderSecurityRows()
+{
+const zone=this.#zone();
+for(const row of this.#root.querySelectorAll('tr['+ATTRIBUTES.ROW+']')){
+const id=row.getAttribute(ATTRIBUTES.ROW);
+const definition=settings.definitions[id];
+if(definition&&SECURITY_CONTROLS.includes(definition.control)){
+this.#renderRow(row,id,definition,zone?.values?.[id]??null,zone);
+}
+}
+}
+#scanConfirm(definition,value,zone)
+{
+const available=this.#security.get(zone?.id??'')?.data?.scans?.quota?.available;
+return[text('securityScanConfirm',valueLabel(definition,value)),...(Number.isInteger(available)?[text('securityScanConfirmQuota',settings.security.quota,available)]:[])];
+}
+#renderSecurityRow(definition,zone,stateCell,controlCell,wide)
+{
+const options=settings.security;
+const loaded=this.#security.get(zone?.id??'')??null;
+const scan=definition.control===CONTROLS.SECURITY_SCAN;
+const part=scan?loaded?.data?.scans:loaded?.data?.insights;
+const description=(content)=>element('p',[settings.classes.description],[content]);
+const show=(label,valueState,details=[],notes=[])=>
+{
+if(valueState){
+stateCell.classList.add(settings.classes.statePrefix+valueState);
+}
+stateCell.replaceChildren(element('strong',[],[label]),...(details.length?[description(details.join(' · '))]:[]),...notes.map(description));
+};
+const refresh=element('button',[settings.classes.button],[text('securityRefresh')]);
+refresh.type='button';
+refresh.disabled=this.#busy||this.#securityLoading;
+refresh.addEventListener('click',()=>this.#loadSecurity());
+if(!part){
+if(loaded?.error){
+show(scan?text('securityFailed',loaded.error):'—',scan?VALUE_STATES.UNKNOWN:null);
+}else{
+show(text('securityLoading'),null);
+}
+if(scan){
+controlCell.append(refresh);
+}
+return;
+}
+if(part.error){
+show(text('unavailable',codeText(part.error.code,part.error.message)),VALUE_STATES.UNKNOWN,[],[text('securityPermission')]);
+if(scan){
+controlCell.append(refresh);
+}
+return;
+}
+const failed=loaded.error?[text('securityFailed',loaded.error)]:[];
+const time=(value)=>
+{
+const date=new Date(value??'');
+return Number.isNaN(date.getTime())?(value||'—'):formatTime(date);
+};
+if(scan){
+const running=this.#scanRunning(zone.id);
+const quota=part.quota??{};
+const last=part.items?.[0]??null;
+const details=[];
+const notes=[...failed];
+let label=last?text('securityScanLast',time(last.startedAt)):text('securityScanNever');
+if(running){
+const current=part.items?.find((item)=>item.status===options.running);
+label=text('securityScanRunning');
+details.push(text('securityScanStarted',current?time(current.startedAt):formatTime(new Date(this.#pendingScan?.startedAt??Date.now()))));
+notes.push(this.#pollStopped(zone.id)?text('securityPollStopped',Math.round(options.pollLimit/60)):text('securityPolling',options.pollInterval));
+}
+if(Number.isInteger(quota.available)){
+details.push(text('securityQuota',quota.available,Number.isInteger(quota.used)?quota.used+quota.available:options.quota));
+if(quota.available===0){
+notes.push(text('securityQuotaEmpty'));
+}
+}
+show(label,null,details,notes);
+const select=element('select');
+select.setAttribute('aria-label',text('securityScope'));
+select.disabled=this.#busy;
+for(const[choice,choiceLabel]of definition.choices){
+const option=element('option',[],[choiceLabel]);
+option.value=choice;
+option.selected=choice===(this.#scanScope||options.full);
+select.append(option);
+}
+select.addEventListener('change',()=>
+{
+this.#scanScope=select.value;
+});
+const start=this.#button(text('securityScanStart'),'',text('securityScanStartLabel'),true);
+start.dataset.disabled=String(running||quota.available===0);
+start.disabled=this.#busy||start.dataset.disabled==='true';
+controlCell.append(select,' ',start,' ',refresh);
+return;
+}
+const labels=options.labels;
+const counts=options.severities.filter((severity)=>part.bySeverity?.[severity]).map((severity)=>text('securitySeverityCount',labels.severities[severity]??severity,part.bySeverity[severity]));
+const resolved=(part.items??[]).filter((item)=>item.status===options.resolved).length;
+show(
+part.active?text('securityInsightsCount',part.active):text('securityInsightsNone'),
+part.bySeverity?.[options.severities[0]]?VALUE_STATES.ATTENTION:(part.active?null:VALUE_STATES.ON),
+[...counts,...(resolved?[text('securityResolvedCount',resolved)]:[])],
+failed,
+);
+controlCell.append(description(text('securityBelow')),description(this.#externalLink(this.#dashboardUrl(options.dashboardUrl,zone),text('securityDashboardLink'))));
+if(!wide){
+return;
+}
+const humanize=(slug)=>
+{
+const words=String(slug??'').replace(/_/g,' ').trim();
+return words?words[0].toUpperCase()+words.slice(1):'—';
+};
+const lines=(items)=>items.filter((item)=>item!==null&&item!=='').flatMap((item,index)=>index?[element('br'),item]:[item]);
+const rows=(part.items??[]).map((item)=>[
+lines([
+element('strong',[],[labels.severities[item.severity]??(item.severity||'—')]),
+item.status===options.resolved?labels.statuses[item.status]:null,
+item.userClassification?labels.classifications[item.userClassification]??item.userClassification:null,
+]),
+lines([humanize(item.issueClass),item.issueClass?element('code',[],[item.issueClass]):null,item.issueType?labels.types[item.issueType]??item.issueType:null]),
+item.subject||'—',
+time(item.since??item.timestamp),
+lines([
+item.resolveText||null,
+item.resolveLink?this.#externalLink(this.#dashboardUrl(item.resolveLink,zone),text('securityResolveLink')):null,
+item.extendedContext?text('securityExtended'):null,
+item.detectionMethod?text('securityDetection',item.detectionMethod):null,
+]),
+]);
+wide.cells[0].replaceChildren(
+...failed.map((note)=>element('p',[],[element('strong',[],[note])])),
+description(text('securityLoaded',formatTime(loaded.loadedAt,{timeStyle:'short'}))),
+this.#emailTable([text('securityColSeverity'),text('securityColInsight'),text('securityColSubject'),text('securityColSince'),text('securityColResolve')],rows,text('securityEmpty')),
+...(part.truncated?[description(text('securityTruncated',part.total,part.items.length))]:[]),
+description(text('securityPrivacy')),
+);
+wide.hidden=false;
+}
 #applyEmailForm(form,id)
 {
 const values=settings.email.values;
@@ -1719,12 +1966,15 @@ confirmText=this.#headerConfirm(id,definition,value,zone);
 if(!confirmText&&EMAIL_VALUE_CONTROLS.includes(definition.control)){
 confirmText=this.#emailConfirm(definition,value,target,zone);
 }
+if(!confirmText&&definition.control===CONTROLS.SECURITY_SCAN){
+confirmText=this.#scanConfirm(definition,value,zone);
+}
 if(confirmText){
 let confirmed=false;
 try{
 const actionLabel=definition.control===CONTROLS.ACTION
 ?text('purge')
-:value===settings.email?.values.delete?text('emailDelete'):(definition.offValue!==null&&value===definition.offValue
+:definition.control===CONTROLS.SECURITY_SCAN?text('securityScanStart'):value===settings.email?.values.delete?text('emailDelete'):(definition.offValue!==null&&value===definition.offValue
 ?text('turnOff')
 :([CONTROLS.SELECT,CONTROLS.RATE_LIMIT,...HEADER_CONTROLS].includes(definition.control)?text('apply'):text('turnOn')));
 confirmed=await confirmDialog(text('confirmTitle',target?.name?text('emailItemLabel',definition.label,target.name):definition.label),confirmText,actionLabel);
@@ -1758,9 +2008,13 @@ succeeded=true;
 if(definition.control===CONTROLS.UNDER_ATTACK&&value===definition.onValue&&result.before&&result.before!==definition.onValue){
 settings.restoreLevels={...settings.restoreLevels,[zone.id]:result.before};
 }
+if(definition.control===CONTROLS.SECURITY_SCAN){
+this.#pendingScan={zone:zone.id,id:String(result.scanId??''),startedAt:Date.now()};
+this.#pollSince.set(zone.id,Date.now());
+}
 const done=definition.control===CONTROLS.ACTION
 ?parts('purged')
-:parts('changed',target?.name?text('emailItemLabel',definition.label,target.name):definition.label,valueLabel(definition,String(result.after??value)));
+:definition.control===CONTROLS.SECURITY_SCAN?parts('securityScanStartedNotice',valueLabel(definition,value)):parts('changed',target?.name?text('emailItemLabel',definition.label,target.name):definition.label,valueLabel(definition,String(result.after??value)));
 if(result.replaced){
 done.push(' ',text('rateLimitReplaced',result.replaced.description||result.replaced.id));
 }

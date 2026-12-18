@@ -17,6 +17,7 @@
         "/manifest.webmanifest",
         "/oauth-client-metadata.json",
         "/robots.txt",
+        "/sw.js",
         "/webmention/*",
         "/wp-content/*",
         "/wp-includes/*",

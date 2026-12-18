@@ -293,7 +293,8 @@ Lokálně: `npx wrangler@4.168.0 pages dev .` – `/api/dashboard` přijme jen t
 `functions/_lib/zone-settings.js`) používá nástroj **Nástroje → Nastavení Cloudflare** ve WordPressu: stav a přepínání
 voleb zóny vlastní domény projektu ([2026-12-04] i omezení počtu požadavků na API a přesměrování `.pages.dev`,
 [2026-12-08] bezpečnostní hlavičky `Strict-Transport-Security`, `frame-ancestors` a `Permissions-Policy`,
-[2026-12-09] e-mail na doméně přes Cloudflare Email Routing) –
+[2026-12-09] e-mail na doméně přes Cloudflare Email Routing, [2026-12-18] sken zabezpečení Security Insights a jeho
+nálezy) –
 režim Pod útokem, kontrola integrity prohlížeče, platnost ověření, Bot Fight Mode,
 blokování AI robotů, AI Labyrinth, vlastní pravidla WAF proti pingbackům (`ddt-block-pingback-verification`: User-Agent
 „verifying pingback from“, `ddt-block-xmlrpc`: `/xmlrpc.php` a `/wp-trackback.php`), vývojový režim, Always Online,
@@ -359,6 +360,19 @@ SSL/TLS jen čte.
     (7) dní z GraphQL `emailRoutingAdaptive` (odesílatel, adresát, první řádek předmětu, stav, akce, SPF/DKIM/DMARC,
     spam). Zóna musí patřit projektu (`foreign-zone`, neplatné ID = `bad-zone`). Funkce zprávy **neukládá**,
     WordPress je nedostane.
+- [2026-12-18] Bezpečnostní přehled – Cloudflare Security Insights (API `…/security-center/insights`, ověřeno
+  18. 12. 2026):
+  - `security_scan`: změna = spuštění skenu na vyžádání `POST /zones/{zóna}/security-center/insights/scans` – hodnota
+    `full` (celá zóna, tělo `{}`) nebo jeden typ nálezů (`SECURITY_ISSUE_TYPES`, tělo `{ issue_type }`). Výsledek
+    `{ before: '', after: <hodnota>, scanId }`. Cloudflare dovolí 5 skenů na vyžádání za 24 hodin na účet (zóny
+    i účet dohromady); odmítnutí s HTTP 429 vrátí funkce jako `scan-quota`. Sken nic nemění, trvá minuty.
+  - `security_insights`: jen ke čtení – `GET /api/zone-settings?insights=<zóna>` vrátí místo stavu voleb
+    `{ security: { scans: { quota: { available, used }, items: [ { id, startedAt, status } ] }, insights: { items,
+    total, truncated, active, bySeverity }, quota, limit } }` (`scans` i `insights` může být `{ error }`). Nálezy
+    jsou ty, které nikdo nearchivoval (`dismissed=false`), nejvýš `SECURITY_INSIGHTS_LIMIT` (200), seřazené: aktivní
+    před vyřešenými, od nejzávažnějšího. Odkaz „jak opravit“ (`resolveLink`) jen `https://` na `dash.cloudflare.com`,
+    `developers.cloudflare.com` nebo `www.cloudflare.com`, jinak `null`. Zóna musí patřit projektu (`foreign-zone`,
+    `bad-zone`). Funkce nálezy **neukládá**, WordPress je dostane jen do stránky nástroje.
 
 Nastavení (jednou):
 
@@ -370,7 +384,8 @@ Nastavení (jednou):
    **Zone → Transform Rules → Edit** (HSTS stačí Zone Settings; kdyby Cloudflare hlásil chybu oprávnění i tak, přidat
    **Account → Account Rulesets → Read**); [2026-12-09] pro e-mail na doméně **Zone → Email Routing Rules → Edit**
    (vlastní adresy, catch-all), **Account → Email Routing Addresses → Edit** (cílové adresy) a **Zone → Analytics →
-   Read** (poslední zprávy; zapnutí, subaddressing a záznamy DNS stačí Zone Settings). Account Resources = váš účet,
+   Read** (poslední zprávy; zapnutí, subaddressing a záznamy DNS stačí Zone Settings); [2026-12-18] pro bezpečnostní
+   přehled **Zone → Security Center Insights → Edit** (Read stačí jen na čtení nálezů). Account Resources = váš účet,
    Zone Resources = jen zóna domény webu.
 2. `npx wrangler@4.168.0 pages secret put ZONE_SETTINGS_API_TOKEN --project-name <projekt>` a nové nasazení.
 3. Ve WordPressu vyplněné ID účtu a projekt (jako pro nástěnku).

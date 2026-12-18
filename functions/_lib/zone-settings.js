@@ -4,7 +4,8 @@
 * Trasa /api/zone-settings je functions/api/zone-settings.js, logika je tady (kvůli testům v .site-checks/zone-settings.test.mjs).
 *
 *   GET   stav vybraných voleb (SETTINGS) ve všech zónách vlastních domén projektu Pages; [2026-12-09] s ?activity=<zóna>
-*         místo stavu poslední zprávy Email Routing zóny (readEmailActivity()),
+*         místo stavu poslední zprávy Email Routing zóny (readEmailActivity()); [2026-12-18] s ?insights=<zóna> skeny
+*         a nálezy Security Insights zóny (readSecurityInsights()),
 *   POST  jedna změna. CO změnit, říká jen token WordPressu – údaj change = { zone, setting, value }; tělo požadavku se
 *         nečte. WordPress token vydá jen administrátorovi a jen pro volbu a hodnotu ze svého seznamu, tady se obojí ověří
 *         znovu (SETTINGS) a zóna musí patřit vlastní doméně projektu (stejně jako u /api/dashboard/traffic).
@@ -68,6 +69,16 @@
 * Token potřebuje navíc Zone → Email Routing Rules → Edit, Account → Email Routing Addresses → Edit a Zone → Analytics → Read
 * (Zone Settings → Edit už má). Adresy a předměty zpráv jdou jen do prohlížeče administrátora – historie změn ve WordPressu
 * cílové adresy maskuje (databáze WordPressu jde do gitu).
+*
+* [2026-12-18] Bezpečnostní přehled – Cloudflare Security Insights (skupina „Bezpečnostní přehled“ v nástroji). API ověřené
+* 18. 12. 2026 (developers.cloudflare.com/api/resources/security_center, /security/security-insights/how-it-works):
+* - security_scan: POST /zones/{zóna}/security-center/insights/scans spustí sken na vyžádání – celé zóny (tělo {}), nebo
+*   jednoho typu nálezů ({ issue_type }, SECURITY_ISSUE_TYPES). Cloudflare dovolí SECURITY_SCAN_QUOTA skenů účtu za 24 hodin
+*   (zóny i účet dohromady), sken trvá minuty – nástroj pak stav načítá znovu sám,
+* - security_insights: jen ke čtení – nálezy zóny (GET …/security-center/insights?dismissed=false), stav skenů a kvóta
+*   (GET …/insights/scans). Načte je nástroj zvlášť: GET ?insights=<zóna> (readSecurityInsights()), nikam se neukládají –
+*   nálezy popisují slabá místa zóny a databáze WordPressu jde do gitu.
+* Token potřebuje navíc Zone → Security Center Insights → Edit (Read stačí jen na čtení).
 *
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
 * statického webu – upravovat ho ve šabloně.
@@ -133,7 +144,8 @@ export const ZONE_ERRORS = Object.freeze( {
 	EMAIL_DOMAIN: 'email-domain', // [2026-12-09] vlastní adresa není na doméně zóny
 	EMAIL_EXISTS: 'email-exists', // [2026-12-09] pravidlo pro adresu už v zóně je
 	EMAIL_NOT_VERIFIED: 'email-not-verified', // [2026-12-09] cílová adresa ještě není ověřená (chyba API 2054)
-	BAD_ZONE: 'bad-zone', // [2026-12-09] GET ?activity= bez platného ID zóny
+	BAD_ZONE: 'bad-zone', // [2026-12-09] GET ?activity= bez platného ID zóny; [2026-12-18] i ?insights=
+	SCAN_QUOTA: 'scan-quota', // [2026-12-18] Cloudflare další sken na vyžádání nedovolí (SECURITY_SCAN_QUOTA za 24 hodin)
 } );
 
 /** @type {Object<String, String>} jak se volba čte a mění */
@@ -153,6 +165,8 @@ export const KINDS = Object.freeze( {
 	EMAIL_DESTINATION: 'email-destination', // [2026-12-09] cílové adresy účtu – oprávnění Email Routing Addresses (účet)
 	EMAIL_DNS: 'email-dns', // [2026-12-09] jen ke čtení: záznamy DNS pro Email Routing – oprávnění Zone Settings
 	EMAIL_ACTIVITY: 'email-activity', // [2026-12-09] jen ke čtení, zvlášť přes GET ?activity= – oprávnění Analytics
+	SECURITY_SCAN: 'security-scan', // [2026-12-18] sken Security Insights na vyžádání – oprávnění Security Center Insights (Edit)
+	SECURITY_INSIGHTS: 'security-insights', // [2026-12-18] jen ke čtení, zvlášť přes GET ?insights= – oprávnění Security Center Insights
 } );
 
 /**
@@ -767,6 +781,24 @@ const EMAIL_VALUE_KINDS = Object.freeze( [ KINDS.EMAIL_CATCH_ALL, KINDS.EMAIL_RU
 /** @type {String[]} druhy voleb, u kterých změna míří na jednu položku seznamu (change.target) */
 const TARGET_KINDS = Object.freeze( [ KINDS.EMAIL_RULE, KINDS.EMAIL_DESTINATION ] );
 
+/** @type {String} [2026-12-18] hodnota volby security_scan: sken celé zóny (tělo {}); jinak typ nálezů ze SECURITY_ISSUE_TYPES */
+export const SECURITY_SCAN_FULL = 'full';
+
+/** @type {String[]} [2026-12-18] typy nálezů Security Insights (issue_type v API) – sken jen jednoho typu */
+export const SECURITY_ISSUE_TYPES = Object.freeze( [ 'compliance_violation', 'email_security', 'exposed_infrastructure', 'insecure_configuration', 'weak_authentication', 'configuration_suggestion' ] );
+
+/** @type {String[]} [2026-12-18] závažnost nálezu od nejvyšší (severity v API) – pořadí výpisu */
+export const SECURITY_SEVERITIES = Object.freeze( [ 'Critical', 'Moderate', 'Low' ] );
+
+/** @type {Number} [2026-12-18] skenů na vyžádání za 24 hodin na účet (zóny i účet dohromady) – jen do textů, hlídá Cloudflare */
+export const SECURITY_SCAN_QUOTA = 5;
+
+/** @type {Number} [2026-12-18] nejvýš nálezů v odpovědi GET ?insights= (per_page, API dovolí 1000) */
+export const SECURITY_INSIGHTS_LIMIT = 200;
+
+/** @type {String[]} [2026-12-18] servery, na které smí vést odkaz „jak opravit“ nálezu (resolve_link) – jiné nástroj zahodí */
+export const RESOLVE_LINK_HOSTS = Object.freeze( [ 'dash.cloudflare.com', 'developers.cloudflare.com', 'www.cloudflare.com' ] );
+
 /**
 * Volby, které nástroj čte a mění: id → { kind, values (povolené hodnoty změny – prázdné = jen ke čtení), field (bot
 * management), number (hodnota je v API číslo), boolean (v API true / false, tady on / off) }. Stejný seznam s popisky má
@@ -806,6 +838,8 @@ export const SETTINGS = Object.freeze( {
 	email_subaddressing: Object.freeze( { kind: KINDS.EMAIL_SUBADDRESS, values: ON_OFF } ),
 	email_dns: Object.freeze( { kind: KINDS.EMAIL_DNS, values: Object.freeze( [] ) } ), // jen ke čtení
 	email_activity: Object.freeze( { kind: KINDS.EMAIL_ACTIVITY, values: Object.freeze( [] ) } ), // jen ke čtení (GET ?activity=)
+	security_scan: Object.freeze( { kind: KINDS.SECURITY_SCAN, values: Object.freeze( [ SECURITY_SCAN_FULL, ...SECURITY_ISSUE_TYPES ] ) } ), // [2026-12-18] Security Insights: spustit sken
+	security_insights: Object.freeze( { kind: KINDS.SECURITY_INSIGHTS, values: Object.freeze( [] ) } ), // [2026-12-18] jen ke čtení (GET ?insights=)
 } );
 
 /** @type {String[]} pole nastavení bot managementu na bezplatném tarifu (Bot Fight Mode), která se při změně pošlou se stávající hodnotou */
@@ -1359,6 +1393,10 @@ export const shapeValues = function ( /** @type {Object} */ parts )
 				};
 				break;
 			}
+			case KINDS.SECURITY_SCAN: // [2026-12-18] stav skenů a nálezy načte nástroj zvlášť (GET ?insights=) – tady jen, že volba je
+			case KINDS.SECURITY_INSIGHTS:
+				values[ id ] = { value: '', editable: definition.kind === KINDS.SECURITY_SCAN, modifiedOn: null, timeRemaining: null };
+				break;
 			default:
 				if ( EMAIL_KINDS.includes( definition.kind ) ) { // [2026-12-09]
 					values[ id ] = emailState( id, definition.kind, email );
@@ -1942,15 +1980,15 @@ const emailMessageOf = ( /** @type {*} */ row ) => ( {
 } );
 
 /**
-* [2026-12-09] GET ?activity=<zóna>: posledních EMAIL_ACTIVITY_LIMIT zpráv Email Routing za EMAIL_ACTIVITY_DAYS dní (GraphQL,
-* oprávnění Zone → Analytics → Read). Zóna musí patřit vlastní doméně projektu. Nic se neukládá – ani tady, ani ve WordPressu.
+* [2026-12-18] Společný začátek čtení jedné zóny na vyžádání (GET ?activity=, ?insights=): platné ID zóny, tajný API token,
+* účet a projekt z tokenu WordPressu a zóna, která patří vlastní doméně projektu. Vyčleněné z readEmailActivity().
 *
-* @returns {Promise<Object>} { version, generatedAt, activity: { items, from, to, limit } | { error } }
+* @returns {Promise<String>} API token (tajná proměnná API_TOKEN_SECRET)
 */
-export const readEmailActivity = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {String} */ zone, /** @type {Number} */ time = now() )
+const projectZoneToken = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {String} */ zone, /** @type {String} */ parameter )
 {
 	if ( !ZONE_PATTERN.test( zone ) ) {
-		throw new HttpError( 400, ZONE_ERRORS.BAD_ZONE, 'Neplatné ID zóny (parametr activity).' );
+		throw new HttpError( 400, ZONE_ERRORS.BAD_ZONE, `Neplatné ID zóny (parametr ${ parameter }).` );
 	}
 
 	/** @type {String} */
@@ -1972,6 +2010,157 @@ export const readEmailActivity = async function ( /** @type {Object} */ env, /**
 	if ( !found.zones.some( ( item ) => item.id === zone ) ) {
 		throw new HttpError( 403, ZONE_ERRORS.FOREIGN_ZONE, 'Zóna nepatří žádné vlastní doméně projektu Pages – nástroj čte jen zóny webu.' );
 	}
+	return token;
+};
+
+/**
+* [2026-12-18] Odkaz „jak opravit“ u nálezu (resolve_link): jen https na serverech RESOLVE_LINK_HOSTS, cesta bez serveru
+* míří do administrace Cloudflare. Cokoli jiného (jiný server, javascript:, údaje v adrese) = null – odkaz z API jde
+* do stránky ve WordPressu.
+*
+* @returns {?String}
+*/
+export const resolveLinkOf = function ( /** @type {*} */ value )
+{
+
+	/** @type {String} */
+	const text = stringOf( value ).trim();
+
+	if ( text === '' ) {
+		return null;
+	}
+	try {
+
+		/** @type {URL} */
+		const url = new URL( text, 'https://dash.cloudflare.com/' );
+
+		return url.protocol === 'https:' && RESOLVE_LINK_HOSTS.includes( url.hostname ) && url.username === '' && url.password === '' && url.port === '' ? url.href : null;
+	} catch {
+		return null;
+	}
+};
+
+/** @returns {Number|null} počet ze odpovědi API (celé číslo od 0), jinak null */
+const countOf = ( /** @type {*} */ value ) => Number.isInteger( value ) && value >= 0 ? value : null;
+
+/** @returns {Number} čas z ISO 8601 pro řazení (neplatný = 0) */
+const timeOf = ( /** @type {?String} */ value ) => Date.parse( value ?? '' ) || 0;
+
+/**
+* [2026-12-18] Odpověď GET …/security-center/insights/scans → { quota: { available, used }, items: [{ id, startedAt, status }] }
+* (nejnovější sken první; status in_progress / completed).
+*
+* @returns {Object}
+*/
+export const securityScansOf = function ( /** @type {*} */ result )
+{
+	return {
+		quota: { available: countOf( result?.quota?.available ), used: countOf( result?.quota?.used ) },
+		items: ( Array.isArray( result?.scans ) ? result.scans : [] )
+			.map( ( scan ) => ( { id: shortText( scan?.scan_id ), startedAt: stringOf( scan?.started_at ) || null, status: stringOf( scan?.status ) } ) )
+			.sort( ( first, second ) => timeOf( second.startedAt ) - timeOf( first.startedAt ) ),
+	};
+};
+
+/** @returns {Object} [2026-12-18] nález Security Insights zkrácený na to, co nástroj ukazuje (texty z API jen jeden řádek, nejvýš 300 znaků) */
+export const securityInsightOf = ( /** @type {*} */ issue ) => ( {
+	id: shortText( issue?.id ),
+	issueClass: shortText( issue?.issue_class ),
+	issueType: stringOf( issue?.issue_type ),
+	severity: stringOf( issue?.severity ), // Critical / Moderate / Low
+	status: stringOf( issue?.status ), // active / resolved (vyřešený zůstane do dalšího skenu)
+	subject: shortText( issue?.subject ),
+	resolveText: shortText( issue?.resolve_text ),
+	resolveLink: resolveLinkOf( issue?.resolve_link ),
+	since: stringOf( issue?.since ) || null,
+	timestamp: stringOf( issue?.timestamp ) || null,
+	detectionMethod: shortText( issue?.payload?.detection_method ),
+	userClassification: stringOf( issue?.user_classification ) || null, // false_positive / accept_risk / other – označil někdo v administraci Cloudflare
+	extendedContext: issue?.has_extended_context === true, // podrobnosti jsou jen v administraci Cloudflare
+} );
+
+/** @returns {Number} pořadí závažnosti pro řazení (neznámá na konec) */
+const severityRank = function ( /** @type {String} */ severity )
+{
+
+	/** @type {Number} */
+	const index = SECURITY_SEVERITIES.indexOf( severity );
+
+	return index === -1 ? SECURITY_SEVERITIES.length : index;
+};
+
+/**
+* [2026-12-18] Odpověď GET …/security-center/insights → { items, total, truncated, active, bySeverity }. Pořadí: aktivní
+* před vyřešenými, pak od nejzávažnějšího, pak od nejnovějšího. bySeverity = počty aktivních nálezů podle závažnosti.
+*
+* @returns {Object}
+*/
+export const securityInsightsOf = function ( /** @type {*} */ result )
+{
+
+	/** @type {Array} */
+	const issues = Array.isArray( result ) ? result : ( Array.isArray( result?.issues ) ? result.issues : [] );
+
+	/** @type {Object[]} */
+	const items = issues.filter( ( issue ) => issue && typeof issue === 'object' ).map( securityInsightOf ).sort( ( first, second ) =>
+		Number( first.status === 'resolved' ) - Number( second.status === 'resolved' )
+		|| severityRank( first.severity ) - severityRank( second.severity )
+		|| timeOf( second.since ) - timeOf( first.since ) );
+
+	/** @type {Object[]} */
+	const active = items.filter( ( item ) => item.status !== 'resolved' );
+
+	/** @type {Number} */
+	const total = countOf( result?.count ) !== null && result.count >= items.length ? result.count : items.length;
+
+	return {
+		items,
+		total,
+		truncated: total > items.length,
+		active: active.length,
+		bySeverity: Object.fromEntries( SECURITY_SEVERITIES.map( ( severity ) => [ severity, active.filter( ( item ) => item.severity === severity ).length ] ) ),
+	};
+};
+
+/**
+* [2026-12-18] GET ?insights=<zóna>: stav skenů Security Insights (kvóta, poslední skeny) a nálezy zóny, které nikdo
+* nearchivoval. Každá část může být { error } (token bez oprávnění Security Center Insights). Zóna musí patřit vlastní
+* doméně projektu. Nic se neukládá – ani tady, ani ve WordPressu (nálezy popisují slabá místa zóny).
+*
+* @returns {Promise<Object>} { version, generatedAt, security: { scans, insights, quota, limit } }
+*/
+export const readSecurityInsights = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {String} */ zone, /** @type {Number} */ time = now() )
+{
+
+	/** @type {String} */
+	const token = await projectZoneToken( env, claims, zone, 'insights' );
+
+	/** @type {String} */
+	const base = `/zones/${ zone }/security-center/insights`;
+
+	const [ scans, insights ] = await Promise.all( [
+		section( async () => securityScansOf( await cloudflareApi( token, base + '/scans' ) ) ),
+		section( async () => securityInsightsOf( await cloudflareApi( token, `${ base }?dismissed=false&per_page=${ SECURITY_INSIGHTS_LIMIT }` ) ) ),
+	] );
+
+	return {
+		version: 1,
+		generatedAt: isoTime( time ),
+		security: { scans, insights, quota: SECURITY_SCAN_QUOTA, limit: SECURITY_INSIGHTS_LIMIT },
+	};
+};
+
+/**
+* [2026-12-09] GET ?activity=<zóna>: posledních EMAIL_ACTIVITY_LIMIT zpráv Email Routing za EMAIL_ACTIVITY_DAYS dní (GraphQL,
+* oprávnění Zone → Analytics → Read). Zóna musí patřit vlastní doméně projektu. Nic se neukládá – ani tady, ani ve WordPressu.
+*
+* @returns {Promise<Object>} { version, generatedAt, activity: { items, from, to, limit } | { error } }
+*/
+export const readEmailActivity = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {String} */ zone, /** @type {Number} */ time = now() )
+{
+
+	/** @type {String} */
+	const token = await projectZoneToken( env, claims, zone, 'activity' );
 
 	/** @type {String} */
 	const start = isoTime( time - EMAIL_ACTIVITY_DAYS * 86400 );
@@ -2112,6 +2301,19 @@ export const applySetting = async function ( /** @type {String} */ token, /** @t
 			return { ...result, ...await applyHsts( token, zone, value ) };
 		case KINDS.RESPONSE_HEADER: // [2026-12-08]
 			return { ...result, ...await applyHeaderRule( token, zone, id, value ) };
+		case KINDS.SECURITY_SCAN: // [2026-12-18] sken Security Insights – Cloudflare ho dokončí za pár minut, stav pak čte GET ?insights=
+			try {
+
+				/** @type {*} */
+				const started = await cloudflareApi( token, `/zones/${ zone }/security-center/insights/scans`, jsonRequest( 'POST', value === SECURITY_SCAN_FULL ? {} : { issue_type: value } ) );
+
+				return { ...result, after: value, scanId: shortText( started?.scan_id ) || null };
+			} catch ( error ) {
+				if ( error instanceof SectionError && error.details?.status === 429 ) { // vyčerpaná kvóta skenů na vyžádání
+					throw new HttpError( 429, ZONE_ERRORS.SCAN_QUOTA, `Cloudflare další sken teď nedovolí – účet má ${ SECURITY_SCAN_QUOTA } skenů na vyžádání za 24 hodin (${ error.message }).` );
+				}
+				throw error;
+			}
 		default:
 			if ( EMAIL_KINDS.includes( definition.kind ) ) { // [2026-12-09]
 				return { ...result, ...await applyEmail( token, zone, id, value, target, claims ) };
@@ -2211,10 +2413,19 @@ export const handleZoneSettingsRequest = async function ( /** @type {EventContex
 
 		if ( request.method === 'GET' ) {
 
-			/** @type {?String} [2026-12-09] poslední zprávy Email Routing jedné zóny (jen na vyžádání) */
-			const activity = new URL( request.url ).searchParams.get( 'activity' );
+			/** @type {URLSearchParams} */
+			const parameters = new URL( request.url ).searchParams;
 
-			return json( activity !== null ? await readEmailActivity( context.env, claims, activity, time ) : await buildZoneSettingsReport( context.env, claims, time ) );
+			/** @type {?String} [2026-12-09] poslední zprávy Email Routing jedné zóny (jen na vyžádání) */
+			const activity = parameters.get( 'activity' );
+
+			/** @type {?String} [2026-12-18] skeny a nálezy Security Insights jedné zóny */
+			const insights = parameters.get( 'insights' );
+
+			if ( activity !== null ) {
+				return json( await readEmailActivity( context.env, claims, activity, time ) );
+			}
+			return json( insights !== null ? await readSecurityInsights( context.env, claims, insights, time ) : await buildZoneSettingsReport( context.env, claims, time ) );
 		}
 		return json( await applyChange( context.env, claims, changeOf( payload ), time ) );
 	} catch ( error ) {
