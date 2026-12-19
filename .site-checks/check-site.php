@@ -25,6 +25,9 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		[2026-11-25] Limity hostingu podle .github/hosting.env (vytváří ho export z nastavení WordPressu „Hosting statického
 		webu“): GitHub Pages (web nejvýš 1 GB, .nojekyll), Cloudflare Pages (soubor nejvýš 25 MiB, na bezplatném tarifu
 		nejvýš 20 000 souborů) – viz loadHosting(). Bez souboru jako GitHub Pages (stejně jako workflow).
+		[2026-12-19] Ověřovací soubory Google Search Console (google….html v kořeni, obsah „google-site-verification: <název>“)
+		nejsou stránky: kontroly stránek a html-validate je přeskočí, zkontroluje se jen jejich obsah a na Cloudflare Pages
+		pravidlo v _redirects (bez něj by adresu s .html Cloudflare přesměroval na adresu bez přípony) – viz checkGoogleVerification().
 		Návratový kód: 0 = bez chyb (upozornění commit nezastaví), 1 = chyby, 2 = chybné použití.
 	*/
 
@@ -64,6 +67,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		const HTML_LINT = 'html-validate'; // [2026-11-25] nálezy HTML linteru html-validate (checkHtmlLint())
 		const HTML_LINT_WARNING = 'html-validate-upozorneni';
 		const API_TESTS = 'testy-api'; // [2026-11-25] testy API přihlašování ve functions/ (checkApiTests())
+		const GOOGLE_VERIFICATION = 'overovaci-soubory-google'; // [2026-12-19] ověřovací soubory Google Search Console (checkGoogleVerification())
 		const RECOMMENDATIONS = 'doporuceni';
 
 		const CHECKS = [ // id => [ popis, závažnost ] – v tomto pořadí se vypisují
@@ -87,6 +91,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			self::HTML_LINT => [ 'HTML linter html-validate (pravidla v .site-checks/htmlvalidate.mjs)', self::ERROR ],
 			self::HTML_LINT_WARNING => [ 'HTML linter html-validate – upozornění', self::WARNING ],
 			self::API_TESTS => [ 'Testy API přihlašování (functions/, node --test)', self::ERROR ],
+			self::GOOGLE_VERIFICATION => [ 'Ověřovací soubory Google Search Console (google….html: obsah, na Cloudflare Pages pravidlo v _redirects)', self::ERROR ], // [2026-12-19]
 			self::LOCAL_URL_TEXT => [ 'Adresy lokálního webu v textu', self::WARNING ],
 			self::MISSING_ALT => [ 'Obrázky bez atributu alt', self::WARNING ],
 			self::JUNK_FILES => [ 'Zbytečné soubory', self::WARNING ],
@@ -118,6 +123,11 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		const INDEX_FILE = 'index.html';
 		const NOT_FOUND_FILE = '404.html';
 		const ROBOTS_FILE = 'robots.txt';
+		// [2026-12-19] ověřovací soubory Google Search Console (\VARS\SEARCH_CONSOLE::VERIFICATION_FILE_PATTERN a VERIFICATION_CONTENT_PREFIX šablony)
+		const GOOGLE_VERIFICATION_FILE = '~^google[0-9a-f]{8,64}\.html$~'; // jen v kořeni webu
+		const GOOGLE_VERIFICATION_PREFIX = 'google-site-verification:';
+		const CLOUDFLARE_REDIRECTS_FILE = '_redirects'; // \VARS\STATIC_EXPORT::CLOUDFLARE_REDIRECTS_FILE šablony
+		const CLOUDFLARE_ROUTES_FILE = '.github/cloudflare-routes.json'; // \VARS\STATIC_EXPORT::CLOUDFLARE_ROUTES_FILE šablony (workflow ho nasadí jako _routes.json)
 		const HTML_EXTENSIONS = [ 'html', 'htm' ];
 		const XML_EXTENSIONS = [ 'xml', 'xsl', 'xslt', 'svg', 'rss', 'atom' ];
 		const XSL_EXTENSIONS = [ 'xsl', 'xslt' ];
@@ -274,6 +284,9 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			$htmlFiles = [];
 			foreach ( $this->fileList() as $file ) {
 				$extension = $this->extensionOf( $file );
+				if ( $this->checkGoogleVerification( $file ) ) { // [2026-12-19] ověřovací soubor Google, ne stránka
+					continue;
+				}
 				if ( in_array( $extension, self::HTML_EXTENSIONS, true ) ) {
 					$this->checkHtmlFile( $file );
 					$htmlFiles[] = $file;
@@ -495,6 +508,43 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		}
 
 		/* ---------- stránky HTML ---------- */
+
+		/*
+			[2026-12-19] Ověřovací soubor Google Search Console? Soubor v kořeni s názvem google<hex>.html, jehož obsah začíná
+			„google-site-verification:“ (jinak je to obyčejná stránka a kontroluje se jako ostatní). Obsah musí být přesně
+			„google-site-verification: <název souboru>“ (konec řádku navíc nevadí) a s webem na Cloudflare Pages musí _redirects
+			mít pravidlo „/<název> /<název bez .html> 200“ – Cloudflare Pages adresu s .html jinak přesměruje (308) a Google
+			ověřovací soubor přes přesměrování hledat nemusí. Spouští-li Pages Functions pro všechno (.github/cloudflare-routes.json
+			s „/*“, Content-Security-Policy s nonce), musí soubor vynechat – na požadavek, který obslouží Function, se _redirects
+			nepoužije. Export šablony všechno vytváří sám (Nástroje → Google Search Console).
+		*/
+		private function checkGoogleVerification( string $file ) : bool
+		{
+			if ( preg_match( self::GOOGLE_VERIFICATION_FILE, $file ) !== 1 ) {
+				return false;
+			}
+			$content = $this->read( $file );
+			if ( !str_starts_with( $content, self::GOOGLE_VERIFICATION_PREFIX ) ) {
+				return false;
+			}
+			$expected = self::GOOGLE_VERIFICATION_PREFIX . ' ' . $file;
+			if ( rtrim( $content, "\r\n" ) !== $expected ) {
+				$this->add( self::GOOGLE_VERIFICATION, $file, 1, sprintf( 'obsah „%s“ – Search Console čeká přesně „%s“', mb_substr( trim( $content ), 0, 200 ), $expected ) );
+			}
+			if ( $this->cloudflarePages && !$this->githubPages ) {
+				$rule = '/' . $file . ' /' . substr( $file, 0, -strlen( '.html' ) ) . ' 200';
+				$redirects = isset( $this->files[ self::CLOUDFLARE_REDIRECTS_FILE ] ) ? preg_split( '~\R~', $this->read( self::CLOUDFLARE_REDIRECTS_FILE ) ) ?: [] : [];
+				if ( !in_array( $rule, array_map( static fn( string $line ) : string => (string) preg_replace( '~\s+~', ' ', trim( $line ) ), $redirects ), true ) ) {
+					$this->add( self::GOOGLE_VERIFICATION, $file, 0, sprintf( 'v %s chybí pravidlo „%s“ – Cloudflare Pages adresu s .html přesměruje na adresu bez přípony a Search Console soubor nemusí najít', self::CLOUDFLARE_REDIRECTS_FILE, $rule ) );
+				}
+				$routesPath = $this->root . '/' . self::CLOUDFLARE_ROUTES_FILE;
+				$routes = is_file( $routesPath ) ? json_decode( (string) file_get_contents( $routesPath ), true ) : null;
+				if ( is_array( $routes ) && in_array( '/*', (array) ( $routes['include'] ?? [] ), true ) && !in_array( '/' . $file, (array) ( $routes['exclude'] ?? [] ), true ) ) {
+					$this->add( self::GOOGLE_VERIFICATION, $file, 0, sprintf( '%s soubor nevynechává z Pages Functions – na jeho adresu by se pravidlo z %s nepoužilo', self::CLOUDFLARE_ROUTES_FILE, self::CLOUDFLARE_REDIRECTS_FILE ) );
+				}
+			}
+			return true;
+		}
 
 		private function checkHtmlFile( string $file ) : void
 		{

@@ -351,6 +351,10 @@ th,
 td{
 vertical-align:top;
 }
+.ddt-analytics-table
+th[scope="row"]{
+overflow-wrap:anywhere;
+}
 .ddt-analytics-number,
 .ddt-analytics-table
 th.ddt-analytics-number,

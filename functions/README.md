@@ -24,6 +24,8 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `.site-checks/dashboard-referrers.test.mjs`, `.site-checks/dashboard-github.test.mjs` | [2026-11-27] testy obou tras (podvržené API Cloudflare a GitHubu) |
 | `functions/api/dashboard/security.js`, `functions/_lib/dashboard-security.js` | [2026-12-18] `GET /api/dashboard/security` – provoz zóny podle zdroje (IP adresy, zařízení, systémy, prohlížeče, metody, země, verze HTTP), bezpečnostní události s podrobnostmi a zobrazení stránek podle cesty pro stránku Analytická data |
 | `.site-checks/dashboard-security.test.mjs` | [2026-12-18] testy `/api/dashboard/security` (pole podle tarifu, součty po dnech, osobní údaje jen v `personal`, opakování dotazu bez nedovolených polí, zobrazení stránek podle cesty, podvržené API Cloudflare) |
+| `functions/api/dashboard/search-console.js`, `functions/_lib/dashboard-search-console.js` | [2026-12-19] `GET` a `POST /api/dashboard/search-console` – Google Search Console (vyhledávání po dnech, žebříčky, vlastnosti, sitemapy, kontrola adresy) pro WordPress (tajná proměnná `GOOGLE_SEARCH_CONSOLE_KEY`, sekce „Google Search Console“ níže) |
+| `.site-checks/dashboard-search-console.test.mjs` | [2026-12-19] testy `/api/dashboard/search-console` (klíč servisního účtu, podpis RS256, dny podle tichomořského času, chyby, paměť instance, akce jen s tokenem pro akci; podvržené API Googlu) |
 | `functions/api/zone-settings.js`, `functions/_lib/zone-settings.js` | [2026-11-27] `GET` a `POST /api/zone-settings` – stav a změny voleb zóny Cloudflare pro nástroj „Nastavení Cloudflare“ ve WordPressu (sekce „Nastavení zóny z WordPressu“ níže) |
 | `.site-checks/zone-settings.test.mjs` | [2026-11-27] testy `/api/zone-settings` (token, povolené volby, zóna projektu, pravidla WAF, bot management, podvržené API Cloudflare; [2026-12-08] bezpečnostní hlavičky) |
 | `functions/api/users.js`, `functions/_lib/users.js` | [2026-12-02] `GET /api/users` – účty z D1 s přístupovými klíči pro stránku Uživatelé → Uživatelé z Cloudflare D1 ve WordPressu (sekce „Účty z D1 ve WordPressu“ níže) |
@@ -166,6 +168,7 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `DASHBOARD_API_TOKEN` | – | [2026-11-27] **tajná** proměnná: API token Cloudflare jen pro čtení pro `/api/dashboard` a `/api/dashboard/traffic` (sekce níže). Bez něj vrací `/api/dashboard` jen nastavení a databázi, `/api/dashboard/traffic` jen chybu |
 | `WORDPRESS_PUBLIC_KEY` | – | [2026-11-27] veřejný klíč Ed25519 WordPressu (base64url), kterým `/api/dashboard` (a [2026-12-02] `/api/users`) ověřuje tokeny. **Zapisuje ho export** do `[vars]` ve `wrangler.toml` |
 | `ZONE_SETTINGS_API_TOKEN` | – | [2026-11-27] **tajná** proměnná: API token Cloudflare **s právem zápisu** pro `/api/zone-settings` (sekce „Nastavení zóny z WordPressu“). Bez něj nástroj ve WordPressu nic neukáže ani nezmění |
+| `GOOGLE_SEARCH_CONSOLE_KEY` | – | [2026-12-19] **tajná** proměnná: klíč servisního účtu Google (celý soubor JSON z Google Cloud, nebo jeho base64) pro `/api/dashboard/search-console` (sekce „Google Search Console“). Bez něj nástroj a část Vyhledávání Google ve WordPressu ukážou jen postup |
 | `CSP_NONCE` | – | [2026-12-04] `report-only` (hlavička `Content-Security-Policy-Report-Only`) nebo `enforce` (`Content-Security-Policy`); jiná hodnota = middleware nic nedělá. **Zapisuje ho export** z volby „Content-Security-Policy s nonce“ (sekce níže) |
 | `CSP_SCRIPT_ATTRIBUTE_HASHES` | – | [2026-12-04] hashe (`sha256-…`, oddělené mezerou, nejvýš 100) obsahu atributů `on…="…"` ze stránek webu pro `'unsafe-hashes'`. **Zapisuje ho export** – spočítá je ze všech stránek |
 | `UPLOAD_ACCESS` | – | [2026-12-04] kdo smí přetažením na stránku posílat soubory do R2: `signed-in` (jen přihlášení přístupovým klíčem) nebo `anyone`; jiná hodnota = přijímání vypnuté. **Zapisuje ho export** (sekce „Přijímání souborů do R2“) |
@@ -301,6 +304,53 @@ Podrobně pro začátečníky: WordPress → Vzhled → About template → návo
 
 Lokálně: `npx wrangler@4.168.0 pages dev .` – `/api/dashboard` přijme jen token s `aud` = lokální adresa, bez
 `DASHBOARD_API_TOKEN` v `.dev.vars` vrátí jen nastavení a lokální databázi.
+
+## Google Search Console – [2026-12-19]
+
+`/api/dashboard/search-console` (`functions/api/dashboard/search-console.js`, logika
+`functions/_lib/dashboard-search-console.js`) čte a ovládá Google Search Console pro WordPress: nástroj Nástroje →
+Google Search Console a část Vyhledávání Google stránky Analytická data (README šablony, sekce „Google Search
+Console“). Přihlašuje se **servisním účtem Google**: z klíče v tajné proměnné `GOOGLE_SEARCH_CONSOLE_KEY` podepíše JWT
+(RS256 přes WebCrypto, `iss` = e-mail účtu, `aud` = `https://oauth2.googleapis.com/token`, platnost 1 h) a vymění ho za
+přístupový token (OAuth 2.0 JWT bearer). Token si instance pamatuje do vypršení, zvlášť pro čtení (`webmasters.readonly`)
+a zápis (`webmasters`). Klíč s jiným typem než `service_account` nebo s cizím `token_uri` odmítne.
+
+- `GET` s tokenem WordPressu (scope `ddt-dashboard`, jako ostatní `/api/dashboard…`; vlastnost v údaji `searchConsole`):
+  vlastnosti servisního účtu (`sites.list`), u vybrané vlastnosti Search Analytics (`type: web`, `dataState: all`) po
+  dnech za 400 dní (`?days=` 1–490; dny podle **tichomořského času** jako v Search Console, den bez zobrazení = 0 do
+  posledního dne s údaji, `firstIncompleteDate`), nejčastější dotazy (50), stránky (50), země (30, alpha-3 → i alpha-2),
+  zařízení a vzhled ve výsledcích za 7, 30, 90 a 365 dní a sitemapy. **24 dotazů na API Googlu** (Workers Free dovolí
+  50), nejvýš 4 najednou; analytickou část si instance pamatuje 15 minut (jen bez chyb), vlastnosti a sitemapy čte vždy.
+  Chyba jedné části nezastaví ostatní (`{ error }` v části).
+- `POST` jen s tokenem pro akci (scope `ddt-search-console`, platí nejvýš 2 minuty, vydává ho WordPress
+  `admin-ajax.php?action=ddtSearchConsoleToken`): co udělat, je v údaji `action` tokenu (`{ kind, url, language }`),
+  tělo požadavku se nečte. `submit-sitemap` a `delete-sitemap` (adresa musí patřit vlastnosti, vrátí nový seznam
+  sitemap) a `inspect` (URL Inspection, souhrn výsledku). Chyba Googlu = 502 s kódem.
+- Kódy chyb (`ERRORS` v `functions/_lib/dashboard.js`): `google-key-missing`, `google-key-invalid`, `google-auth`,
+  `google-api`, `google-api-disabled`, `no-property`, `property-access`, `no-action`.
+
+**Nastavení (jednou):**
+
+1. [Google Cloud](https://console.cloud.google.com/projectcreate): nový projekt (bez platebního účtu), v něm
+   [Google Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) → Enable.
+2. IAM & Admin → [Service accounts](https://console.cloud.google.com/iam-admin/serviceaccounts) → Create service
+   account (bez rolí) → Keys → Add key → Create new key → JSON.
+3. Search Console → Nastavení → Uživatelé a oprávnění → Přidat uživatele: `client_email` ze souboru klíče, oprávnění
+   **Úplné** (sitemapy), nebo **Omezené** (jen čtení).
+4. `npx wrangler@4.168.0 pages secret put GOOGLE_SEARCH_CONSOLE_KEY --project-name <projekt>` (vložit celý JSON),
+   nebo Settings → Variables and Secrets → Add → Secret. Pak nové nasazení (export a push, nebo Re-run all jobs).
+5. Ve WordPressu v Nastavení Cloudflare **Opravit přesměrování** – cesta je v `ADMIN_API_PATHS`
+   (`functions/_lib/zone-settings.js`), jinak by ji pravidlo přesměrování `*.pages.dev` poslalo na vlastní doménu.
+
+**Ověřovací soubor Google** [2026-12-19] (vlastnost s předponou adresy, metoda Soubor HTML): export dá do kořene webu
+`google….html` s řádkem `google-site-verification: google….html` (název z Nástroje → Google Search Console). Cloudflare
+Pages adresu `/x.html` přesměruje (308) na `/x`, a to se vypnout nedá; Search Console při hledání souboru přesměrování
+nesleduje. Export proto zapíše `_redirects` s pravidlem `/google….html /google… 200` (stav 200 vrátí stejný soubor
+bez přesměrování; [pravidla `_redirects` platí, i když soubor existuje](https://developers.cloudflare.com/pages/configuration/redirects/))
+a protože se `_redirects` na požadavky obsloužené Pages Functions nepoužije, mají ověřovací soubory v
+`.github/cloudflare-routes.json` (→ `_routes.json`, Content-Security-Policy s nonce) vlastní `exclude`. Po nasazení:
+`curl -sI https://<doména>/google….html` = `200` bez `Location`. Kontroluje to i `check-site.php`
+(`overovaci-soubory-google`). GitHub Pages `_redirects` nedostane (workflow ho jako `_headers` nezveřejní).
 
 ## Nastavení zóny z WordPressu – [2026-11-27]
 

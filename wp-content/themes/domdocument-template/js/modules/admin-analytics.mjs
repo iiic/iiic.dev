@@ -10,6 +10,7 @@ SOURCES:'sources',
 SUMMARY:'summary',
 SECURITY:'security',
 EVENTS:'events',
+SEARCH:'search',
 });
 const DAY=86400000;
 const COMPACT_FROM=10000;
@@ -125,15 +126,20 @@ return String(value??'').toLowerCase();
 }
 };
 let period=Number(settings.defaultPeriod)||30;
-const rangeOf=function(days,earliest=null)
+const rangeOf=function(days,earliest=null,until=null)
 {
-const until=isoDate(Date.now());
+until??=isoDate(Date.now());
+const today=until===isoDate(Date.now());
 if(!days){
-const since=earliest??until;
-return{since,until,days:Math.round((timeOfDate(until)-timeOfDate(since))/DAY)+1,previous:null};
+const since=earliest!==null&&earliest<until?earliest:until;
+return{since,until,days:Math.round((timeOfDate(until)-timeOfDate(since))/DAY)+1,today,previous:null};
 }
 const since=isoDate(timeOfDate(until)-(days-1)*DAY);
-return{since,until,days,previous:{since:isoDate(timeOfDate(since)-days*DAY),until:isoDate(timeOfDate(since)-DAY)}};
+return{since,until,days,today,previous:{since:isoDate(timeOfDate(since)-days*DAY),until:isoDate(timeOfDate(since)-DAY)}};
+};
+const dayLabel=function(date,range,withWeekday=true)
+{
+return date===range.until&&range.today?text('today'):formatDay(date,withWeekday);
 };
 const seriesIn=function(record,series,range)
 {
@@ -170,9 +176,10 @@ const direction=delta.current>delta.previous?'up':(delta.current<delta.previous?
 const arrow={up:'▲',down:'▼',same:'■'}[direction];
 const icon=element('span',[],[arrow+' ']);
 icon.setAttribute('aria-hidden','true');
-content.push(element('span',[classes.tileDelta,'is-'+direction],[
+const tone=delta.lowerIsBetter?{up:'down',down:'up',same:'same'}[direction]:direction;
+content.push(element('span',[classes.tileDelta,'is-'+tone],[
 icon,
-formatNumber(change,{style:'percent',maximumFractionDigits:0,signDisplay:'exceptZero'})+' '+text('previousPeriod',formatNumber(delta.days)),
+(delta.change?delta.change(delta.current,delta.previous):formatNumber(change,{style:'percent',maximumFractionDigits:0,signDisplay:'exceptZero'}))+' '+text('previousPeriod',formatNumber(delta.days)),
 ]));
 }
 }
@@ -335,7 +342,7 @@ for(const date of dates){
 const slot=element('div',[]);
 slot.setAttribute('role','listitem');
 const day=annotations?.get(date)??null;
-const label=date===range.until?text('today'):formatDay(date);
+const label=dayLabel(date,range);
 const value=values.has(date)?format(values.get(date)):null;
 if(value!==null||day){
 const bar=element('span',classes.chartBar);
@@ -381,7 +388,7 @@ const legend=annotations?.size?markerLegend(annotations,apply):null;
 if(legend){
 figure.append(legend);
 }
-const labels=element('div',classes.chartAxis+'-x',[element('span',[],[formatDay(dates[0],false)]),element('span',[],[text('today')])]);
+const labels=element('div',classes.chartAxis+'-x',[element('span',[],[formatDay(dates[0],false)]),element('span',[],[dayLabel(range.until,range,false)])]);
 labels.setAttribute('aria-hidden','true');
 figure.append(element('div',classes.chart+'-plot',[axis,bars,...(markerRow?[element('span'),markerRow]:[]),element('span'),labels]),tooltip);
 return figure;
@@ -394,7 +401,7 @@ for(const item of items){
 const bar=element('span',[]);
 bar.style.width=(item.value/max)*100+'%';
 bar.setAttribute('aria-hidden','true');
-list.append(element('li',[],[element('span',[],[item.label].flat()),element('span',[],[bar]),element('span',classes.number,[format(item.value)])]));
+list.append(element('li',[],[element('span',[],[item.label].flat()),element('span',[],[bar]),element('span',classes.number,[format(item.value,item)])]));
 }
 return list;
 };
@@ -751,6 +758,13 @@ tiles.append(tile(text('fromLinks'),formatTileNumber(sumOf(http,'fromLinks'))));
 const rum=seriesIn(referrers,'webAnalytics',range);
 if(rum.length){
 tiles.append(tile(text('visits'),formatTileNumber(sumOf(rum,'visits'))));
+}
+const search=data.getSource(settings.sources?.search??'')?searchHistory():null;
+if(search){
+const searchRange=rangeOf(days,null,search.latest);
+const clicks=seriesIn(search.record,'days',searchRange);
+const previous=seriesIn(search.record,'days',searchRange.previous);
+tiles.append(tile(text('searchSummary'),formatTileNumber(sumOf(clicks,'clicks')),{current:sumOf(clicks,'clicks'),previous:previous.length?sumOf(previous,'clicks'):null,days}));
 }
 if(tiles.childElementCount){
 content.push(tiles);
@@ -1184,14 +1198,159 @@ renderList();
 content.push(filters,list,footer);
 return content;
 };
+const SEARCH_TOP_PERIODS=[7,30,90,365];
+const SEARCH_CARDS=['countries','devices','appearance'];
+const SEARCH_TITLES={queries:'searchQueries',pages:'searchPages',countries:'searchCountries',devices:'searchDevices',appearance:'searchAppearance'};
+const searchConsoleUrl=function(base,property)
+{
+return property?base+'?resource_id='+encodeURIComponent(property):base;
+};
+const searchTotals=function(days)
+{
+const clicks=sumOf(days,'clicks');
+const impressions=sumOf(days,'impressions');
+const weighted=days.reduce((sum,[,day])=>sum+(Number(day?.position)||0)*(Number(day?.impressions)||0),0);
+return{clicks,impressions,ctr:impressions>0?clicks/impressions:null,position:impressions>0?weighted/impressions:null};
+};
+const formatCtr=function(value)
+{
+return value===null?'–':formatNumber(value,{style:'percent',maximumFractionDigits:1});
+};
+const formatPosition=function(value)
+{
+return value===null||!(value>0)?'–':formatNumber(value,{maximumFractionDigits:1,minimumFractionDigits:1});
+};
+const searchHistory=function()
+{
+const record=recordOf('search');
+const dates=Object.keys(record?.history?.days??{}).sort();
+return dates.length?{record,earliest:dates[0],latest:dates.at(-1)}:null;
+};
+const searchLabel=function(part,item,property)
+{
+const key=String(item?.key??'');
+if(part==='countries'){
+return item.country?[countryName(item.country),' ',secondary(item.country)]:[text('unknown')];
+}
+if(part==='devices'){
+return[settings.texts?.searchDeviceNames?.[key.toUpperCase()]??key];
+}
+if(part==='pages'){
+let shown=key;
+try{
+const url=new URL(key);
+shown=property.startsWith('sc-domain:')||key.startsWith(property)?decodeURI(url.pathname+url.search):key;
+}catch{
+}
+return/^https?:\/\//.test(key)?[externalLink(key,shown)]:[key];
+}
+return[key];
+};
+const searchContent=function()
+{
+const record=recordOf('search');
+const report=record?.report??null;
+const sc=report?.searchConsole??null;
+const property=sc?.property?.siteUrl??report?.target?.property??settings.searchProperty??'';
+const toolLink=()=>{
+const link=element('a',[],[text('searchToolLink')]);
+link.href=settings.links?.searchTool??'#';
+return link;
+};
+const content=[];
+if(sc?.error){
+content.push(warning(codeText(sc.error),' ',toolLink()));
+}else if(sc?.days?.error){
+content.push(warning(codeText(sc.days.error)));
+}
+const history=searchHistory();
+if(!history){
+if(!content.length){
+content.push(note(...(record?[text('noData')]:[text('searchNoSetup'),' ',toolLink(),'.'])));
+}
+return content;
+}
+const range=rangeOf(period,history.earliest,history.latest);
+const days=seriesIn(record,'days',range);
+const previous=range.previous?seriesIn(record,'days',range.previous):[];
+const totals=searchTotals(days);
+const before=previous.length?searchTotals(previous):null;
+const deltaOf=(key,options={},step=0)=>{
+if(!range.previous||(before&&before[key]===null)){
+return null;
+}
+const round=(value)=>step?Math.round(value/step)*step:value;
+return{current:round(totals[key]),previous:before?round(before[key]):null,days:range.days,...options};
+};
+content.push(element('div',classes.tiles,[
+tile(text('searchClicks'),formatTileNumber(totals.clicks),deltaOf('clicks')),
+tile(text('searchImpressions'),formatTileNumber(totals.impressions),deltaOf('impressions')),
+tile(text('searchCtr'),formatCtr(totals.ctr),totals.ctr===null?null:deltaOf('ctr',{change:(current,old)=>text('searchPointsChange',formatNumber((current-old)*100,{maximumFractionDigits:1,signDisplay:'exceptZero'}))},0.001)),
+tile(text('searchPosition'),formatPosition(totals.position),totals.position===null?null:deltaOf('position',{lowerIsBetter:true,change:(current,old)=>formatNumber(current-old,{maximumFractionDigits:1,signDisplay:'exceptZero'})},0.1)),
+]));
+if(days.length<range.days){
+content.push(note(text('daysCovered',formatNumber(days.length),formatNumber(range.days),formatDay(days[0]?.[0]??range.since,false))));
+}
+content.push(columnChart(text('searchClicksChart'),range,new Map(days.map(([date,day])=>[date,Number(day.clicks)||0]))));
+content.push(columnChart(text('searchImpressionsChart'),range,new Map(days.map(([date,day])=>[date,Number(day.impressions)||0]))));
+const incomplete=sc?.window?.firstIncompleteDate;
+content.push(note(text('searchChartNote',formatDay(range.until,false)),...(incomplete&&incomplete<=range.until?[' ',text('searchPreliminary',formatDay(incomplete,false))]:[]),' ',text('searchPositionNote')));
+content.push(detailsTable(text('showTable'),table(text('searchClicksChart'),[text('dayColumn'),text('searchClicks'),text('searchImpressions'),text('searchCtr'),text('searchPosition')],
+[...days].reverse().map(([date,day])=>{
+const clicks=Number(day.clicks)||0;
+const impressions=Number(day.impressions)||0;
+return[dayLabel(date,range),formatNumber(clicks),formatNumber(impressions),formatCtr(impressions>0?clicks/impressions:null),formatPosition(impressions>0?Number(day.position):null)];
+}),
+[text('total'),formatNumber(totals.clicks),formatNumber(totals.impressions),formatCtr(totals.ctr),formatPosition(totals.position)],[1,2,3,4])));
+const available=SEARCH_TOP_PERIODS.filter((length)=>sc?.top?.[String(length)]);
+const chosen=available.find((length)=>period&&length>=period)??available.at(-1);
+const top=chosen?sc.top[String(chosen)]:null;
+if(top){
+const limit=Number(settings.listLimit)||30;
+for(const part of['queries','pages']){
+const list=top[part];
+content.push(subheading(text(SEARCH_TITLES[part])));
+if(list?.error){
+content.push(note(codeText(list.error)));
+continue;
+}
+const items=Array.isArray(list?.items)?list.items:[];
+if(!items.length){
+content.push(note(text('searchTopEmpty')));
+continue;
+}
+content.push(table(text(SEARCH_TITLES[part]),[text(part==='queries'?'searchQueryColumn':'searchPageColumn'),text('searchClicks'),text('searchImpressions'),text('searchCtr'),text('searchPosition')],
+items.slice(0,limit).map((item)=>[searchLabel(part,item,property),formatNumber(Number(item.clicks)||0),formatNumber(Number(item.impressions)||0),formatCtr(Number(item.impressions)>0?Number(item.clicks)/Number(item.impressions):null),formatPosition(Number(item.position))]),
+null,[1,2,3,4]));
+if(items.length>limit){
+content.push(note(text('searchMore',formatNumber(items.length-limit))));
+}
+}
+const cards=element('div',classes.cards);
+for(const part of SEARCH_CARDS){
+const list=top[part];
+const items=Array.isArray(list?.items)?list.items.filter((item)=>Number(item.impressions)>0||Number(item.clicks)>0):[];
+const body=list?.error
+?[note(codeText(list.error))]
+:(items.length
+?[ranking(items.slice(0,Number(settings.securityTop)||10).map((item)=>({label:searchLabel(part,item,property),value:Number(item.impressions)||0,clicks:Number(item.clicks)||0})),(value,item)=>text('searchRankValue',formatNumber(value),formatNumber(item?.clicks??0)))]
+:[note(text('searchTopEmpty'))]);
+cards.append(card(text(SEARCH_TITLES[part]),body));
+}
+content.push(cards);
+content.push(note(text('searchTopNote',formatNumber(chosen),formatDay(String(top.since??''),false),formatDay(String(top.until??''),false)),' ',externalLink(searchConsoleUrl(settings.links?.searchPerformance??'',property),text('searchOpen'))));
+}
+return content;
+};
 const VIEW_BUILDERS={
 [VIEWS.TRAFFIC]:{build:trafficContent,sources:['traffic','referrers'],annotations:['cloudflare']},
 [VIEWS.SECURITY]:{build:securityContent,sources:['security']},
 [VIEWS.EVENTS]:{build:eventsContent,sources:['security']},
 [VIEWS.REFERRERS]:{build:referrersContent,sources:['referrers','github']},
 [VIEWS.GITHUB]:{build:githubContent,sources:['github']},
-[VIEWS.SOURCES]:{build:sourcesContent,sources:['traffic','referrers','security','github','cloudflare']},
-[VIEWS.SUMMARY]:{build:summaryContent,sources:['traffic','referrers']},
+[VIEWS.SEARCH]:{build:searchContent,sources:['search']},
+[VIEWS.SOURCES]:{build:sourcesContent,sources:['traffic','referrers','security','search','github','cloudflare']},
+[VIEWS.SUMMARY]:{build:summaryContent,sources:['traffic','referrers','search']},
 };
 const views=[...document.querySelectorAll('['+settings.attribute+']')].map((root)=>({
 name:root.getAttribute(settings.attribute),

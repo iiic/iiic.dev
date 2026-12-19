@@ -126,6 +126,15 @@ export const ERRORS = Object.freeze( { // kódy chyb – stejné klíče má mod
 	GITHUB_TOKEN_MISSING: 'github-token-missing', // chybí tajná proměnná DASHBOARD_GITHUB_TOKEN
 	NO_REPOSITORY: 'no-repository', // WordPress neposlal repozitář statického webu na GitHubu
 	GITHUB_API: 'github-api', // API GitHubu odpovědělo chybou (oprávnění tokenu, neexistující repozitář…)
+	// [2026-12-19] /api/dashboard/search-console (Google Search Console, functions/_lib/dashboard-search-console.js)
+	GOOGLE_KEY_MISSING: 'google-key-missing', // chybí tajná proměnná GOOGLE_SEARCH_CONSOLE_KEY
+	GOOGLE_KEY_INVALID: 'google-key-invalid', // GOOGLE_SEARCH_CONSOLE_KEY není klíč servisního účtu Google (JSON)
+	GOOGLE_AUTH: 'google-auth', // Google klíč odmítl (výměna JWT za přístupový token)
+	GOOGLE_API: 'google-api', // API Search Console odpovědělo chybou
+	GOOGLE_API_DISABLED: 'google-api-disabled', // Google Search Console API není v projektu Google Cloud zapnuté
+	NO_PROPERTY: 'no-property', // WordPress neposlal vlastnost Search Console
+	PROPERTY_ACCESS: 'property-access', // servisní účet není uživatelem vlastnosti (HTTP 403)
+	NO_ACTION: 'no-action', // POST s tokenem bez platného údaje action
 } );
 
 /** @type {Object<String, String>} datové sady GraphQL Analytics API (účet) */
@@ -204,6 +213,7 @@ export const VARIABLE_USES = Object.freeze( {
 	CANONICAL: 'canonical', // [2026-12-04] hlavní adresy, na kterých API přijímá zápisy (functions/_lib/canonical-origin.js)
 	NOTIFY: 'notify', // [2026-12-08] oznámení vlastníkovi webu o přijatých souborech e-mailem (functions/_lib/upload-notify.js)
 	ACTIVITYPUB: 'activitypub', // [2026-12-10] účet webu ve fediverzu (functions/_lib/activitypub.js)
+	SEARCH_CONSOLE: 'search-console', // [2026-12-19] Google Search Console (functions/_lib/dashboard-search-console.js)
 	OTHER: 'other', // proměnná, kterou šablona nezná
 } );
 
@@ -246,6 +256,9 @@ export const VARIABLES = Object.freeze( [
 	{ name: 'ACTIVITYPUB_ACTOR', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.ACTIVITYPUB, toml: true },
 	{ name: 'ACTIVITYPUB_PRIVATE_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.ACTIVITYPUB, toml: false, preview: false },
 	{ name: 'ACTIVITYPUB_DELIVERY_TOKEN', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.ACTIVITYPUB, toml: false, preview: true },
+	// [2026-12-19] klíč servisního účtu Google pro Search Console (KEY_SECRET ve functions/_lib/dashboard-search-console.js – import
+	// by byl kruhový); JSON – začátek by byl jen {"type", ukáže se jen otisk
+	{ name: 'GOOGLE_SEARCH_CONSOLE_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.SEARCH_CONSOLE, toml: false, preview: false },
 ] );
 
 /** @type {RegExp} [2026-12-02] vazby a proměnné, které přidává Cloudflare samo (ASSETS = statické soubory webu) – v přehledu nejsou */
