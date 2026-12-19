@@ -1,0 +1,10 @@
+# Nálezy gitleaks, které tajný údaj nejsou (workflow .github/workflows/secret-scan.yml, .site-checks/README.md – „Tajné údaje“).
+# Soubor patří repozitáři statického webu, export ze šablony domdocument-template ho nevytváří ani nepřepisuje.
+# Na každém řádku jeden otisk; komentáře jen na samostatných řádcích.
+
+# [2026-12-19] Commit 68e173d (Google Search Console): pravidlo private-key hlásilo kód, ne klíč – regulární výraz, který
+# v Pages Function ověřuje tvar private_key v tajné proměnné GOOGLE_SEARCH_CONSOLE_KEY, a šablonu PEM v testu kolem klíče,
+# který test pokaždé vygeneruje. Od dalšího exportu se hranice PEM v kódu skládají (pemBoundary()), takže nové commity
+# nález nemají – výjimka platí jen pro tento commit.
+68e173d4c6125f4e491b879aa2b762ce21cbf079:functions/_lib/dashboard-search-console.js:private-key:275
+68e173d4c6125f4e491b879aa2b762ce21cbf079:.site-checks/dashboard-search-console.test.mjs:private-key:58

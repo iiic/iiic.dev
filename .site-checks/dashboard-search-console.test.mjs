@@ -28,6 +28,7 @@ import {
 	dailyRows,
 	handleSearchConsoleRequest,
 	isUrlInProperty,
+	pemBoundary,
 	pacificDate,
 	parseServiceAccountKey,
 	searchWindow,
@@ -55,7 +56,7 @@ before( async () => {
 		type: 'service_account',
 		project_id: 'projekt-123',
 		private_key_id: 'abc123',
-		private_key: '-----BEGIN PRIVATE KEY-----\n' + pkcs8.match( /.{1,64}/g ).join( '\n' ) + '\n-----END PRIVATE KEY-----\n',
+		private_key: pemBoundary( 'BEGIN' ) + '\n' + pkcs8.match( /.{1,64}/g ).join( '\n' ) + '\n' + pemBoundary( 'END' ) + '\n', // [2026-12-19] hranice z pemBoundary() – celé řádky PEM v kódu hlásí gitleaks
 		client_email: EMAIL,
 		token_uri: TOKEN_URL,
 	};

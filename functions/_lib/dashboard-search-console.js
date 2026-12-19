@@ -140,6 +140,20 @@ const PROPERTY_PATTERN = /^(?:sc-domain:(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,6
 /** @type {RegExp} e-mail servisního účtu (…@….iam.gserviceaccount.com, ale i starší …@developer.gserviceaccount.com) */
 const EMAIL_PATTERN = /^[^\s@]{1,200}@[a-z0-9.-]{1,200}$/i;
 
+/**
+* [2026-12-19] Označení soukromého klíče v PEM (private_key v souboru klíče servisního účtu). Hranice se skládají
+* (pemBoundary()), protože celé hranice BEGIN a END s pomlčkami v kódu hlásí gitleaks jako uniklý soukromý klíč
+* (výchozí pravidlo private-key, workflow .github/workflows/secret-scan.yml) – tady i v testech.
+* @type {String}
+*/
+export const PEM_LABEL = 'PRIVATE KEY';
+
+/** @returns {String} hranice PEM soukromého klíče: kind = 'BEGIN' nebo 'END' */
+export const pemBoundary = ( /** @type {String} */ kind ) => `-----${ kind } ${ PEM_LABEL }-----`;
+
+/** @type {RegExp} soukromý klíč v PEM (PKCS #8) – hranice s obsahem mezi nimi */
+const PEM_PATTERN = new RegExp( `${ pemBoundary( 'BEGIN' ) }[\\s\\S]+${ pemBoundary( 'END' ) }` );
+
 /** @type {RegExp} jazyk výsledku kontroly adresy (languageCode, BCP-47) */
 const LANGUAGE_PATTERN = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
 
@@ -272,7 +286,7 @@ export const parseServiceAccountKey = function ( /** @type {*} */ value )
 	if ( !key || typeof key !== 'object' || key.type !== 'service_account' ) {
 		throw new SectionError( ERRORS.GOOGLE_KEY_INVALID, `${ KEY_SECRET } není klíč servisního účtu Google (soubor JSON s "type": "service_account" – Google Cloud → IAM → Servisní účty → Klíče → Přidat klíč → JSON).` );
 	}
-	if ( !EMAIL_PATTERN.test( stringOf( key.client_email ) ) || !/-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----/.test( stringOf( key.private_key ) ) ) {
+	if ( !EMAIL_PATTERN.test( stringOf( key.client_email ) ) || !PEM_PATTERN.test( stringOf( key.private_key ) ) ) {
 		throw new SectionError( ERRORS.GOOGLE_KEY_INVALID, `${ KEY_SECRET } nemá client_email nebo private_key (PEM PKCS#8) – vložte celý soubor JSON klíče beze změny.` );
 	}
 	if ( key.token_uri !== undefined && key.token_uri !== TOKEN_URL ) { // podepsaný JWT jinam neposílat
@@ -287,7 +301,7 @@ const importPrivateKey = async function ( /** @type {String} */ pem )
 	try {
 
 		/** @type {String} */
-		const base64 = pem.replace( /-----(?:BEGIN|END) PRIVATE KEY-----/g, '' ).replace( /\\n|\s+/g, '' );
+		const base64 = pem.replaceAll( pemBoundary( 'BEGIN' ), '' ).replaceAll( pemBoundary( 'END' ), '' ).replace( /\\n|\s+/g, '' );
 
 		return await crypto.subtle.importKey( 'pkcs8', Uint8Array.from( atob( base64 ), ( character ) => character.charCodeAt( 0 ) ), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, [ 'sign' ] );
 	} catch ( error ) {
