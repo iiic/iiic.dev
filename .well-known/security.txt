@@ -1,0 +1,9 @@
+# Bezpečnostní kontakt pro iiic.dev
+Contact: mailto:security@iiic.dev
+Contact: https://github.com/iiic/iiic.dev/issues
+Expires: 2027-12-21T23:59:59.000Z
+Encryption: https://iiic.dev/.well-known/pgp-key.asc
+Policy: https://iiic.dev/security/pravidla
+Acknowledgments: https://iiic.dev/security/podakovani
+Preferred-Languages: cs, en
+Canonical: https://iiic.dev/.well-known/security.txt
