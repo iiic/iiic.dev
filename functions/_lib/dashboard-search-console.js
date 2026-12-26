@@ -23,7 +23,8 @@
 *
 * Odpověď GET (JSON, CORS pro všechny – bez cookies, bez platného tokenu nic nevydá):
 *   settings       { key: je KEY_SECRET, serviceAccount: e-mail servisního účtu (není tajný – patří do Search Console),
-*                    projectId, keyError? }
+*                    projectId, keyError? { code, message, problem } – [2026-12-22] problem = KEY_PROBLEMS z
+*                    functions/_lib/google-service-account.js, message říká, čemu vložená hodnota odpovídá a co s tím }
 *   searchConsole  { property, sites, window, days, top, sitemaps } nebo { error }:
 *     property   { siteUrl, permissionLevel } vlastnosti z tokenu (siteOwner, siteFullUser, siteRestrictedUser…)
 *     sites      { items: [{ siteUrl, permissionLevel }] } – všechny vlastnosti, ke kterým má servisní účet přístup
@@ -54,12 +55,13 @@
 
 import { ERRORS, HttpError, SectionError, TOKEN_SCOPE, isoTime, json, numberOf, section, shortText, stringOf, verifySignedToken, wordpressClaims } from './dashboard.js';
 import { toBase64Url } from './webauthn.js';
+import { KEY_SECRET, TOKEN_URL, importServiceAccountPrivateKey, inspectServiceAccountKey } from './google-service-account.js'; // [2026-12-22] rozbor klíče s přesným popisem chyby (i pro widget Cloudflare)
+
+// [2026-12-22] KEY_SECRET, TOKEN_URL, PEM_LABEL a pemBoundary() jsou v functions/_lib/google-service-account.js – tady jen kvůli dosavadním importům
+export { KEY_SECRET, TOKEN_URL, PEM_LABEL, pemBoundary } from './google-service-account.js';
 
 /** @type {Number} verze tvaru odpovědi (\VARS\ANALYTICS::SEARCH_CONSOLE_RESPONSE_VERSION ve WordPressu – jiná se do historie nepřidá) */
 export const RESPONSE_VERSION = 1;
-
-/** @type {String} tajná proměnná projektu Pages: JSON klíče servisního účtu Google (\VARS\SEARCH_CONSOLE::KEY_SECRET) */
-export const KEY_SECRET = 'GOOGLE_SEARCH_CONSOLE_KEY';
 
 /** @type {String} scope tokenu WordPressu pro akce (\VARS\SEARCH_CONSOLE::TOKEN_SCOPE) – token pro nástěnku akci neprovede a naopak */
 export const ACTION_TOKEN_SCOPE = 'ddt-search-console';
@@ -79,9 +81,6 @@ export const ACTIONS = Object.freeze( {
 	DELETE_SITEMAP: 'delete-sitemap', // DELETE …/sitemaps/{adresa} – jen ze seznamu v Search Console, soubor na webu zůstane
 	INSPECT: 'inspect', // URL Inspection – stav adresy v indexu Google (kvóta 2 000 kontrol denně na vlastnost)
 } );
-
-/** @type {String} OAuth 2.0 – výměna podepsaného JWT za přístupový token (jinou adresu z klíče funkce nepřijme) */
-export const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 /** @type {String} Search Console API (webmasters v3): vlastnosti, sitemapy, Search Analytics */
 export const API_BASE = 'https://www.googleapis.com/webmasters/v3';
@@ -136,23 +135,6 @@ const URL_MAX_LENGTH = 2048;
 
 /** @type {RegExp} vlastnost: doménová (sc-domain: + doména malými písmeny, i punycode), nebo http(s) adresa s lomítkem na konci */
 const PROPERTY_PATTERN = /^(?:sc-domain:(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}|https?:\/\/[^\s/?#]{1,253}\/(?:[^\s?#]{0,500}\/)?)$/;
-
-/** @type {RegExp} e-mail servisního účtu (…@….iam.gserviceaccount.com, ale i starší …@developer.gserviceaccount.com) */
-const EMAIL_PATTERN = /^[^\s@]{1,200}@[a-z0-9.-]{1,200}$/i;
-
-/**
-* [2026-12-19] Označení soukromého klíče v PEM (private_key v souboru klíče servisního účtu). Hranice se skládají
-* (pemBoundary()), protože celé hranice BEGIN a END s pomlčkami v kódu hlásí gitleaks jako uniklý soukromý klíč
-* (výchozí pravidlo private-key, workflow .github/workflows/secret-scan.yml) – tady i v testech.
-* @type {String}
-*/
-export const PEM_LABEL = 'PRIVATE KEY';
-
-/** @returns {String} hranice PEM soukromého klíče: kind = 'BEGIN' nebo 'END' */
-export const pemBoundary = ( /** @type {String} */ kind ) => `-----${ kind } ${ PEM_LABEL }-----`;
-
-/** @type {RegExp} soukromý klíč v PEM (PKCS #8) – hranice s obsahem mezi nimi */
-const PEM_PATTERN = new RegExp( `${ pemBoundary( 'BEGIN' ) }[\\s\\S]+${ pemBoundary( 'END' ) }` );
 
 /** @type {RegExp} jazyk výsledku kontroly adresy (languageCode, BCP-47) */
 const LANGUAGE_PATTERN = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
@@ -253,59 +235,31 @@ export const daysOf = function ( /** @type {URL|undefined} */ url )
 // Klíč servisního účtu a přístupový token
 
 /**
-* Klíč servisního účtu z tajné proměnné: JSON (jak ho stáhne Google Cloud), nebo ten JSON v base64.
+* Klíč servisního účtu z tajné proměnné: JSON (jak ho stáhne Google Cloud), nebo ten JSON v base64. [2026-12-22] Rozbor
+* s přesným popisem chyby je inspectServiceAccountKey() ve functions/_lib/google-service-account.js.
 *
 * @returns {Object|null} { email, privateKey (PEM PKCS#8), keyId, projectId }; null = proměnná chybí; SectionError
-*   GOOGLE_KEY_INVALID = proměnná není klíč servisního účtu
+*   GOOGLE_KEY_INVALID = proměnná není klíč servisního účtu (details.problem = KEY_PROBLEMS, zpráva říká co a jak opravit)
 */
 export const parseServiceAccountKey = function ( /** @type {*} */ value )
 {
 
-	/** @type {String} */
-	let text = String( value ?? '' ).trim();
+	/** @type {Object} */
+	const result = inspectServiceAccountKey( value );
 
-	if ( text === '' ) {
-		return null;
+	if ( result.problem ) {
+		throw new SectionError( ERRORS.GOOGLE_KEY_INVALID, result.message, { problem: result.problem } );
 	}
-	if ( !text.startsWith( '{' ) ) {
-		try {
-			text = new TextDecoder( 'utf-8', { fatal: true } ).decode( Uint8Array.from( atob( text.replace( /\s+/g, '' ) ), ( character ) => character.charCodeAt( 0 ) ) ).trim();
-		} catch {
-			text = '';
-		}
-	}
-
-	/** @type {*} */
-	let key = null;
-
-	try {
-		key = JSON.parse( text );
-	} catch {
-		key = null;
-	}
-	if ( !key || typeof key !== 'object' || key.type !== 'service_account' ) {
-		throw new SectionError( ERRORS.GOOGLE_KEY_INVALID, `${ KEY_SECRET } není klíč servisního účtu Google (soubor JSON s "type": "service_account" – Google Cloud → IAM → Servisní účty → Klíče → Přidat klíč → JSON).` );
-	}
-	if ( !EMAIL_PATTERN.test( stringOf( key.client_email ) ) || !PEM_PATTERN.test( stringOf( key.private_key ) ) ) {
-		throw new SectionError( ERRORS.GOOGLE_KEY_INVALID, `${ KEY_SECRET } nemá client_email nebo private_key (PEM PKCS#8) – vložte celý soubor JSON klíče beze změny.` );
-	}
-	if ( key.token_uri !== undefined && key.token_uri !== TOKEN_URL ) { // podepsaný JWT jinam neposílat
-		throw new SectionError( ERRORS.GOOGLE_KEY_INVALID, `${ KEY_SECRET } má token_uri ${ shortText( key.token_uri ) } – funkce přijme jen ${ TOKEN_URL }.` );
-	}
-	return { email: key.client_email, privateKey: key.private_key, keyId: stringOf( key.private_key_id ), projectId: stringOf( key.project_id ) };
+	return result.key;
 };
 
-/** @returns {Promise<CryptoKey>} soukromý klíč RSA pro RS256 z PEM PKCS#8 */
+/** @returns {Promise<CryptoKey>} soukromý klíč RSA pro RS256 z PEM PKCS#8 (chyba = SectionError GOOGLE_KEY_INVALID) */
 const importPrivateKey = async function ( /** @type {String} */ pem )
 {
 	try {
-
-		/** @type {String} */
-		const base64 = pem.replaceAll( pemBoundary( 'BEGIN' ), '' ).replaceAll( pemBoundary( 'END' ), '' ).replace( /\\n|\s+/g, '' );
-
-		return await crypto.subtle.importKey( 'pkcs8', Uint8Array.from( atob( base64 ), ( character ) => character.charCodeAt( 0 ) ), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, [ 'sign' ] );
+		return await importServiceAccountPrivateKey( pem );
 	} catch ( error ) {
-		throw new SectionError( ERRORS.GOOGLE_KEY_INVALID, `Soukromý klíč v ${ KEY_SECRET } nejde načíst (${ shortText( error?.message ?? error ) }) – vložte celý soubor JSON klíče beze změny.` );
+		throw new SectionError( ERRORS.GOOGLE_KEY_INVALID, String( error?.message ?? error ), { problem: error?.problem ?? null } );
 	}
 };
 
@@ -628,7 +582,7 @@ export const buildSearchConsoleReport = async function ( /** @type {Object} */ e
 	try {
 		key = parseServiceAccountKey( env[ KEY_SECRET ] );
 	} catch ( error ) {
-		report.settings.keyError = { code: error.code, message: error.message };
+		report.settings.keyError = { code: error.code, message: error.message, problem: error.details?.problem ?? null }; // [2026-12-22] + problem (KEY_PROBLEMS)
 		report.searchConsole = { error: { code: error.code, message: error.message } };
 		return report;
 	}
@@ -649,6 +603,11 @@ export const buildSearchConsoleReport = async function ( /** @type {Object} */ e
 	try {
 		token = await accessToken( key, SCOPES.READ, time );
 	} catch ( error ) {
+		if ( error.code === ERRORS.GOOGLE_KEY_INVALID ) { // [2026-12-22] soukromý klíč nejde načíst – patří k řádku „Klíč na Cloudflare“, ne k vlastnosti
+			report.settings.keyError = { code: error.code, message: error.message, problem: error.details?.problem ?? null };
+			report.searchConsole = { error: { code: error.code, message: error.message } };
+			return report;
+		}
 		report.searchConsole = { error: { code: error.code ?? ERRORS.SERVER_ERROR, message: shortText( error?.message ?? error ), ...( error.details ?? {} ) } };
 		return report;
 	}

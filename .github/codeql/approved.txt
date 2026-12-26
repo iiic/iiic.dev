@@ -1,0 +1,53 @@
+# [2026-12-26] Nálezy CodeQL, které jsou v pořádku. Na GitHub se neposílají (.site-checks/README.md, sekce „CodeQL“).
+#
+# pravidlo | soubor (* = cokoli, nejvýš jednou) | text z řádku s nálezem | důvod
+#
+# Na mezerách v textu nezáleží. Text ve tvaru „od: …“ se hledá na řádku, kde data do programu vstupují. Pravidlo pak v tom
+# souboru vadí dál, jen když se k chybě dostanou i jiná data.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/codeql/), upravovat ho ve šabloně.
+
+# API: adresu určuje cizí web, protože to vyplývá z účelu. Kód pustí jen https a veřejná jména a do soukromé sítě se
+# Cloudflare Pages Functions nedostanou.
+cloudflare/request-forgery | functions/_lib/activitypub.js | await fetchImpl( target, | účet nebo příspěvek z fediverza na jeho vlastním serveru
+cloudflare/request-forgery | functions/_lib/http-signature.js | ( options.fetch ?? fetch )( options.url, | podepsaný požadavek na server ve fediverzu
+cloudflare/request-forgery | functions/_lib/mastodon-store.js | await context.fetch( url.href, | WebFinger: hledání účtu podle adresy, jen po přihlášení
+cloudflare/request-forgery | functions/_lib/indieauth.js | await fetchImpl( clientId.href, | IndieAuth: údaje o aplikaci jsou na její adrese
+cloudflare/request-forgery | functions/_lib/webmention-send.js | ( options.fetch ?? fetch )( discovery.endpoint, | Webmention: adresu pro zmínky udává odkazovaná stránka
+cloudflare/request-forgery | functions/_lib/internet-archive.js | await fetchImpl( current, | kontrola, jestli odkazy z webu fungují
+cloudflare/request-forgery | functions/_lib/dashboard.js | await fetch( url, { | API Cloudflare, ze vstupu je jen ID zóny a to předtím projde kontrolou tvaru
+
+# API: funkce se vybírá podle vstupu, ale jen z pevného seznamu.
+cloudflare/unvalidated-call | functions/_lib/mastodon-api.js | ACCOUNT_ACTIONS[ state.match[ 2 ] ]( | jiná jména nepustí výraz v tabulce tras
+cloudflare/unvalidated-call | functions/_lib/orders-admin.js | ACTIONS[ name ]( | jméno předtím ověří Object.hasOwn()
+cloudflare/unvalidated-call | functions/_lib/orders.js | runAction( () => action( | akce je z Mapy a neznámá skončí chybou 400
+
+# API: stránka cizího webu se jen projde a na web se nepošle.
+cloudflare/reflected-xss | functions/_lib/indieauth.js | .transform( new Response( body, | HTMLRewriter v ní hledá odkazy, výsledek nikdo nedostane
+
+# Skripty administrace a odpověď z Bluesky: adresa odkazu je z nastavení, které do stránky zapsalo PHP šablony.
+js/xss-through-dom | wp-content/themes/domdocument-template/js/modules/*.mjs | od: JSON.parse( | nastavení ve <script type="application/json">, návštěvník ho neovlivní
+js/xss-through-exception | wp-content/themes/domdocument-template/js/modules/admin-tool-safe-browsing.mjs | od: JSON.parse( | totéž nastavení, jen cestou přes výjimku
+
+# Odebrání značek z HTML, které se pak do stránky nevkládá. Výsledek je text, délka nebo otisk.
+js/bad-tag-filter | wp-content/themes/domdocument-template/js/modules/admin-tool-static-site-deployment.mjs | SCRIPT_ELEMENT_PATTERN = | porovnání stránky s nasazenou verzí
+js/incomplete-multi-character-sanitization | wp-content/themes/domdocument-template/js/modules/admin-tool-static-site-deployment.mjs | html.replace( SCRIPT_ELEMENT_PATTERN, | porovnání stránky s nasazenou verzí
+js/incomplete-multi-character-sanitization | wp-content/themes/domdocument-template/js/modules/admin-title-length.mjs | title.replace( TAG, | počítání znaků v titulku
+js/incomplete-multi-character-sanitization | wp-content/themes/domdocument-template/js/admin-poll-block.js | poll?.title?.rendered | název ankety v editoru, vypisuje se jako text
+js/incomplete-multi-character-sanitization | .site-checks/live-check.mjs | return html | porovnání stránky s commitem
+js/incomplete-multi-character-sanitization | functions/_lib/mastodon-html.js | sanitizeHtml( html ).replace( | převod na prostý text, HTML předtím projde sanitizeHtml()
+js/incomplete-multi-character-sanitization | functions/_lib/mastodon-collections.js | decodeEntities( String( data.content | text příspěvku k porovnání s filtry, nikde se nevypisuje
+
+# API vypisuje jen text chyby (error.message), ne výpis zásobníku.
+js/stack-trace-exposure | functions/_lib/activitypub.js | return new Response( JSON.stringify( data ), { | odpověď vlastnímu workflow a WordPressu
+js/stack-trace-exposure | functions/_lib/dashboard.js | return new Response( JSON.stringify( data ), { | odpověď vlastnímu workflow a WordPressu
+
+# ID je čas a pár náhodných číslic proti shodě. Tajné být nemá.
+js/biased-cryptographic-random | functions/_lib/mastodon-actions.js | export const newPostId = | ID příspěvku
+js/biased-cryptographic-random | functions/_lib/mastodon-store.js | export const secondsOfPostId = | čas z ID příspěvku
+js/biased-cryptographic-random | functions/_lib/mastodon-media.js | crypto.getRandomValues( new Uint32Array( 1 ) )[ 0 ] % 1000000 | ID obrázku
+js/biased-cryptographic-random | functions/_lib/mastodon-relations.js | crypto.getRandomValues( new Uint16Array( 1 ) )[ 0 ] % 1000 | ID nahlášení účtu
+
+# Kontrola certifikátů musí umět přečíst i neplatný certifikát a otisk SHA-1 vyžaduje protokol OCSP.
+js/disabling-certificate-validation | .site-checks/tls-check.mjs | rejectUnauthorized: false | platnost certifikátu ověřuje sama
+js/weak-cryptographic-algorithm | .site-checks/tls-check.mjs | crypto.createHash( 'sha1' ) | CertID v dotazu OCSP

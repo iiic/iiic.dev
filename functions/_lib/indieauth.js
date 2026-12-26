@@ -483,7 +483,7 @@ export const linkHeaderUrls = function ( /** @type {String|null} */ header, /** 
 	/** @type {String[]} */
 	const urls = [];
 
-	for ( const match of String( header ?? '' ).matchAll( /<([^>]*)>\s*((?:;\s*[^;,]*)*)/g ) ) {
+	for ( const match of String( header ?? '' ).matchAll( /<([^<>]*)>\s*((?:;\s*[^;,]*)*)/g ) ) {
 
 		/** @type {RegExpExecArray|null} */
 		const rels = /;\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,]+))/i.exec( match[ 2 ] );

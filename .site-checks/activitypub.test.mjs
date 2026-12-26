@@ -247,6 +247,7 @@ test( 'údaje účtu: klíč musí patřit účtu, adresy jen https', () => {
 	assert.equal( actorFacts( ALICE, 'https://mastodon.example/users/alice#jiny-klic' ), null );
 	assert.equal( actorFacts( { ...ALICE, publicKey: { ...ALICE.publicKey, owner: BOB.id } }, ALICE_KEY ), null, 'klíč cizího vlastníka' );
 	assert.equal( actorFacts( { ...ALICE, inbox: 'http://mastodon.example/inbox' }, ALICE_KEY ), null );
+	assert.equal( actorFacts( { ...ALICE, publicKey: { ...ALICE.publicKey, publicKeyPem: alice.publicKey + ' '.repeat( 8192 ) } }, ALICE_KEY ), null, 'nesmyslně dlouhý klíč' );
 	const config = configOf( { [ ACTOR_VARIABLE ]: ACTOR } );
 	assert.ok( isOwnObject( config, OBJECT( 12 ) ) );
 	assert.equal( isOwnObject( config, `${ SITE }/activitypub/objects/../actor.json` ), false );
@@ -353,6 +354,18 @@ test( 'výměna klíče: starý uložený klíč nesedí → profil se stáhne z
 	const old = later + ACTOR_CACHE_SECONDS + 10;
 	await inbox( env, await signedPost( follow( ALICE, ALICE.id + '#follows/4' ), { keys: aliceRotated, now: old } ), network, { now: old } );
 	assert.equal( network.gets.length, 4 );
+} );
+
+test( 'nesmyslně dlouhý klíč z cizího serveru se odmítne hned a neuloží', { skip }, async () => {
+	const { d1, database } = await createD1();
+	const network = createNetwork( { actors: [ { ...ALICE, publicKey: { ...ALICE.publicKey, publicKeyPem: '-----BEGIN A-----'.repeat( 12000 ) } } ] } ); // 204 kB
+	const request = await signedPost( follow() );
+	const start = performance.now();
+	const response = await inbox( baseEnv( d1 ), request, network );
+	assert.ok( performance.now() - start < 500, `${ Math.round( performance.now() - start ) } ms` );
+	assert.equal( response.status, 401 );
+	assert.equal( ( await response.json() ).error, INBOX_ERRORS.KEY );
+	assert.equal( rows( database, 'SELECT public_key FROM ap_actors' ).length, 0 );
 } );
 
 test( 'odpovědi, oblíbení, sdílení a jejich Update / Delete / Undo', { skip }, async () => {

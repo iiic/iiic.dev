@@ -1,0 +1,125 @@
+# [2026-12-26] CodeQL: hledá bezpečnostní chyby ve vlastním kódu webu. Kód nespouští, ale sleduje, kudy v něm projdou data, která
+# může poslat kdokoli z internetu, třeba jestli se část adresy nedostane až do textu SQL dotazu.
+#
+# Kdy běží: po pushi do výchozí větve, každé pondělí (v CodeQL přibývají pravidla) a ručně (Actions → Bezpečnost kódu → Run
+# workflow).
+#
+# Části jsou tři a jedna na druhé nezávisí:
+# - API: složka functions/ s vlastními pravidly z .github/codeql/queries. Obyčejná kontrola by třetinu API vynechala, třeba celé
+#   přihlašování, protože nezná Cloudflare Pages Functions,
+# - skripty: JavaScript stránek a nástrojů repozitáře, výchozí pravidla CodeQL,
+# - workflows: soubory v .github/workflows, například jestli cizí komentář nebo pull request nespustí vlastní příkaz.
+#
+# Že analýza opravdu hledá, ověří při každém běhu úmyslné chyby (.github/codeql/control, .github/reusable_workflows/control).
+# Nálezy, které jsou v pořádku, jsou i s důvodem v .github/codeql/approved.txt.
+#
+# Nový nález ukončí běh chybou a GitHub pošle e-mail. Kde nález je a proč, vidí jen ten, kdo může do repozitáře zapisovat:
+# Security → Code scanning. Planý poplach se zavře tamtéž (Dismiss alert). Popis je v .site-checks/README.md, sekce „CodeQL“.
+#
+# Nic nezveřejňuje a zveřejnění webu neblokuje. Tajné hodnoty ani nastavení nepotřebuje, jen musí v repozitáři zůstat vypnuté
+# výchozí nastavení CodeQL (Settings → Advanced Security → CodeQL analysis → Default), jinak GitHub výsledky odmítne. Pro veřejné
+# repozitáře je Code scanning zdarma, pro soukromé placený.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/codeql.yml). Export
+# „Vygenerovat statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Bezpečnost kódu (CodeQL)
+
+on:
+  push:
+  schedule:
+    - cron: '29 5 * * 1' # každé pondělí v 5:29 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    name: ${{ matrix.name }}
+    # push jen na výchozí větvi; plánovaný běh nemá v github.event údaje o repozitáři
+    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # odeslání nálezů do Security → Code scanning
+    strategy:
+      fail-fast: false # chyba v jedné části nezastaví ostatní
+      matrix:
+        include:
+          - name: API
+            language: javascript-typescript
+            rules: cloudflare/
+            config: |
+              disable-default-queries: true
+              queries:
+                - uses: ./.github/codeql/queries
+              paths:
+                - functions
+                - .github/codeql/control
+          - name: Skripty
+            language: javascript-typescript
+            rules: js/
+            # skripty přímo ve stránkách zkontroluje na úvodní stránce, na ostatních jsou stejné
+            config: |
+              paths-ignore:
+                - '*/**/*.html'
+                - '**/*.test.mjs'
+                - '**/*-fixture.mjs'
+          - name: Workflows
+            language: actions
+            rules: actions/
+            config: ''
+    env:
+      PRAVIDLA: ${{ matrix.rules }}
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Testy kontroly (bez internetu)
+        run: node --test .site-checks/codeql.test.mjs
+
+      - name: Příprava CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: ${{ matrix.config }}
+
+      - name: Analýza
+        id: analyza
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: ${{ matrix.name }}
+          output: ${{ runner.temp }}/codeql
+          upload: failure-only # nálezy pošle až krok „Odeslání nálezů“, po zpracování
+          upload-database: false
+
+      - name: Úmyslné chyby a schválené nálezy
+        run: node .site-checks/codeql.mjs results "$VYSLEDKY" "$PRAVIDLA"
+        env:
+          VYSLEDKY: ${{ steps.analyza.outputs.sarif-output }}
+
+      - name: Odeslání nálezů
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ steps.analyza.outputs.sarif-output }}
+          category: ${{ matrix.name }}
+
+      - name: Otevřené nálezy
+        run: node .site-checks/codeql.mjs alerts "$VYSLEDKY" "$PRAVIDLA"
+        env:
+          VYSLEDKY: ${{ steps.analyza.outputs.sarif-output }}
+          GITHUB_TOKEN: ${{ github.token }}

@@ -578,12 +578,15 @@ export const prepareMedia = function ( /** @type {Uint8Array} */ bytes, /** @typ
 /** @returns {String} popis pro nevidomé do limitu */
 const descriptionOf = ( /** @type {*} */ value ) => [ ...String( value ?? '' ).trim() ].slice( 0, LIMITS.DESCRIPTION ).join( '' );
 
+/** @type {RegExp} dvojice čísel „x,y“ – každé číslo jde přečíst jen jedním způsobem, jinak dlouhá řada číslic zdrží (2026-12-26 našel CodeQL) */
+const FOCUS_PATTERN = /^\s*-?(?:\d+(?:\.\d+)?|\.\d+)\s*,\s*-?(?:\d+(?:\.\d+)?|\.\d+)\s*$/;
+
 /** @returns {String} střed výřezu „x,y“ v mezích -1 až 1, '' = neuvedený nebo uprostřed */
 const focusOf = function ( /** @type {*} */ value )
 {
 
 	/** @type {Number[]} */
-	const numbers = /^\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*$/.test( String( value ?? '' ) ) ? String( value ).split( ',' ).map( ( number ) => Math.round( Math.max( -1, Math.min( 1, Number( number ) ) ) * 1000 ) / 1000 ) : [ 0, 0 ];
+	const numbers = FOCUS_PATTERN.test( String( value ?? '' ) ) ? String( value ).split( ',' ).map( ( number ) => Math.round( Math.max( -1, Math.min( 1, Number( number ) ) ) * 1000 ) / 1000 ) : [ 0, 0 ];
 
 	return numbers.some( ( number ) => number !== 0 ) ? numbers.join( ',' ) : '';
 };

@@ -22,7 +22,7 @@
 * „Fediverzum (ActivityPub)“.
 */
 
-import { importPrivateKey, signedFetch } from './http-signature.js';
+import { MAX_PEM_LENGTH, importPrivateKey, signedFetch } from './http-signature.js';
 
 /** @type {String} proměnná s adresou profilu (\VARS\ACTIVITYPUB::ACTOR_VARIABLE) */
 export const ACTOR_VARIABLE = 'ACTIVITYPUB_ACTOR';
@@ -344,7 +344,7 @@ export const actorFacts = function ( /** @type {Object} */ document, /** @type {
 	const inbox = cleanUrl( document?.inbox );
 
 	/** @type {Object[]} */
-	const keys = ( Array.isArray( document?.publicKey ) ? document.publicKey : [ document?.publicKey ] ).filter( ( key ) => key && typeof key === 'object' && typeof key.publicKeyPem === 'string' );
+	const keys = ( Array.isArray( document?.publicKey ) ? document.publicKey : [ document?.publicKey ] ).filter( ( key ) => key && typeof key === 'object' && typeof key.publicKeyPem === 'string' && key.publicKeyPem.length <= MAX_PEM_LENGTH );
 
 	/** @type {Object|undefined} */
 	const key = keys.find( ( item ) => item.id === keyId ) ?? ( keyId === '' ? keys[ 0 ] : undefined );

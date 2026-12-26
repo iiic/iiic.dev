@@ -9,67 +9,58 @@ const canvasElement=rootElement.querySelector('.canvas');
 let frame=null;
 loadingElement.hidden=true;
 addElement.hidden=false;
+const pictureElement=function(picture)
+{
+const sizes=['medium','thumbnail','full'].map((name)=>picture.sizes?.[name]).filter(Boolean);
+const img=document.createElement('IMG');
+img.src=sizes[0]?.url??picture.url;
+img.alt=picture.alt||picture.title||'';
+img.width=254;
+img.setAttribute('loading','lazy');
+img.setAttribute('class','attachment-266x266 size-266x266');
+if(sizes.length>1){
+img.setAttribute('sizes','(max-width: 254px) 100vw, 254px');
+img.setAttribute('srcset',sizes.map(({url,width})=>url+' '+width+'w').join(', '));
+}
+return img;
+};
 addElement.addEventListener('click',function(event)
 {
 event.preventDefault();
 event.stopPropagation();
-const addElement=event.target;
 if(frame){
 frame.open();
-return true;
+return;
 }
 frame=wp.media.frames.file_frame=wp.media({
 title:settings.frameTitle,
 button:{
 text:settings.frameButtonText
 },
-multiple:true
+library:{
+type:'image'
+},
+multiple:'add'
 });
-frame.open();
 frame.on('select',function()
 {
-const pictures={};
-frame.state().get('selection').map(
-function({attributes:picture})
-{
-const img=document.createElement('IMG');
-img.src=picture.sizes.medium.url;
-img.alt=picture.alt;
-img.width=254;
-img.setAttribute('sizes','(max-width: 254px) 100vw, 254px');
-img.setAttribute('loading','lazy');
-img.setAttribute('class','attachment-266x266 size-266x266');
-img.setAttribute('srcset',
-picture.sizes.medium.url+' '+picture.sizes.medium.width+'w '
-+picture.sizes.thumbnail.url+' '+picture.sizes.thumbnail.width+'w '
-+picture.sizes.full.url+' '+picture.sizes.full.width+'w'
-);
-pictures[picture.id]=img;
-});
-const keys=Object.keys(pictures);
-if(keys.length){
+const pictures=frame.state().get('selection').toJSON().filter(({type})=>type==='image');
+if(!pictures.length){
+return;
+}
 removeElement.hidden=false;
-addElement.textContent=keys.length===1?settings.changeThisImage:settings.changeThoseImages;
-inputElement.value=keys.join();
-while(canvasElement.firstChild){
-canvasElement.removeChild(canvasElement.lastChild);
-}
-keys.forEach(function(key)
-{
-canvasElement.appendChild(pictures[key]);
-});
-}
+addElement.textContent=pictures.length===1?settings.changeThisImage:settings.changeThoseImages;
+inputElement.value=pictures.map(({id})=>id).join();
+canvasElement.replaceChildren(...pictures.map(pictureElement));
 });
 frame.on('open',function()
 {
 const selection=frame.state().get('selection');
-if(inputElement&&inputElement.value){
-inputElement.value.split(',').forEach(function(id)
-{
-selection.add(wp.media.attachment(id));
+const attachments=inputElement.value.split(',').filter(Boolean).map((id)=>wp.media.attachment(Number(id)));
+attachments.forEach((attachment)=>attachment.fetch());
+selection.reset(attachments);
 });
-}
-});
+frame.open();
 },{
 capture:false,
 once:false,

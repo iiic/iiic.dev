@@ -11,6 +11,14 @@
 # .github/workflows/secret-scan.yml (gitleaks, úloha secret-scan). Zveřejnění čeká na kontroly i na něj.
 # [2026-12-09] Certifikát a TLS živého webu kontroluje samostatný workflow .github/workflows/tls-check.yml (každý den
 # a po změně domény) – zveřejnění neblokuje, stav certifikátu na commitu nezávisí.
+# [2026-12-25] Stejně tak známé zranitelnosti závislostí (balíčky npm, akce, wrangler, gitleaks, knihovny JavaScriptu)
+# kontroluje samostatný workflow .github/workflows/dependency-check.yml po každém pushi a každý den.
+# [2026-12-26] Že je po nasazení na webu opravdu verze z commitu a web i API fungují, ověří .github/workflows/live-check.yml,
+# který se spustí po dokončení tohoto workflow.
+# [2026-12-26] Stránky a ovládání webu v Chromiu, Firefoxu a WebKitu (Safari) a přístupnost zkouší .github/workflows/browser-tests.yml.
+# Běží souběžně a zveřejnění neblokuje.
+# [2026-12-26] Bezpečnostní chyby ve vlastním kódu webu (API, skripty, workflows) hledá .github/workflows/codeql.yml, také
+# souběžně a bez vlivu na zveřejnění.
 # Bez souboru jen GitHub Pages. Úloha cloudflare nasadí web i s API přihlašování přístupovými klíči (functions/) na Cloudflare
 # Pages a předtím spustí migrace databáze D1 (migrations/). Potřebuje wrangler.toml (vytváří ho export) a tajné hodnoty
 # repozitáře CLOUDFLARE_API_TOKEN a CLOUDFLARE_ACCOUNT_ID – postup je ve functions/README.md. (Dříve GitHub Pages vypínala
@@ -43,7 +51,7 @@ env:
   # s hosting.env), API přihlašování (functions/ nasazuje Cloudflare jako kód, ne jako soubory webu), migrace databáze
   # a nastavení wrangleru.
   NASTROJE: .github .githooks .site-checks functions migrations wrangler.toml .gitignore
-  WRANGLER: wrangler@4.168.0 # pevná verze nástroje Cloudflare (npx)
+  WRANGLER: wrangler@4.177.0 # pevná verze nástroje Cloudflare (npx); [2026-12-25] dříve 4.168.0 (zranitelnost v závislosti ws)
 
 concurrency:
   group: site-checks-${{ github.ref }}
@@ -214,7 +222,7 @@ jobs:
         # [2026-12-04] Content-Security-Policy s nonce (volba ve WordPressu, functions/README.md): export pak vytvoří
         # functions/_middleware.js a pravidla .github/cloudflare-routes.json, kdy se Pages Functions spouští (stránky a API,
         # ne obrázky, styly a skripty). Sem se zkopírují do kořene webu jako _routes.json – v repozitáři ho export nemá,
-        # protože vlastní _routes.json rozbije `wrangler pages dev` 4.168.0 (lokální vývoj).
+        # protože vlastní _routes.json rozbil `wrangler pages dev` 4.168.0 (lokální vývoj; [2026-12-25] 4.177.0 s ním už běží).
         run: |
           mkdir "$RUNNER_TEMP/site"
           git archive --format=tar HEAD | tar -x -C "$RUNNER_TEMP/site"

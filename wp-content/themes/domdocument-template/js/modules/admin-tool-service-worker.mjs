@@ -1,5 +1,5 @@
 const SETTINGS_ELEMENT_ID='ddt-service-worker-admin-settings';
-const DIALOGIC_MODULES=['./dialogic/0.2.0/modules/string/hashCode.mjs','./dialogic/0.2.0/dialogic.mjs'];
+const DIALOGIC_MODULES=['./dialogic/0.2.1/modules/string/hashCode.mjs','./dialogic/0.2.1/dialogic.mjs'];
 const LOADED_ATTRIBUTE='data-module-loaded';
 const FAILED_ATTRIBUTE='data-module-failed';
 const CONFIRM_VALUE='yes';

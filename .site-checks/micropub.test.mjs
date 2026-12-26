@@ -249,6 +249,9 @@ test( 'client_id, redirect_uri a scope podle specifikace IndieAuth', () => {
 	}
 	assert.deepEqual( scopesOf( 'post media update  profile media read' ), { requested: [ 'create', 'media', 'update', 'profile', 'read' ], supported: [ 'create', 'media', 'update', 'profile' ], unsupported: [ 'read' ] } ); // [2026-12-15] update je podporované
 	assert.deepEqual( linkHeaderUrls( '<https://app.example.org/cb>; rel="redirect_uri", </jiny>; rel=redirect_uri, <x>; rel="me"', 'redirect_uri', APP + '/' ), [ APP + '/cb', APP + '/jiny' ] );
+	const start = performance.now();
+	assert.deepEqual( linkHeaderUrls( '<'.repeat( 100000 ), 'redirect_uri', APP + '/' ), [], 'úmyslně připravená hlavička' );
+	assert.ok( performance.now() - start < 500, `${ Math.round( performance.now() - start ) } ms` );
 } );
 
 test( 'slug jako WordPress, adresa podle struktury odkazů a časového pásma, typ obrázku podle bajtů', () => {

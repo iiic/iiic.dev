@@ -1,0 +1,85 @@
+# [2026-12-26] Testy v prohlížečích (Playwright): web z commitu se na GitHubu spustí jako místní kopie, i s přihlašováním
+# a prázdnou databází, a projde ho Chromium, Firefox a WebKit, jádro Safari. Úpravy se jinak zkoušejí hlavně v Chromu, takže
+# co nefunguje jinde, by poznali až čtenáři.
+#
+# Kdy běží: po pushi do výchozí větve, u pull requestů a ručně (Actions → Testy v prohlížečích → Run workflow).
+#
+# Co ověří:
+# - každou stránku ve všech třech prohlížečích na velikosti počítače i telefonu: chyby JavaScriptu, nenačtené soubory
+#   a obrázky, porušení Content-Security-Policy, obsah širší než displej; k tomu přesměrování starých adres,
+# - ovládání: přepínač vzhledu, „číst více“, cestu z dlaždice do článku a zpátky, okno převzatého článku, odpověď
+#   z fediverza, tlačítko nahoru, service worker a účet s přístupovým klíčem (ten jen v Chromiu),
+# - přístupnost podle WCAG 2.2 AA (axe-core) ve světlém i tmavém vzhledu, stačí v Chromiu.
+#
+# Nic nezveřejňuje a zveřejnění webu neblokuje. Živý web ani cizí servery nenavštěvuje, tajné hodnoty ani nastavení
+# nepotřebuje. Chyba ukončí běh chybou a GitHub pošle e-mail. Souhrn je v Actions → běh → Summary, podrobná zpráva se záznamem
+# průběhu tamtéž v části Artifacts. Známé nálezy, kvůli kterým běh chybou neskončí, jsou v .site-checks/browser-tests/known.mjs.
+# Popis testů a ruční spuštění: .site-checks/README.md, sekce „Testy v prohlížečích“.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/browser-tests.yml). Export
+# „Vygenerovat statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Testy v prohlížečích
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: ${{ matrix.name }}
+    # push jen na výchozí větvi, jinou větev vyzkouší pull request nebo ruční spuštění
+    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false # chyba v jednom prohlížeči nezastaví ostatní
+      matrix:
+        include:
+          - browser: chromium
+            name: Chromium a přístupnost
+          - browser: firefox
+            name: Firefox
+          - browser: webkit
+            name: WebKit (Safari)
+    defaults:
+      run:
+        working-directory: .site-checks/browser-tests
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .site-checks/browser-tests/package-lock.json
+
+      - name: Instalace Playwrightu
+        run: npm ci --no-audit --no-fund
+
+      - name: Stažení prohlížeče
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Testy
+        run: npx playwright test --project=${{ matrix.browser }}
+
+      - name: Uložení zprávy se záznamem průběhu
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: zprava-${{ matrix.browser }}
+          path: .site-checks/browser-tests/node_modules/.cache/zprava
+          include-hidden-files: true # v cestě jsou složky s tečkou na začátku
+          retention-days: 14

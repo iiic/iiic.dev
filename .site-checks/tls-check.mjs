@@ -17,6 +17,9 @@
 *   nepovoluje CAA (možné zneužití), certifikáty zneplatněné kvůli kompromitaci klíče, nově vydané,
 * - registraci domény (RDAP přes rdap.org): expiraci, pozastavení (hold), mazání, DNSSEC,
 * - seznam HSTS preload (hstspreload.org),
+* - [2026-12-23] Google Safe Browsing vlastního webu (úvodní stránka a stránky ze sitemapy) přes Pages Function
+*   /api/safe-browsing – jen na Cloudflare Pages (CLOUDFLARE_PAGES=true v .github/hosting.env); klíč GOOGLE_API_KEY je
+*   v tajných proměnných projektu Pages, workflow ho nepotřebuje. Nález = chyba (prohlížeče na stránky ukazují varování),
 * a na hlavní doméně /.well-known/security.txt (pole Expires a Contact, RFC 9116).
 *
 * Úrovně: chyba (skript skončí kódem 1, workflow chybou a GitHub pošle e-mail), varování, doporučení, informace.
@@ -25,7 +28,7 @@
 * Ručně (Node.js 22+, bez balíčků z npm):
 *   node .site-checks/tls-check.mjs                    domény z CNAME a .github/hosting.env (+ DDT_TLS_HOSTS)
 *   node .site-checks/tls-check.mjs example.cz host:8443   jen vypsané domény (i s portem)
-*   node .site-checks/tls-check.mjs --skip-services    bez dotazů na Cert Spotter, pwnedkeys.com, RDAP a hstspreload.org
+*   node .site-checks/tls-check.mjs --skip-services    bez dotazů na Cert Spotter, pwnedkeys.com, RDAP, hstspreload.org a Safe Browsing
 * Proměnné: DDT_TLS_HOSTS (další domény), DDT_TLS_CAS (další povolené CA jako domény z CAA, např. sectigo.com),
 * DDT_TLS_SKIP_SERVICES=true, CERTSPOTTER_API_TOKEN (API klíč sslmate.com, bez něj 100 dotazů za hodinu).
 * Testy (bez sítě): node --test .site-checks/tls-check.test.mjs
@@ -69,6 +72,8 @@ export const LIMITS = Object.freeze( {
 	downloadTimeout: 30000,
 	maxDownloadBytes: 64 * 1024 * 1024, // seznamy CRL velkých CA mají desítky MB
 	maxPageBytes: 256 * 1024,
+	safeBrowsingMaxParts: 10, // [2026-12-23] části /api/safe-browsing (po 200 adresách – functions/_lib/safe-browsing.js)
+	safeBrowsingListed: 10, // nebezpečných stránek vypsaných v hlášení
 } );
 const USER_AGENT = 'ddt-tls-check/1.0';
 const SKIP_SERVICES_ARGUMENT = '--skip-services';
@@ -1361,11 +1366,85 @@ async function checkSecurityTxt( host, context ) // RFC 9116: Expires (povinné,
 	}
 }
 
+// [2026-12-23] Google Safe Browsing vlastního webu: Pages Function /api/safe-browsing (functions/_lib/safe-browsing.js) zná
+// klíč Googlu a adresy ze sitemapy nasazeného webu, kontrolu dělí na části (?part=N) – bezplatný tarif Workers má 10 ms CPU.
+export const SAFE_BROWSING_PATH = '/api/safe-browsing';
+const SAFE_BROWSING_CHECK = 'Google Safe Browsing';
+const SAFE_BROWSING_TOOL = 'WordPress: Nástroje → Safe Browsing';
+const THREAT_LABELS = Object.freeze( {
+	MALWARE: 'malware',
+	SOCIAL_ENGINEERING: 'phishing / podvod',
+	UNWANTED_SOFTWARE: 'nežádoucí software',
+	POTENTIALLY_HARMFUL_APPLICATION: 'škodlivá aplikace',
+} );
+const SAFE_BROWSING_KEY_ERRORS = [ 'safe-browsing-key-invalid', 'safe-browsing-key-blocked', 'safe-browsing-key-restricted', 'safe-browsing-api-disabled' ];
+
+export function safeBrowsingFindings( answers ) // odpovědi /api/safe-browsing po částech ({ status, data }) → [ { level, message } ]
+{
+	const first = answers[ 0 ];
+	if ( !first || !first.data || typeof first.data !== 'object' || ( first.data.error === undefined && !Array.isArray( first.data.matches ) ) ) {
+		return [ { level: NOTICE, message: `web nemá Pages Function ${ SAFE_BROWSING_PATH } (stav ${ first?.status ?? '–' }) – přidá ji export šablony domdocument-template; po nasazení se vlastní web kontroluje i tady` } ];
+	}
+	const failed = answers.find( ( answer ) => answer.data?.error !== undefined || !Array.isArray( answer.data?.matches ) );
+	if ( failed ) {
+		const code = String( failed.data?.error ?? `HTTP ${ failed.status }` );
+		const message = String( failed.data?.message ?? '' ).slice( 0, 300 );
+		if ( code === 'safe-browsing-key-missing' ) {
+			return [ { level: NOTICE, message: `v projektu Cloudflare Pages chybí tajná proměnná GOOGLE_API_KEY (API key Googlu se zapnutým Safe Browsing API) – vlastní web se nekontroluje (${ SAFE_BROWSING_TOOL })` } ];
+		}
+		if ( SAFE_BROWSING_KEY_ERRORS.includes( code ) ) {
+			return [ { level: WARNING, message: `klíč GOOGLE_API_KEY Safe Browsing nepovolí (${ code }${ message ? ': ' + message : '' }) – zapněte „Safe Browsing API“ v projektu Google Cloud a přidejte ho do omezení klíče (${ SAFE_BROWSING_TOOL })` } ];
+		}
+		return [ { level: WARNING, message: `kontrola se nepovedla (${ code }${ message ? ': ' + message : '' })` } ];
+	}
+	const findings = [];
+	const matches = answers.flatMap( ( answer ) => answer.data.matches );
+	const checked = answers.reduce( ( sum, answer ) => sum + ( Number( answer.data.checked ) || 0 ), 0 );
+	const total = Number( first.data.total ) || checked;
+	if ( matches.length ) {
+		const listed = matches.slice( 0, LIMITS.safeBrowsingListed ).map( ( match ) => `${ match.url } (${ ( Array.isArray( match.threats ) ? match.threats : [] ).map( ( threat ) => THREAT_LABELS[ threat ] ?? threat ).join( ', ' ) })` );
+		findings.push( { level: ERROR, message: `Google hlásí ${ plural( matches.length, 'stránku', 'stránky', 'stránek' ) } webu jako nebezpečné: ${ listed.join( '; ' ) }${ matches.length > listed.length ? `; a ${ matches.length - listed.length } dalších` : '' } – prohlížeče na nich ukazují varování; zjistěte, co na nich je (napadený obsah, nahraný soubor, odkaz), opravte to a v Google Search Console (Zabezpečení a ruční akce → Bezpečnostní problémy) požádejte o kontrolu` } );
+	}
+	if ( checked < total ) {
+		findings.push( { level: NOTICE, message: `zkontrolováno jen ${ checked } z ${ total } adres webu (nejvýš ${ LIMITS.safeBrowsingMaxParts } částí)` } );
+	}
+	if ( !matches.length ) {
+		findings.push( { level: INFO, message: `bez nálezu – ${ plural( checked, 'adresa', 'adresy', 'adres' ) } (úvodní stránka${ first.data.sitemap ? ' a stránky ze sitemapy' : '; sitemapa /wp-sitemap.xml se nenašla' })` } );
+	}
+	return findings;
+}
+
+async function checkSafeBrowsing( host, context )
+{
+	const subject = `${ host } (web)`;
+	const answers = [];
+	try {
+		for ( let part = 0; part < LIMITS.safeBrowsingMaxParts; part++ ) {
+			const response = await download( `https://${ host }${ SAFE_BROWSING_PATH }?part=${ part }`, { headers: { accept: 'application/json' }, maxBytes: 1048576 } );
+			let data = null;
+			try {
+				data = JSON.parse( response.body.toString( 'utf8' ) );
+			} catch {
+				data = null;
+			}
+			answers.push( { status: response.status, data } );
+			if ( !response.ok || !data || data.error !== undefined || part + 1 >= ( Number( data.parts ) || 1 ) ) {
+				break;
+			}
+		}
+	} catch ( error ) {
+		answers.push( { status: 0, data: { error: 'request', message: describeError( error ) } } );
+	}
+	for ( const finding of safeBrowsingFindings( answers ) ) {
+		context.report.add( subject, finding.level, SAFE_BROWSING_CHECK, finding.message );
+	}
+}
+
 /* ---------- výstup ---------- */
 
 const escapeData = ( text ) => String( text ).replace( /%/g, '%25' ).replace( /\r/g, '%0D' ).replace( /\n/g, '%0A' );
 const escapeProperty = ( text ) => escapeData( text ).replace( /:/g, '%3A' ).replace( /,/g, '%2C' );
-const escapeCell = ( text ) => String( text ).replace( /\|/g, '\\|' ).replace( /\r?\n/g, ' ' );
+const escapeCell = ( text ) => String( text ).replace( /[\\|<>[\]*_`]/g, '\\$&' ).replace( /\r?\n/g, ' ' );
 
 function printReport( report, { github, output, summaryFile, header } )
 {
@@ -1470,6 +1549,9 @@ export async function run( { argv = process.argv.slice( 2 ), env = process.env, 
 	}
 	if ( main ) {
 		await checkSecurityTxt( main.host, context );
+		if ( !skipServices && repository.hosting.CLOUDFLARE_PAGES === 'true' ) { // [2026-12-23] Pages Functions jen na Cloudflare Pages
+			await checkSafeBrowsing( main.host, context );
+		}
 	}
 	if ( !skipServices ) {
 		for ( const domain of domains ) {
@@ -1478,7 +1560,7 @@ export async function run( { argv = process.argv.slice( 2 ), env = process.env, 
 			context.report.add( `${ domain } (doména)`, INFO, 'HSTS preload', preloaded ? `v seznamu HSTS preload (${ preloaded })` : 'není v seznamu HSTS preload (hstspreload.org)' );
 		}
 	}
-	const header = `${ dateText( now ) } ${ now.toISOString().slice( 11, 16 ) } UTC – ${ entries.map( ( entry ) => entry.host ).join( ', ' ) }${ notes.length ? ' (' + notes.join( '; ' ) + ')' : '' }; služby třetích stran ${ skipServices ? 'vypnuté' : 'zapnuté (Cert Spotter, pwnedkeys.com, RDAP, hstspreload.org)' }`;
+	const header = `${ dateText( now ) } ${ now.toISOString().slice( 11, 16 ) } UTC – ${ entries.map( ( entry ) => entry.host ).join( ', ' ) }${ notes.length ? ' (' + notes.join( '; ' ) + ')' : '' }; služby třetích stran ${ skipServices ? 'vypnuté' : `zapnuté (Cert Spotter, pwnedkeys.com, RDAP, hstspreload.org${ repository.hosting.CLOUDFLARE_PAGES === 'true' ? ', Google Safe Browsing' : '' })` }`;
 	printReport( context.report, { github, output, summaryFile: env.GITHUB_STEP_SUMMARY, header: 'Kontrola certifikátů a TLS: ' + header } );
 	return context.report.count( ERROR ) ? 1 : 0;
 }

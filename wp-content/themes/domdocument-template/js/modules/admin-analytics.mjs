@@ -11,6 +11,8 @@ SUMMARY:'summary',
 SECURITY:'security',
 EVENTS:'events',
 SEARCH:'search',
+SPEED:'speed',
+BING:'bing',
 });
 const DAY=86400000;
 const COMPACT_FROM=10000;
@@ -1342,6 +1344,261 @@ content.push(note(text('searchTopNote',formatNumber(chosen),formatDay(String(top
 }
 return content;
 };
+const BING_CRAWL_COLUMNS=['code2xx','code301','code302','code4xx','code5xx','other','blocked','malware','inLinks'];
+const bingUrl=function(base,site)
+{
+return site?base+'?siteUrl='+encodeURIComponent(site):base;
+};
+const bingContent=function()
+{
+const record=recordOf('bing');
+const report=record?.report??null;
+const bing=report?.bing??null;
+const site=bing?.site?.url??report?.target?.site??settings.bingSite??'';
+const toolLink=()=>{
+const link=element('a',[],[text('bingToolLink')]);
+link.href=settings.links?.bingTool??'#';
+return link;
+};
+const content=[];
+if(bing?.error){
+content.push(warning(codeText(bing.error),' ',toolLink()));
+}else{
+for(const part of[bing?.days,bing?.crawl]){
+if(part?.error){
+content.push(warning(codeText(part.error)));
+}
+}
+}
+const dates=Object.keys(record?.history?.days??{}).sort();
+const crawlDates=Object.keys(record?.history?.[settings.bingCrawlSeries]??{}).sort();
+if(!dates.length&&!crawlDates.length){
+if(!content.length){
+content.push(note(...(record?[text('noData')]:[text('bingNoSetup'),' ',toolLink(),'.'])));
+}
+return content;
+}
+const tiles=[];
+const sections=[];
+if(dates.length){
+const range=rangeOf(period,dates[0],dates.at(-1));
+const days=seriesIn(record,'days',range);
+const previous=range.previous?seriesIn(record,'days',range.previous):[];
+const totals=searchTotals(days);
+const before=previous.length?searchTotals(previous):null;
+const deltaOf=(key,options={},step=0)=>{
+if(!range.previous||(before&&before[key]===null)){
+return null;
+}
+const round=(value)=>step?Math.round(value/step)*step:value;
+return{current:round(totals[key]),previous:before?round(before[key]):null,days:range.days,...options};
+};
+tiles.push(
+tile(text('bingClicks'),formatTileNumber(totals.clicks),deltaOf('clicks')),
+tile(text('bingImpressions'),formatTileNumber(totals.impressions),deltaOf('impressions')),
+tile(text('searchCtr'),formatCtr(totals.ctr),totals.ctr===null?null:deltaOf('ctr',{change:(current,old)=>text('searchPointsChange',formatNumber((current-old)*100,{maximumFractionDigits:1,signDisplay:'exceptZero'}))},0.001)),
+);
+if(days.length<range.days){
+sections.push(note(text('daysCovered',formatNumber(days.length),formatNumber(range.days),formatDay(days[0]?.[0]??range.since,false))));
+}
+sections.push(columnChart(text('bingClicksChart'),range,new Map(days.map(([date,day])=>[date,Number(day.clicks)||0]))));
+sections.push(columnChart(text('bingImpressionsChart'),range,new Map(days.map(([date,day])=>[date,Number(day.impressions)||0]))));
+sections.push(note(text('bingChartNote',formatDay(range.until,false)),' ',text('bingPositionNote')));
+sections.push(detailsTable(text('showTable'),table(text('bingClicksChart'),[text('dayColumn'),text('bingClicks'),text('bingImpressions'),text('searchCtr')],
+[...days].reverse().map(([date,day])=>{
+const clicks=Number(day.clicks)||0;
+const impressions=Number(day.impressions)||0;
+return[dayLabel(date,range),formatNumber(clicks),formatNumber(impressions),formatCtr(impressions>0?clicks/impressions:null)];
+}),
+[text('total'),formatNumber(totals.clicks),formatNumber(totals.impressions),formatCtr(totals.ctr)],[1,2,3])));
+}
+if(crawlDates.length){
+const range=rangeOf(period,crawlDates[0],crawlDates.at(-1));
+const days=seriesIn(record,settings.bingCrawlSeries,range);
+const previous=range.previous?seriesIn(record,settings.bingCrawlSeries,range.previous):[];
+const latest=days.at(-1)?.[1]??null;
+const before=previous.at(-1)?.[1]??null;
+const delta=(current,old,options={})=>range.previous?{current,previous:old,days:range.days,...options}:null;
+tiles.push(
+tile(text('bingInIndex'),latest?formatTileNumber(Number(latest.inIndex)||0):'–',latest?delta(Number(latest.inIndex)||0,before?Number(before.inIndex)||0:null):null),
+tile(text('bingCrawled'),formatTileNumber(sumOf(days,'crawled')),delta(sumOf(days,'crawled'),previous.length?sumOf(previous,'crawled'):null)),
+tile(text('bingCrawlErrors'),formatTileNumber(sumOf(days,'errors')),delta(sumOf(days,'errors'),previous.length?sumOf(previous,'errors'):null,{lowerIsBetter:true})),
+);
+sections.push(subheading(text('bingCrawlTitle')));
+sections.push(columnChart(text('bingCrawlChart'),range,new Map(days.map(([date,day])=>[date,Number(day.crawled)||0]))));
+sections.push(columnChart(text('bingIndexChart'),range,new Map(days.map(([date,day])=>[date,Number(day.inIndex)||0]))));
+sections.push(note(text('bingCrawlNote')));
+const columns=settings.texts?.bingCrawlColumns??{};
+sections.push(detailsTable(text('bingCrawlTable'),table(text('bingCrawlTable'),[text('dayColumn'),text('bingCrawled'),text('bingCrawlErrors'),text('bingInIndex'),...BING_CRAWL_COLUMNS.map((key)=>columns[key]??key)],
+[...days].reverse().map(([date,day])=>[dayLabel(date,range),...['crawled','errors','inIndex',...BING_CRAWL_COLUMNS].map((key)=>formatNumber(Number(day[key])||0))]),
+null,BING_CRAWL_COLUMNS.map((key,index)=>index+4).concat([1,2,3]))));
+}
+content.push(element('div',classes.tiles,tiles),...sections);
+const available=SEARCH_TOP_PERIODS.filter((length)=>bing?.top?.[String(length)]);
+const chosen=available.find((length)=>period&&length>=period)??available.at(-1);
+const top=chosen?bing.top[String(chosen)]:null;
+if(top){
+const limit=Number(settings.listLimit)||30;
+for(const part of['queries','pages']){
+const list=top[part];
+content.push(subheading(text(SEARCH_TITLES[part])));
+if(list?.error){
+content.push(note(codeText(list.error)));
+continue;
+}
+const items=Array.isArray(list?.items)?list.items:[];
+if(!items.length){
+content.push(note(text('searchTopEmpty')));
+continue;
+}
+content.push(table(text(SEARCH_TITLES[part]),[text(part==='queries'?'searchQueryColumn':'searchPageColumn'),text('bingClicks'),text('bingImpressions'),text('searchCtr'),text('searchPosition')],
+items.slice(0,limit).map((item)=>[searchLabel(part,item,site),formatNumber(Number(item.clicks)||0),formatNumber(Number(item.impressions)||0),formatCtr(Number(item.impressions)>0?Number(item.clicks)/Number(item.impressions):null),formatPosition(Number(item.position))]),
+null,[1,2,3,4]));
+if(items.length>limit){
+content.push(note(text('searchMore',formatNumber(items.length-limit))));
+}
+}
+content.push(note(text('bingTopNote',formatNumber(chosen),formatDay(String(top.since??''),false),formatDay(String(top.until??''),false)),' ',externalLink(bingUrl(settings.links?.bingPerformance??'',site),text('bingOpen'))));
+}
+return content;
+};
+const SPEED_SYMBOLS={good:'●',ni:'▲',poor:'■'};
+const SPEED_FORM_FACTORS=['PHONE','DESKTOP'];
+const speedBand=function(metric,value)
+{
+const[good,poor]=settings.pageSpeed?.thresholds?.[metric]??[Infinity,Infinity];
+return value<=good?'good':(value<=poor?'ni':'poor');
+};
+const scoreBand=(score)=>score>=(settings.pageSpeed?.scoreGood??90)?'good':(score>=(settings.pageSpeed?.scoreAverage??50)?'ni':'poor');
+const speedValue=function(metric,value)
+{
+if(metric==='cls'){
+return formatNumber(value,{minimumFractionDigits:2,maximumFractionDigits:2});
+}
+return value>=1000?text('speedSeconds',formatNumber(value/1000,{minimumFractionDigits:1,maximumFractionDigits:1})):text('speedMilliseconds',formatNumber(Math.round(value)));
+};
+const speedRated=function(value,band)
+{
+const symbol=element('span',[],[SPEED_SYMBOLS[band]+' ']);
+symbol.setAttribute('aria-hidden','true');
+return element('span',[classes.rating,'is-'+band],[symbol,value,element('span',classes.screenReader,[' ('+(settings.texts?.speedRatings?.[band]??band)+')'])]);
+};
+const speedDevice=(device)=>settings.texts?.speedDevices?.[device]??device;
+const speedMetric=(metric)=>settings.texts?.speedMetricNames?.[metric]??metric.toUpperCase();
+const speedCell=function(metric,value)
+{
+return typeof value?.p75==='number'?[speedRated(speedValue(metric,value.p75),speedBand(metric,value.p75))]:['–'];
+};
+const speedContent=function()
+{
+const record=recordOf('speed');
+const crux=record?.report?.crux??null;
+const view=settings.pageSpeed??{};
+const core=Array.isArray(view.coreMetrics)?view.coreMetrics:['lcp','inp','cls'];
+const toolLink=()=>{
+const link=element('a',[],[text('speedToolLink')]);
+link.href=settings.links?.speedTool??'#';
+return link;
+};
+const content=[];
+if(crux?.error){
+content.push(warning(codeText(crux.error),' ',toolLink()));
+}
+const current=crux?.origin?.current??{};
+const history=record?.history?.[view.series??'field'];
+const weeks=history&&typeof history==='object'&&!Array.isArray(history)?Object.keys(history).sort():[];
+const scores=(Array.isArray(view.scores)?view.scores:[]).filter((item)=>Array.isArray(item)&&typeof item[2]==='number');
+const measured=SPEED_FORM_FACTORS.filter((formFactor)=>current[formFactor]?.metrics);
+if(!measured.length&&!weeks.length&&!scores.length){
+if(!content.length){
+content.push(note(...(record&&!crux?.error?[text('speedNoData'),' – ',toolLink()]:[text('speedNoSetup'),' ',toolLink(),'.'])));
+}
+return content;
+}
+if(measured.length){
+content.push(element('div',classes.tiles,measured.flatMap((formFactor)=>core.map((metric)=>{
+const value=current[formFactor].metrics?.[metric];
+const node=tile(text('speedTile',speedMetric(metric),speedDevice(formFactor)),typeof value?.p75==='number'?speedRated(speedValue(metric,value.p75),speedBand(metric,value.p75)):'–');
+if(typeof value?.good==='number'){
+node.append(element('span',classes.tileDelta,[text('speedTileShare',formatNumber(value.good,{style:'percent',maximumFractionDigits:0}))]));
+}
+return node;
+}))));
+const collection=current[measured[0]].period??{};
+content.push(note(...(collection.firstDate&&collection.lastDate?[text('speedPeriod',formatDay(collection.firstDate,false),formatDay(collection.lastDate,false)),' ']:[]),text('speedThresholds')));
+}
+if(weeks.length){
+const chartFormFactor=SPEED_FORM_FACTORS.map((formFactor)=>[formFactor,weeks.filter((week)=>history[week]?.[formFactor]).length]).sort((a,b)=>b[1]-a[1])[0][0];
+const range=rangeOf(period,weeks[0]);
+const inRange=weeks.filter((week)=>week>=range.since&&week<=range.until);
+const annotations=annotationsIn(range);
+for(const metric of core){
+const values=new Map(inRange.map((week)=>[week,history[week]?.[chartFormFactor]?.[metric]?.[0]]).filter(([,value])=>typeof value==='number'));
+if(values.size){
+content.push(columnChart(text('speedChart',speedMetric(metric),speedDevice(chartFormFactor)),range,values,(value)=>speedValue(metric,value),annotations));
+}
+}
+if(annotations?.size){
+content.push(markersNote(range));
+}
+if(inRange.length){
+const columns=SPEED_FORM_FACTORS.flatMap((formFactor)=>core.map((metric)=>[formFactor,metric]));
+content.push(detailsTable(text('showTable'),table(text('speedWeekColumn'),[text('speedWeekColumn'),...columns.map(([formFactor,metric])=>speedMetric(metric)+' – '+speedDevice(formFactor))],
+[...inRange].reverse().map((week)=>[formatDay(week,false),...columns.map(([formFactor,metric])=>{
+const value=history[week]?.[formFactor]?.[metric];
+return speedCell(metric,Array.isArray(value)?{p75:value[0]}:undefined);
+})]),
+null,columns.map((column,index)=>index+1))));
+}else{
+content.push(note(text('noData')));
+}
+}else if(measured.length){
+content.push(note(text('speedNoHistory')));
+}
+if(scores.length){
+const range=rangeOf(period,isoDate(Math.min(...scores.map((item)=>item[0]))*1000));
+for(const strategy of['mobile','desktop']){
+const values=new Map();
+for(const[time,device,score]of[...scores].sort((a,b)=>a[0]-b[0])){
+const date=isoDate(time*1000);
+if(device===strategy&&date>=range.since&&date<=range.until){
+values.set(date,score);
+}
+}
+if(values.size){
+content.push(columnChart(text('speedScoreChart',speedDevice(strategy)),range,values,(value)=>formatNumber(Math.round(value)),annotationsIn(range)));
+}
+}
+}
+const urls=Array.isArray(crux?.urls)?crux.urls:[];
+if(measured.length||urls.length){
+const rows=[];
+const add=(label,byFormFactor)=>{
+for(const formFactor of SPEED_FORM_FACTORS){
+const item=byFormFactor?.[formFactor];
+if(!item){
+continue;
+}
+rows.push([label(),speedDevice(formFactor),...(item.metrics?core.map((metric)=>speedCell(metric,item.metrics[metric])):core.map((metric,index)=>index?'':text('speedNoData')))]);
+}
+};
+add(()=>[text('speedSite')],current);
+for(const item of urls){
+let shown=String(item?.url??'');
+try{
+const url=new URL(shown);
+shown=decodeURI(url.pathname+url.search);
+}catch{
+}
+add(()=>[externalLink(String(item.url),shown)],item.current);
+}
+if(rows.length){
+content.push(subheading(text('speedPages')));
+content.push(table(text('speedPages'),[text('speedPageColumn'),text('speedDeviceColumn'),...core.map(speedMetric)],rows,null,core.map((metric,index)=>index+2)));
+}
+}
+return content;
+};
 const VIEW_BUILDERS={
 [VIEWS.TRAFFIC]:{build:trafficContent,sources:['traffic','referrers'],annotations:['cloudflare']},
 [VIEWS.SECURITY]:{build:securityContent,sources:['security']},
@@ -1349,7 +1606,9 @@ const VIEW_BUILDERS={
 [VIEWS.REFERRERS]:{build:referrersContent,sources:['referrers','github']},
 [VIEWS.GITHUB]:{build:githubContent,sources:['github']},
 [VIEWS.SEARCH]:{build:searchContent,sources:['search']},
-[VIEWS.SOURCES]:{build:sourcesContent,sources:['traffic','referrers','security','search','github','cloudflare']},
+[VIEWS.SPEED]:{build:speedContent,sources:['speed'],annotations:['cloudflare']},
+[VIEWS.BING]:{build:bingContent,sources:['bing']},
+[VIEWS.SOURCES]:{build:sourcesContent,sources:['traffic','referrers','security','search','bing','speed','github','cloudflare']},
 [VIEWS.SUMMARY]:{build:summaryContent,sources:['traffic','referrers','search']},
 };
 const views=[...document.querySelectorAll('['+settings.attribute+']')].map((root)=>({

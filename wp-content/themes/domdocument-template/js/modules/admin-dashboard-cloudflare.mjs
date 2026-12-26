@@ -910,7 +910,26 @@ add(loginState(STATES.ERROR),text(present?'rpIdNotCovering':'rpIdDefaultNotCover
 }
 break;
 }
+case'GOOGLE_SEARCH_CONSOLE_KEY':
+if(!present||!check){
+break;
 }
+if(check.valid===false){
+add(STATES.ERROR,[text('googleKeyInvalid',check.message??''),...actionsLink(),...searchConsoleToolLink()]);
+}else if(check.valid===true){
+add(STATES.OK,[...compose('googleKeyOk',code(String(check.serviceAccount??''))),...searchConsoleToolLink()]);
+}
+break;
+}
+};
+const searchConsoleToolLink=function()
+{
+if(!settings.links?.searchConsoleTool){
+return[];
+}
+const link=element('a',[],[text('googleKeyTool')]);
+link.href=settings.links.searchConsoleTool;
+return[' ',link];
 };
 const variableFindings=function(item,report)
 {

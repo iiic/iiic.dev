@@ -18,6 +18,13 @@ xmlns:podcast="https://podcastindex.org/namespace/1.0">
 <sy:updateFrequency>
 	1	</sy:updateFrequency>
 <generator>https://wordpress.org/?v=7.2</generator>
+<image>
+<url>https://iiic.dev/wp-content/uploads/2026/12/ikona-webu-512x512-1.png</url>
+<title>psychologie &#8211; iiic.dev</title>
+<link>https://iiic.dev/</link>
+<width>32</width>
+<height>32</height>
+</image>
 <podcast:medium>blog</podcast:medium>
 <podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
 <item>

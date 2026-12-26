@@ -149,12 +149,13 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		*/
 		const SECRET_QUOTE = '(?:"|\\\\"|&quot;|&#0*34;|&#[xX]0*22;)'; // " i v HTML (&quot;) a v řetězci JSON (\")
 		const SECRET_ANY_QUOTE = '(?:[\'"]|&#0*39;|&#[xX]0*27;|&apos;|&quot;|&#0*34;|&#[xX]0*22;)';
-		const SECRET_VARIABLES = 'CLOUDFLARE_API_TOKEN|DASHBOARD_API_TOKEN|DASHBOARD_GITHUB_TOKEN|ZONE_SETTINGS_API_TOKEN|EMAIL_SENDING_API_TOKEN|GITLEAKS_LICENSE'; // tajné hodnoty projektu Pages a repozitáře (functions/README.md)
+		const SECRET_VARIABLES = 'CLOUDFLARE_API_TOKEN|DASHBOARD_API_TOKEN|DASHBOARD_GITHUB_TOKEN|ZONE_SETTINGS_API_TOKEN|EMAIL_SENDING_API_TOKEN|SHOP_EMAIL_API_KEY|SHIPMALL_LOGIN|SHIPMALL_PASSWORD|GITLEAKS_LICENSE'; // tajné hodnoty projektu Pages a repozitáře (functions/README.md)
 		const SECRET_PATTERNS = [
 			'soukromý klíč PEM' => [ '~-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S-]{64,}?KEY(?: BLOCK)?-----~i', 0 ],
 			'soukromý klíč PKCS #8 v base64' => [ '~\b(?<secret>MC4CAQAwBQYDK2V[wu]BCIEI[A-Za-z0-9+/]{43}|MIG[A-Za-z0-9+/]AgEAMB[A-Za-z0-9+/]GByqGSM49AgE[A-Za-z0-9+/]{100,}={0,2}|MEECAQAwEwYHKoZIzj0CAQYIKoZIzj0DAQcEJzAlAgEBBCA[A-Za-z0-9+/]{43}=?|MII[A-Za-z0-9+/]{3}IBADANBgkqhkiG9w0BAQEFAASC[A-Za-z0-9+/]{100,}={0,2})~', 0 ],
 			'soukromý klíč JWK (část d, třeba SSO_PRIVATE_KEY)' => [ '~' . self::SECRET_QUOTE . 'd' . self::SECRET_QUOTE . '\s*:\s*' . self::SECRET_QUOTE . '(?<secret>[A-Za-z0-9_-]{32,})' . self::SECRET_QUOTE . '~', 3.5 ],
 			'hodnota tajné proměnné API' => [ '~\b(?<name>' . self::SECRET_VARIABLES . ')(?:["\'`]|&quot;|&#0*3[49];)?[ \t]*[=:][ \t]*(?:["\'`]|&quot;|&#0*3[49];)?(?<secret>[A-Za-z0-9][A-Za-z0-9_+/.=-]{19,})~', 3 ],
+			'heslo skladové služby' => [ '~\b(?<name>SHIPMALL_PASSWORD)(?:["\'`]|&quot;|&#0*3[49];)?[ \t]*[=:][ \t]*(?:["\'`]|&quot;|&#0*3[49];)?(?<secret>[^\s"\'`<>&${}()]*[0-9][^\s"\'`<>&${}()]*)~', 2.5 ], // [2026-12-24] hesla jsou kratší než klíče API; bez číslice je nejde odlišit od slov v kódu a v popisu
 			'klíč, salt nebo heslo databáze z wp-config.php' => [ '~define\(\s*' . self::SECRET_ANY_QUOTE . '(?<name>AUTH_KEY|SECURE_AUTH_KEY|LOGGED_IN_KEY|NONCE_KEY|AUTH_SALT|SECURE_AUTH_SALT|LOGGED_IN_SALT|NONCE_SALT|DB_PASSWORD)' . self::SECRET_ANY_QUOTE . '\s*,\s*' . self::SECRET_ANY_QUOTE . '(?<secret>(?!put your unique phrase here' . self::SECRET_ANY_QUOTE . '|password_here' . self::SECRET_ANY_QUOTE . ').+?)' . self::SECRET_ANY_QUOTE . '\s*\)~', 0 ],
 			'přihlašovací cookie WordPressu' => [ '~\bwordpress_(?:logged_in|sec)_[0-9a-f]{32}=(?<secret>[^;\s"\'<>&]{20,})~', 0 ],
 			'adresa webhooku Discordu' => [ '~discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/(?<secret>[A-Za-z0-9_-]{60,})~', 0 ],

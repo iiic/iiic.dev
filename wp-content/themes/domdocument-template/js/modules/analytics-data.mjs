@@ -81,6 +81,10 @@ sharedToken=null;
 });
 return token;
 };
+export const resetToken=function()
+{
+sharedToken=null;
+};
 const ajax=async function(fields,errorKey)
 {
 let response;

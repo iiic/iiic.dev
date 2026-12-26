@@ -1,0 +1,13 @@
+{
+	"name": "ddt-browser-tests",
+	"private": true,
+	"type": "module",
+	"description": "Testy statického webu v prohlížečích (šablona domdocument-template), popis je v .site-checks/README.md",
+	"scripts": {
+		"test": "playwright test"
+	},
+	"dependencies": {
+		"@playwright/test": "1.66.1",
+		"axe-core": "4.14.1"
+	}
+}

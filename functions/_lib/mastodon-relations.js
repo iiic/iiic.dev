@@ -184,7 +184,7 @@ const domainOf = function ( /** @type {Object} */ context, /** @type {Parameters
 {
 
 	/** @type {String} */
-	const value = parameters.get( 'domain' ).trim().toLowerCase().replace( /^https?:\/\//, '' ).replace( /\/.*$/, '' );
+	const value = parameters.get( 'domain' ).trim().toLowerCase().replace( /^https?:\/\//, '' ).split( '/' )[ 0 ];
 
 	try {
 

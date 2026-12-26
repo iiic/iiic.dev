@@ -1,0 +1,66 @@
+# [2026-12-25] Známé zranitelnosti závislostí a knihoven třetích stran (.site-checks/dependency-check.mjs): po každém pushi
+# do výchozí větve, každý den (nové zranitelnosti přibývají i bez změny webu) a ručně (Actions → Zranitelnosti závislostí →
+# Run workflow). Kontroluje vše, co v repozitáři statického webu je od někoho jiného:
+# - balíčky npm ze zámku .site-checks/package-lock.json (html-validate a jeho závislosti),
+# - akce GitHubu ve workflows (actions/checkout, shivammathur/setup-php…) ve verzi, na kterou jejich značka právě ukazuje,
+# - nástroje s pevnou verzí ve workflows: wrangler (npx) i se vším, co s ním npm nainstaluje, a gitleaks,
+# - knihovny JavaScriptu zkopírované do webu nebo načítané z CDN (databáze Retire.js).
+# Databáze jsou veřejné a bez klíče: OSV.dev (GitHub Advisory Database a další) a Retire.js. Dostanou jen názvy a verze
+# cizích balíčků, vlastní knihovny se přeskočí. WordPress, jeho pluginy a šablony v tomto repozitáři nejsou – ty stejným
+# skriptem kontroluje workflow repozitáře s WordPressem.
+#
+# Nic nezveřejňuje a zveřejnění webu neblokuje – nová zranitelnost cizího balíčku nemá zastavit opravu článku. Zranitelnost
+# střední a vyšší závažnosti ukončí běh chybou a GitHub pošle e-mail, nižší je jen varování v souhrnu (Actions → běh → Summary).
+# Nález, který se webu netýká nebo na opravu teprve čeká, se přeskočí v .site-checks/dependency-ignore.txt
+# (.site-checks/README.md, „Zranitelnosti závislostí“).
+#
+# Volitelné nastavení repozitáře (Settings → Secrets and variables → Actions → Variables):
+# - DDT_DEPENDENCIES_FAIL_LEVEL: od jaké závažnosti je nález chyba – low, moderate (výchozí), high nebo critical,
+# - DDT_DEPENDENCIES_OWN: další vlastní domény oddělené mezerou (doména z CNAME a účet vlastníka repozitáře platí vždy).
+# GitHub plánované workflow vypne, když se v repozitáři 60 dní nic nepushne (export pushuje, takže obvykle ne) – pak ho
+# zapněte v Actions → Zranitelnosti závislostí → Enable workflow.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/dependency-check.yml). Export
+# „Vygenerovat statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Zranitelnosti závislostí
+
+on:
+  push:
+  schedule:
+    - cron: '53 4 * * *' # každý den ve 4:53 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: Známé zranitelnosti
+    # push jen na výchozí větvi (živý web odpovídá jí); plánovaný běh nemá v github.event údaje o repozitáři
+    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Stažení repozitáře
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Testy kontroly (bez internetu)
+        run: node --test .site-checks/dependency-check.test.mjs
+
+      - name: Kontrola závislostí
+        run: node .site-checks/dependency-check.mjs
+        env:
+          DDT_DEPENDENCIES_FAIL_LEVEL: ${{ vars.DDT_DEPENDENCIES_FAIL_LEVEL }}
+          DDT_DEPENDENCIES_OWN: ${{ vars.DDT_DEPENDENCIES_OWN }}

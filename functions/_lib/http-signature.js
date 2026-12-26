@@ -51,6 +51,12 @@ export const VERIFY_ERRORS = Object.freeze( {
 	INVALID: 'signature-invalid', // podpis nesedí s klíčem
 } );
 
+/**
+* @type {Number} nejdelší klíč v PEM: soukromý RSA se 4096 bity má 3 kB, veřejný necelý. [2026-12-26] Klíč z cizího serveru dřív
+* limit neměl a úmyslně připravených 512 kB se četlo sedm vteřin.
+*/
+export const MAX_PEM_LENGTH = 8 * 1024;
+
 /** @type {TextEncoder} */
 const encoder = new TextEncoder();
 
@@ -91,8 +97,15 @@ export const fromBase64 = function ( /** @type {String} */ value )
 export const pemToDer = function ( /** @type {String} */ pem )
 {
 
+	/** @type {String} */
+	const text = String( pem ?? '' );
+
+	if ( text.length > MAX_PEM_LENGTH ) {
+		return null;
+	}
+
 	/** @type {Array|null} */
-	const match = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/.exec( String( pem ?? '' ) );
+	const match = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/.exec( text );
 
 	/** @type {Uint8Array|null} */
 	const der = match ? fromBase64( match[ 2 ] ) : null;

@@ -60,6 +60,8 @@ import {
 	recordOperations as recordQuotaOperations,
 	remainingOf as quotaRemainingOf,
 } from './upload-quota.js';
+// [2026-12-22] kontrola obsahu GOOGLE_SEARCH_CONSOLE_KEY v přehledu proměnných (modul bez importů – dashboard-search-console.js importuje tento soubor)
+import { KEY_SECRET as GOOGLE_KEY_SECRET, checkServiceAccountKey } from './google-service-account.js';
 
 /** @type {String} \VARS\ANALYTICS::TOKEN_SCOPE (do 27. 11. 2026 \VARS\DASHBOARD_WIDGET::CLOUDFLARE_TOKEN_SCOPE) */
 export const TOKEN_SCOPE = 'ddt-dashboard';
@@ -214,6 +216,9 @@ export const VARIABLE_USES = Object.freeze( {
 	NOTIFY: 'notify', // [2026-12-08] oznámení vlastníkovi webu o přijatých souborech e-mailem (functions/_lib/upload-notify.js)
 	ACTIVITYPUB: 'activitypub', // [2026-12-10] účet webu ve fediverzu (functions/_lib/activitypub.js)
 	SEARCH_CONSOLE: 'search-console', // [2026-12-19] Google Search Console (functions/_lib/dashboard-search-console.js)
+	PAGESPEED: 'pagespeed', // [2026-12-22] rychlost webu – PageSpeed Insights a Chrome UX Report (functions/_lib/dashboard-pagespeed.js); [2026-12-23] a Google Safe Browsing (functions/_lib/safe-browsing.js)
+	INTERNET_ARCHIVE: 'internet-archive', // [2026-12-23] archivace v Internet Archive a mrtvé odkazy (functions/_lib/internet-archive.js)
+	BING_WEBMASTER: 'bing-webmaster', // [2026-12-23] Bing Webmaster Tools (functions/_lib/bing-webmaster.js)
 	OTHER: 'other', // proměnná, kterou šablona nezná
 } );
 
@@ -236,6 +241,7 @@ export const VARIABLES = Object.freeze( [
 	// ve functions/_lib/csp-nonce.js – import by do API nástěnky zbytečně tahal middleware)
 	{ name: 'CSP_NONCE', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.SECURITY, toml: true },
 	{ name: 'CSP_SCRIPT_ATTRIBUTE_HASHES', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.SECURITY, toml: true },
+	{ name: 'BROWSER_REPORTS_ORIGIN', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.SECURITY, toml: true }, // [2026-12-23] příjem hlášení prohlížečů (ORIGIN_VARIABLE ve functions/_lib/browser-reports.js – import by do API nástěnky tahal příjem hlášení)
 	// [2026-12-04] zapisuje export jen se zapnutým přijímáním souborů (BUCKET_BINDING, ACCESS_VARIABLE a MAX_BYTES_VARIABLE
 	// ve functions/_lib/upload.js – import by do API nástěnky zbytečně tahal i relace)
 	{ name: 'UPLOADS', kind: VARIABLE_KINDS.BINDING, use: VARIABLE_USES.UPLOADS, toml: true },
@@ -256,9 +262,16 @@ export const VARIABLES = Object.freeze( [
 	{ name: 'ACTIVITYPUB_ACTOR', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.ACTIVITYPUB, toml: true },
 	{ name: 'ACTIVITYPUB_PRIVATE_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.ACTIVITYPUB, toml: false, preview: false },
 	{ name: 'ACTIVITYPUB_DELIVERY_TOKEN', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.ACTIVITYPUB, toml: false, preview: true },
-	// [2026-12-19] klíč servisního účtu Google pro Search Console (KEY_SECRET ve functions/_lib/dashboard-search-console.js – import
-	// by byl kruhový); JSON – začátek by byl jen {"type", ukáže se jen otisk
-	{ name: 'GOOGLE_SEARCH_CONSOLE_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.SEARCH_CONSOLE, toml: false, preview: false },
+	// [2026-12-19] klíč servisního účtu Google pro Search Console ([2026-12-22] KEY_SECRET ve functions/_lib/google-service-account.js);
+	// JSON – začátek by byl jen {"type", ukáže se jen otisk
+	{ name: GOOGLE_KEY_SECRET, kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.SEARCH_CONSOLE, toml: false, preview: false }, // [2026-12-22] check = checkServiceAccountKey() (rozbor obsahu bez jeho částí)
+	// [2026-12-22] API key Googlu pro PageSpeed Insights a Chrome UX Report (KEY_SECRET ve functions/_lib/dashboard-pagespeed.js – import
+	// by byl kruhový), [2026-12-23] i pro Google Safe Browsing (functions/_lib/safe-browsing.js); začátek klíče je vždy „AIza“, ukáže se
+	// začátek a konec jako u tokenů
+	{ name: 'GOOGLE_API_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.PAGESPEED, toml: false, preview: true },
+	{ name: 'INTERNET_ARCHIVE_ACCESS_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.INTERNET_ARCHIVE, toml: false, preview: true }, // [2026-12-23]
+	{ name: 'INTERNET_ARCHIVE_SECRET_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.INTERNET_ARCHIVE, toml: false, preview: true }, // [2026-12-23]
+	{ name: 'BING_WEBMASTER_API_KEY', kind: VARIABLE_KINDS.SECRET, use: VARIABLE_USES.BING_WEBMASTER, toml: false, preview: true }, // [2026-12-23] KEY_SECRET ve functions/_lib/bing-webmaster.js (import by do API nástěnky tahal Bing)
 ] );
 
 /** @type {RegExp} [2026-12-02] vazby a proměnné, které přidává Cloudflare samo (ASSETS = statické soubory webu) – v přehledu nejsou */
@@ -1775,7 +1788,7 @@ const isPermissionError = function ( /** @type {Object} */ error )
 */
 const variableCheck = function ( /** @type {String} */ name, /** @type {*} */ value, /** @type {Object} */ context )
 {
-	const { claims, settings, database, bucket, cloudflare, tokens, production } = context;
+	const { claims, settings, database, bucket, cloudflare, tokens, production } = context; // [2026-12-22] + googleKey (jen pro GOOGLE_KEY_SECRET)
 
 	switch ( name ) {
 		case R2_BINDING: // [2026-12-08] bucket přijímaných souborů – název porovná modul nástěnky s nastavením WordPressu
@@ -1834,6 +1847,8 @@ const variableCheck = function ( /** @type {String} */ name, /** @type {*} */ va
 		case 'EMAIL_SENDING_API_TOKEN': // [2026-12-08]
 		case 'DASHBOARD_GITHUB_TOKEN':
 			return tokens[ name ] ?? null;
+		case GOOGLE_KEY_SECRET: // [2026-12-22] { valid, serviceAccount, projectId } | { valid: false, problem, message } – checkServiceAccountKey()
+			return context.googleKey ?? null;
 		default:
 			return null;
 	}
@@ -1849,6 +1864,9 @@ const variableCheck = function ( /** @type {String} */ name, /** @type {*} */ va
 export const readVariables = async function ( /** @type {Object} */ env, /** @type {Object} */ claims, /** @type {Object} */ context )
 {
 	const { config = null, tokens = {}, cloudflare = null, settings, database = null, bucket = null } = context; // [2026-12-08] + bucket (readBucket())
+
+	/** @type {Object|null} [2026-12-22] rozbor GOOGLE_SEARCH_CONSOLE_KEY běžícího nasazení (null = chybí, nebo to není text) */
+	const googleKey = typeof env?.[ GOOGLE_KEY_SECRET ] === 'string' ? await checkServiceAccountKey( env[ GOOGLE_KEY_SECRET ] ) : null;
 
 	/** @type {Object|null} nastavení produkce (běžící nasazení na <projekt>.pages.dev je produkční) */
 	const production = config && !config.error ? config.production : null;
@@ -1921,7 +1939,7 @@ export const readVariables = async function ( /** @type {Object} */ env, /** @ty
 				binding: configured?.binding ?? null,
 			},
 			sync,
-			check: variableCheck( definition.name, value, { claims, settings, database, bucket, cloudflare, tokens, production } ),
+			check: variableCheck( definition.name, value, { claims, settings, database, bucket, cloudflare, tokens, production, googleKey } ),
 		} );
 	}
 	return {

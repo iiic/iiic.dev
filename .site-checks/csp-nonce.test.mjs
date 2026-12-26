@@ -4,6 +4,8 @@
 * prvky dostanou nonce. HTMLRewriter Cloudflare v Node není – handleRequest() dostane náhradu, která jen zaznamená
 * obsluhy prvků; ty se pak zavolají na testovacích prvcích. Skutečné přepsání HTML ověřuje wrangler pages dev (README
 * functions/, „Content-Security-Policy s nonce“).
+* [2026-12-23] + report-uri a report-to s příjmem hlášení prohlížečů (BROWSER_REPORTS_ORIGIN, functions/_lib/browser-reports.js).
+* [2026-12-26] + frame-ancestors z _headers zůstane vedle politiky s nonce.
 *
 * Spouští ho .site-checks/check-site.php (kontrola „testy-api“). Ručně: cd .site-checks && node --test csp-nonce.test.mjs
 *
@@ -20,8 +22,10 @@ import {
 	MODE_REPORT_ONLY,
 	MODE_VARIABLE,
 	NONCE_BYTES,
+	REPORTING_HEADER,
 	attributeHashesOf,
 	createNonce,
+	frameAncestorsOf,
 	handleRequest,
 	headersWithPolicy,
 	isHtmlResponse,
@@ -29,8 +33,10 @@ import {
 	modeOf,
 	needsNonce,
 	policyFor,
+	reportingEndpointsFor,
 	unconditionalRequest,
 } from '../functions/_lib/csp-nonce.js';
+import { ORIGIN_VARIABLE } from '../functions/_lib/browser-reports.js';
 
 const ORIGIN = 'https://web.example.cz';
 const HASH_A = 'sha256-cyUO1k+hAQiQKfd/8W24XDAtnBmAP8d8Xt+dJpcnxgI=';
@@ -108,6 +114,14 @@ test( 'politika: nonce + strict-dynamic, hashe jen s unsafe-hashes, styly self +
 	assert.deepEqual( directives[ 'object-src' ], [ "'none'" ] );
 	assert.deepEqual( directives[ 'base-uri' ], [ "'self'" ] );
 	assert.ok( !policyFor( 'N0nce==' ).includes( 'unsafe-hashes' ), 'bez hashů ani unsafe-hashes' );
+	assert.ok( !policy.includes( 'report-' ), 'bez příjmu hlášení ani report-uri a report-to' );
+} );
+
+test( '[2026-12-23] politika s příjmem hlášení: report-uri (Firefox) i report-to default', () => {
+	const policy = policyFor( 'N0nce==', [], ORIGIN + '/api/browser-reports' );
+	assert.ok( policy.endsWith( `; report-uri ${ ORIGIN }/api/browser-reports; report-to default` ), policy );
+	assert.equal( policyFor( 'N0nce==', [], '' ), policyFor( 'N0nce==' ) );
+	assert.equal( reportingEndpointsFor( ORIGIN + '/api/browser-reports' ), `default="${ ORIGIN }/api/browser-reports"` );
 } );
 
 test( 'stránky: složka, .html a adresa bez přípony; ne API, soubory ani POST', () => {
@@ -163,6 +177,31 @@ test( 'hlavičky stránky: politika podle režimu, bez validátorů a délky, os
 	assert.equal( report.get( 'Content-Security-Policy' ), null, 'jen jedna politika' );
 } );
 
+test( '[2026-12-26] frame-ancestors z politiky v _headers: víc politik, velikost písmen, první výskyt, bez opakování', () => {
+	const directives = ( value ) => frameAncestorsOf( new Headers( value === null ? {} : { 'Content-Security-Policy': value } ) );
+	assert.deepEqual( directives( null ), [] );
+	assert.deepEqual( directives( '' ), [] );
+	assert.deepEqual( directives( "script-src 'none'; report-uri /frame-ancestors" ), [] );
+	assert.deepEqual( directives( "frame-ancestors 'none'" ), [ "frame-ancestors 'none'" ] );
+	assert.deepEqual( directives( "default-src 'self' ;  Frame-Ancestors  'self'   https://a.example;frame-ancestors *" ), [ "frame-ancestors 'self' https://a.example" ] );
+	assert.deepEqual( directives( "frame-ancestors 'self', script-src x, frame-ancestors 'none', frame-ancestors 'self'" ), [ "frame-ancestors 'self'", "frame-ancestors 'none'" ] );
+	assert.deepEqual( directives( 'frame-ancestors' ), [ 'frame-ancestors' ], 'bez zdrojů = nikdo' );
+	assert.deepEqual( frameAncestorsOf( new Headers( { 'Content-Security-Policy-Report-Only': "frame-ancestors 'none'" } ) ), [], 'jen hlášená politika nic nezakazuje' );
+} );
+
+test( '[2026-12-26] hlavičky stránky se zákazem rámů: zůstane vynucovaný v obou režimech, ostatní direktivy z _headers ne', () => {
+	const original = new Headers( htmlResponse().headers );
+	original.set( 'Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; script-src 'none'" );
+	original.set( 'X-Frame-Options', 'DENY' );
+	const enforce = headersWithPolicy( original, MODE_ENFORCE, 'P' );
+	assert.equal( enforce.get( 'Content-Security-Policy' ), "P, frame-ancestors 'none'" );
+	assert.equal( enforce.get( 'X-Frame-Options' ), 'DENY' );
+	const report = headersWithPolicy( original, MODE_REPORT_ONLY, 'P' );
+	assert.equal( report.get( 'Content-Security-Policy-Report-Only' ), 'P' );
+	assert.equal( report.get( 'Content-Security-Policy' ), "frame-ancestors 'none'", 'zákaz rámů se nejen hlásí' );
+	assert.equal( headersWithPolicy( enforce, MODE_ENFORCE, 'Q' ).get( 'Content-Security-Policy' ), "Q, frame-ancestors 'none'", 'opakované použití nic nepřidá' );
+} );
+
 test( 'middleware: stránka dostane nonce v hlavičce i v prvcích', async () => {
 	const context = contextOf( '/o-csp-v-2020/', { headers: { 'If-None-Match': '"abc"' } } );
 	const response = await handleRequest( context, FakeRewriter );
@@ -189,6 +228,21 @@ test( 'middleware: stránka dostane nonce v hlavičce i v prvcích', async () =>
 	assert.equal( icon.attributes.nonce, undefined );
 } );
 
+test( '[2026-12-26] middleware: stránka povolení aplikace má politiku s nonce i zákaz rámů z _headers', async () => {
+	const page = () => {
+		const response = htmlResponse();
+		response.headers.set( 'Content-Security-Policy', "frame-ancestors 'none'" ); // \VARS\MICROPUB::CONSENT_HEADERS
+		return response;
+	};
+	const policies = ( await handleRequest( contextOf( '/povoleni-aplikace/', { response: page } ), FakeRewriter ) ).headers.get( 'Content-Security-Policy' ).split( ', ' );
+	assert.equal( policies.length, 2 );
+	assert.match( policies[0], /^script-src 'nonce-/ );
+	assert.equal( policies[1], "frame-ancestors 'none'" );
+	const report = await handleRequest( contextOf( '/povoleni-aplikace/', { env: { [ MODE_VARIABLE ]: MODE_REPORT_ONLY }, response: page } ), FakeRewriter );
+	assert.equal( report.headers.get( 'Content-Security-Policy' ), "frame-ancestors 'none'" );
+	assert.match( report.headers.get( 'Content-Security-Policy-Report-Only' ), /^script-src 'nonce-/ );
+} );
+
 test( 'middleware: režim jen hlásit, 404 i HEAD', async () => {
 	const report = await handleRequest( contextOf( '/', { env: { [ MODE_VARIABLE ]: MODE_REPORT_ONLY } } ), FakeRewriter );
 	assert.ok( report.headers.get( 'Content-Security-Policy-Report-Only' ).startsWith( "script-src 'nonce-" ) );
@@ -198,6 +252,18 @@ test( 'middleware: režim jen hlásit, 404 i HEAD', async () => {
 	assert.ok( notFound.headers.get( 'Content-Security-Policy' ) );
 	const head = await handleRequest( contextOf( '/', { method: 'HEAD', response: htmlResponse( { status: 200, body: null } ) } ), FakeRewriter );
 	assert.ok( head.headers.get( 'Content-Security-Policy' ) );
+	assert.equal( head.headers.get( REPORTING_HEADER ), null, 'bez příjmu hlášení ani Reporting-Endpoints' );
+} );
+
+test( '[2026-12-23] middleware s příjmem hlášení: Reporting-Endpoints jednou, politika hlásí na hlavní adresu', async () => {
+	const original = htmlResponse();
+	original.headers.set( REPORTING_HEADER, `default="${ ORIGIN }/api/browser-reports"` ); // stejná hodnota z _headers
+	const response = await handleRequest( contextOf( '/', { env: { [ MODE_VARIABLE ]: MODE_REPORT_ONLY, [ ORIGIN_VARIABLE ]: ORIGIN }, response: original } ), FakeRewriter );
+	assert.equal( response.headers.get( REPORTING_HEADER ), `default="${ ORIGIN }/api/browser-reports"` );
+	assert.ok( response.headers.get( 'Content-Security-Policy-Report-Only' ).endsWith( `report-uri ${ ORIGIN }/api/browser-reports; report-to default` ) );
+	const invalid = await handleRequest( contextOf( '/', { env: { [ MODE_VARIABLE ]: MODE_ENFORCE, [ ORIGIN_VARIABLE ]: 'http://web.example.cz' } } ), FakeRewriter );
+	assert.ok( !invalid.headers.get( 'Content-Security-Policy' ).includes( 'report-' ), 'jen https' );
+	assert.equal( invalid.headers.get( REPORTING_HEADER ), null );
 } );
 
 test( 'middleware: API, soubory, přesměrování a vypnutý režim projdou beze změny', async () => {

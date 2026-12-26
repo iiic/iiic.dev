@@ -11,7 +11,7 @@ ORPHANS:'data-d1-users-orphans',
 });
 const ROW_STATES=Object.freeze({LINKED:'linked',UNLINKED:'unlinked',ORPHAN:'orphan'});
 const ACTIONS=Object.freeze({PAIR:'pair',UNLINK:'unlink',REVOKE:'revoke'});
-const DIALOGIC_MODULES=['./dialogic/0.2.0/modules/string/hashCode.mjs','./dialogic/0.2.0/dialogic.mjs'];
+const DIALOGIC_MODULES=['./dialogic/0.2.1/modules/string/hashCode.mjs','./dialogic/0.2.1/dialogic.mjs'];
 const LOADED_ATTRIBUTE='data-module-loaded';
 const FAILED_ATTRIBUTE='data-module-failed';
 const CONFIRM_VALUE='yes';

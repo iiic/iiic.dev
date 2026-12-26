@@ -6,6 +6,8 @@
 # klíče (pwnedkeys.com), protokoly a šifry (TLS 1.3, zastaralé TLS 1.0/1.1, bez forward secrecy, slabé DH), přesměrování
 # http:// → https://, HSTS, záznamy CAA, certifikáty domény a subdomén v Certificate Transparency (Cert Spotter – vydané
 # cizí CA = možné zneužití domény), registraci domény (RDAP – expirace, pozastavení, DNSSEC) a /.well-known/security.txt.
+# [2026-12-23] Na Cloudflare Pages i Google Safe Browsing vlastního webu (úvodní stránka a stránky ze sitemapy) přes Pages
+# Function /api/safe-browsing – klíč GOOGLE_API_KEY je v tajných proměnných projektu Pages, sem se nedává; nález je chyba.
 #
 # Nic nezveřejňuje a zveřejnění webu neblokuje – stav certifikátu nezávisí na commitu. Chyba (např. certifikát vyprší do
 # 14 dní, je zneplatněný, jeho klíč unikl, doména propadá) ukončí běh chybou a GitHub pošle e-mail (u plánovaných běhů
@@ -16,7 +18,8 @@
 # - proměnná DDT_TLS_HOSTS: další domény ke kontrole oddělené mezerou (např. subdomény s jinými službami),
 # - proměnná DDT_TLS_CAS: další certifikační autority, které pro doménu smí vydávat (domény ze záznamu CAA, např. sectigo.com)
 #   – jinak se jejich certifikáty v Certificate Transparency hlásí jako podezřelé,
-# - proměnná DDT_TLS_SKIP_SERVICES = true: bez služeb třetích stran (Cert Spotter, pwnedkeys.com, rdap.org, hstspreload.org),
+# - proměnná DDT_TLS_SKIP_SERVICES = true: bez služeb třetích stran (Cert Spotter, pwnedkeys.com, rdap.org, hstspreload.org,
+#   Google Safe Browsing),
 # - tajná hodnota CERTSPOTTER_API_TOKEN: API klíč sslmate.com – bez něj Cert Spotter povolí 100 dotazů za hodinu, na běh stačí.
 # GitHub plánované workflow vypne, když se v repozitáři 60 dní nic nepushne (export pushuje, takže obvykle ne) – pak ho
 # zapněte v Actions → Kontrola certifikátů a TLS → Enable workflow.

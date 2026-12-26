@@ -1,4 +1,4 @@
-const DIALOGIC_MODULES=['./dialogic/0.2.0/modules/string/hashCode.mjs','./dialogic/0.2.0/dialogic.mjs'];
+const DIALOGIC_MODULES=['./dialogic/0.2.1/modules/string/hashCode.mjs','./dialogic/0.2.1/dialogic.mjs'];
 const SETTINGS_ELEMENT_ID='ddt-dulezite-upozorneni-nastaveni';
 const RENDERING_JAVASCRIPT='javascript';
 const LOADED_ATTRIBUTE='data-module-loaded';

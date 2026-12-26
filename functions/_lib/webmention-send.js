@@ -378,11 +378,14 @@ const decodeEntities = ( /** @type {String} */ text ) => text.replace( /&(?:#(\d
 	return code > 0 && code <= 0x10ffff ? String.fromCodePoint( code ) : match;
 } );
 
-/** @type {RegExp} prvky, jejichž obsah není HTML (text i s „<a rel=webmention>“ uvnitř se nepočítá) */
-const RAW_TEXT_ELEMENTS = /<(script|style|template|textarea|title|xmp|iframe|noembed|noframes|plaintext)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+// [2026-12-26] Oba výrazy najdou i značku, která nekončí (konec stránky nebo neuzavřená uvozovka), a hledání pokračuje až za ní.
+// Dřív se u ní vracely na další znak a stránka plná „<a “ se četla v čase s druhou mocninou délky: 128 kB pět vteřin, 1 MB minuty.
 
-/** @type {RegExp} začátek prvku <a> nebo <link> s atributy */
-const LINK_TAG = /<(a|link)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+/** @type {RegExp} prvky, jejichž obsah není HTML (text i s „<a rel=webmention>“ uvnitř se nepočítá) */
+const RAW_TEXT_ELEMENTS = /<(script|style|template|textarea|title|xmp|iframe|noembed|noframes|plaintext)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*(?:>[\s\S]*?(?:<\/\1\s*>|$)|$|(?=["']))/gi;
+
+/** @type {RegExp} začátek prvku <a> nebo <link> s atributy; třetí skupina je prázdná, když značka nekončí */
+const LINK_TAG = /<(a|link)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)(>|$|(?=["']))/gi;
 
 /** @type {RegExp} atribut (název, hodnota v uvozovkách, apostrofech nebo bez nich) */
 const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -399,6 +402,9 @@ export const webmentionHrefOf = function ( /** @type {String} */ html )
 	const text = String( html ).replace( /<!--[\s\S]*?(?:-->|$)/g, ' ' ).replace( RAW_TEXT_ELEMENTS, ' ' );
 
 	for ( const tag of text.matchAll( LINK_TAG ) ) {
+		if ( tag[ 3 ] === '' ) {
+			continue;
+		}
 
 		/** @type {Map<String, String>} první výskyt atributu platí (HTML) */
 		const attributes = new Map();

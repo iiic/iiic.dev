@@ -1,0 +1,20 @@
+# [2026-12-26] Úmyslné chyby ve workflow pro kontrolu CodeQL: na řádcích s poznámkou „CodeQL: pravidlo“ musí analýza to pravidlo
+# najít (podrobně .github/codeql/control/api.js). GitHub spouští jen soubory ve složce .github/workflows, tento tedy nikdy
+# neběží. CodeQL ho čte, protože prochází i .github/reusable_workflows. Pro jistotu je úloha ještě vypnutá (if: false).
+
+name: Úmyslné chyby pro CodeQL (nespouští se)
+
+on:
+  issue_comment:
+  pull_request_target:
+
+jobs:
+  control:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7 # CodeQL: actions/untrusted-checkout/critical
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: npm ci
+      - run: echo "${{ github.event.comment.body }}" # CodeQL: actions/code-injection/critical

@@ -1,8 +1,15 @@
-# Hlavičky pro Cloudflare Pages. Soubor vytváří export „Vygenerovat statické soubory“ šablony domdocument-template
-# z dat ve WordPressu. Ruční změny další export přepíše.
+# Hlavička Cache-Control pro Cloudflare Pages. Soubor vytváří export „Vygenerovat statické soubory“ šablony domdocument-template
+# z pravidel ve WordPressu (Nástroje → Cache statického webu). Ruční změny další export přepíše.
+# Na adresu platí poslední pravidlo, které na ni pasuje („! Cache-Control“ odebere hodnotu z pravidel výš).
+# Typ obsahu (Content-Type) nastavují jen některá pravidla – platí poslední z nich, ostatním souborům ho dává Cloudflare podle přípony.
+
+# Odkazy na přístupové klíče pro správce hesel – typ JSON
+/.well-known/passkey-endpoints
+  Content-Type: application/json
 
 # Fediverzum (ActivityPub): typ obsahu profilu, článků, WebFingeru a NodeInfo – servery fediverza jiný typ odmítnou.
 /activitypub/*
+  ! Content-Type
   Content-Type: application/activity+json
   Access-Control-Allow-Origin: *
 

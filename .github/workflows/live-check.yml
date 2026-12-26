@@ -1,0 +1,78 @@
+# [2026-12-26] Kontrola živého webu po nasazení. Že nasazení skončilo bez chyby, ještě neznamená, že web funguje a že je venku
+# opravdu poslední verze. Skript .site-checks/live-check.mjs proto stáhne stránky z internetu a porovná je s commitem.
+#
+# Kdy běží:
+# - po dokončení workflow „Kontroly a zveřejnění statického webu“ (site-checks.yml) na výchozí větvi – tedy po nasazení,
+# - ručně: Actions → Kontrola živého webu → Run workflow, i se všemi soubory webu (např. po změně nastavení Cloudflare).
+#
+# Ověří úvodní stránku, nejnovější článek a co načítají, změněné a smazané stránky, RSS, sitemapu, service worker, stránku 404,
+# že na webu nejsou soubory repozitáře, a na Cloudflare Pages i hlavičky z _headers, Content-Security-Policy s nonce a API
+# s databází D1. Jen čte, nic nemění. Co nesedí hned po nasazení, zkouší znovu nejvýš 3 minuty.
+#
+# Web nevrací na předchozí verzi. Chyba ukončí běh chybou a GitHub pošle e-mail, varování jsou v souhrnu běhu (Actions → běh
+# → Summary). Co s nálezem, popisuje .site-checks/README.md, sekce „Kontrola živého webu“.
+#
+# Tajné hodnoty ani nastavení nepotřebuje. Soubor pochází ze šablony domdocument-template
+# (static-export/repository/.github/workflows/live-check.yml). Export „Vygenerovat statické soubory“ ho kopíruje do
+# repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Kontrola živého webu
+
+on:
+  workflow_run:
+    workflows: [ 'Kontroly a zveřejnění statického webu' ] # name: ze site-checks.yml
+    types: [ completed ]
+  workflow_dispatch:
+    inputs:
+      vse:
+        description: 'Porovnat všechny soubory webu, ne jen vzorek změněných'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-check
+  cancel-in-progress: true # novější nasazení ověří novější běh
+
+jobs:
+  live:
+    name: Živý web
+    # Po site-checks.yml jen po úspěšném běhu z pushe nebo ručního spuštění na výchozí větvi tohoto repozitáře (ne pull
+    # request ani fork) – jen tehdy se web nasazuje.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Stažení nasazeného commitu a jeho předchůdce
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }} # nasazený commit, i když je ve větvi mezitím novější
+          fetch-depth: 2 # předchozí commit kvůli seznamu změněných a smazaných souborů
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Testy kontroly (bez internetu)
+        run: node --test .site-checks/live-check.test.mjs
+
+      - name: Kontrola živého webu
+        run: |
+          if [ "$VSE" = true ]; then
+            node .site-checks/live-check.mjs --all
+          else
+            node .site-checks/live-check.mjs
+          fi
+        env:
+          VSE: ${{ inputs.vse }}

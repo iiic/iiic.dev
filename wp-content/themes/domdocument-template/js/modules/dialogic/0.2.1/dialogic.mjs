@@ -43,11 +43,7 @@ const alreadyPreloaded=document.querySelectorAll('link[href]');
 const preloadedHrefList=new Set();
 alreadyPreloaded.forEach(function(link)
 {
-const href=link.getAttribute('href');
-if(href){
-const url=DialogicInternal.getAbsoluteUrl(href);
-preloadedHrefList.add(url.href);
-}
+preloadedHrefList.add(link.href);
 });
 DialogicInternal.addLinksIntoHead(resources,rel,preloadedHrefList);
 }
@@ -928,7 +924,7 @@ Dialogic.showDialogsFromQueue();
  * @class
  * @extends DialogicInternal
  * @implements {Classes.Dialogic}
- * @version 0.2
+ * @version 0.2.1
  * @since Q4 2026
  * @file dialogic.mjs
  * @license CC-BY-SA-4.0

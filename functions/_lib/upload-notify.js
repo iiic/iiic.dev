@@ -771,7 +771,7 @@ export const webhookRequest = function ( /** @type {Object} */ settings, /** @ty
 			break;
 		default:
 			body = {
-				event: WEBHOOK_EVENT,
+				event: message.event ?? WEBHOOK_EVENT, // [2026-12-23] i nová objednávka e-shopu (functions/_lib/orders.js)
 				test: message.test,
 				site: { name: settings.siteName, url: settings.siteUrl },
 				title: message.title,
@@ -948,7 +948,7 @@ export const pushPayload = function ( /** @type {Object} */ settings, /** @type 
 {
 
 	/** @type {Object} */
-	const data = { title: truncate( message.title, 120 ), body: message.short, url: message.url || '', icon: settings.iconUrl || '', tag: PUSH_TAG, count: message.count, test: message.test, time };
+	const data = { title: truncate( message.title, 120 ), body: message.short, url: message.url || '', icon: settings.iconUrl || '', tag: message.tag ?? PUSH_TAG, count: message.count, test: message.test, time };
 
 	/** @type {Uint8Array} */
 	let bytes = textEncoder.encode( JSON.stringify( data ) );

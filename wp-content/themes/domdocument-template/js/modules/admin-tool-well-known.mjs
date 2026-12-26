@@ -1,5 +1,5 @@
 const SETTINGS_ELEMENT_ID='ddt-well-known-settings';
-const DIALOGIC_MODULES=['./dialogic/0.2.0/modules/string/hashCode.mjs','./dialogic/0.2.0/dialogic.mjs'];
+const DIALOGIC_MODULES=['./dialogic/0.2.1/modules/string/hashCode.mjs','./dialogic/0.2.1/dialogic.mjs'];
 const LOADED_ATTRIBUTE='data-module-loaded';
 const FAILED_ATTRIBUTE='data-module-failed';
 const CONFIRM_VALUE='yes';
@@ -135,6 +135,10 @@ class WellKnownForm{
 #lintErrors=[];
 #initial='';
 #submitting=false;
+#helpRow;
+#helpCase;
+#helpBlocks=new Map();
+#helpKey=null;
 constructor(form)
 {
 this.#form=form;
@@ -144,6 +148,8 @@ this.#content=document.getElementById(settings.ids.content);
 this.#preview=document.getElementById(settings.ids.preview);
 this.#lintNotice=document.getElementById(settings.ids.lintNotice);
 this.#nameList=document.getElementById(settings.ids.nameList);
+this.#helpRow=document.getElementById(settings.ids.helpRow);
+this.#helpCase=document.getElementById(settings.ids.helpCase);
 }
 start()
 {
@@ -158,8 +164,14 @@ this.#nameOptions=[...this.#nameList.options];
 this.#filterNames();
 this.#folder.addEventListener('input',()=>this.#filterNames());
 }
+this.#setupHelp();
+this.#content.addEventListener('input',()=>this.#updateInsertButtons());
 for(const input of[this.#folder,this.#name]){
-input.addEventListener('input',()=>this.#updatePreview());
+input.addEventListener('input',()=>
+{
+this.#updatePreview();
+this.#updateHelp();
+});
 input.addEventListener('change',()=>setTimeout(()=>this.#setupEditor()));
 }
 this.#form.addEventListener('submit',()=>
@@ -230,10 +242,144 @@ this.#showLintErrors();
 }
 this.#editor=codeEditor.initialize(this.#content,{codemirror});
 this.#editor.codemirror.on('blur',()=>this.#showLintErrors());
+this.#editor.codemirror.on('change',()=>this.#updateInsertButtons());
 if(cursor){
 this.#editor.codemirror.focus();
 this.#editor.codemirror.setCursor(cursor);
 }
+}
+#setupHelp()
+{
+if(!this.#helpRow){
+return;
+}
+for(const block of this.#helpRow.querySelectorAll('['+settings.attributes.help+']')){
+const key=block.getAttribute(settings.attributes.help)??'';
+this.#helpBlocks.set(key,block);
+if(!block.hidden){
+this.#helpKey=key;
+}
+}
+for(const button of this.#helpRow.querySelectorAll('['+settings.attributes.insert+']')){
+button.parentElement.hidden=false;
+}
+this.#helpRow.addEventListener('click',(event)=>
+{
+const button=event.target instanceof Element?event.target.closest('button'):null;
+const block=button?.closest('['+settings.attributes.help+']');
+const sample=block?.querySelector('.'+settings.classes.helpSample);
+const status=block?.querySelector('.'+settings.classes.helpStatus)??null;
+if(!sample){
+return;
+}
+if(button.hasAttribute(settings.attributes.insert)){
+this.#insertSample(sample.textContent??'',status);
+}else if(button.hasAttribute(settings.attributes.copy)){
+this.#copySample(sample,status);
+}
+});
+this.#updateHelp();
+this.#updateInsertButtons();
+}
+#findHelp(folder,name)
+{
+const candidates=name!==''?[joinPath(folder,name)]:[];
+if(folder!==''){
+const first=folder.split('/')[0];
+candidates.push(first+settings.helpFolderSuffix,first);
+}
+for(const candidate of candidates){
+if(this.#helpBlocks.has(candidate)){
+return[candidate,false];
+}
+const lowercase=candidate.toLowerCase();
+for(const key of this.#helpBlocks.keys()){
+if(key.toLowerCase()===lowercase){
+return[key,true];
+}
+}
+}
+return null;
+}
+#updateHelp()
+{
+if(!this.#helpRow){
+return;
+}
+const found=this.#findHelp(normalizeFolder(this.#folder.value),this.#name.value.trim());
+const key=found?found[0]:null;
+this.#helpRow.hidden=key===null;
+if(this.#helpCase){
+this.#helpCase.hidden=!found?.[1];
+if(found?.[1]){
+this.#helpCase.textContent=text('helpCase','/'+settings.directory+'/'+key);
+}
+}
+if(key===this.#helpKey){
+return;
+}
+this.#helpKey=key;
+for(const[blockKey,block]of this.#helpBlocks){
+block.hidden=blockKey!==key;
+}
+if(key!==null&&this.#contentValue().trim()===''){
+this.#helpBlocks.get(key).open=true;
+}
+}
+#contentValue()
+{
+return this.#editor?this.#editor.codemirror.getValue():this.#content.value;
+}
+#updateInsertButtons()
+{
+if(!this.#helpRow){
+return;
+}
+const filled=this.#contentValue().trim()!=='';
+for(const button of this.#helpRow.querySelectorAll('['+settings.attributes.insert+']')){
+button.classList.toggle(settings.classes.disabled,filled);
+button.setAttribute('aria-disabled',filled?'true':'false');
+}
+}
+#insertSample(sample,status)
+{
+if(this.#contentValue().trim()!==''){
+this.#announce(status,text('helpNotEmpty'));
+return;
+}
+if(this.#editor){
+this.#editor.codemirror.setValue(sample);
+this.#editor.codemirror.focus();
+}else{
+this.#content.value=sample;
+this.#content.focus();
+}
+this.#updateInsertButtons();
+this.#announce(status,text('helpInserted'));
+}
+async #copySample(sample,status)
+{
+try{
+await navigator.clipboard.writeText(sample.textContent??'');
+this.#announce(status,text('helpCopied'));
+}catch{
+const range=document.createRange();
+range.selectNodeContents(sample);
+window.getSelection()?.removeAllRanges();
+window.getSelection()?.addRange(range);
+this.#announce(status,text('helpCopyFailed'));
+}
+}
+#announce(status,message)
+{
+if(!status){
+return;
+}
+status.textContent='';
+requestAnimationFrame(()=>
+{
+status.textContent=message;
+});
 }
 #showLintErrors()
 {

@@ -10,6 +10,9 @@
 --ddt-analytics-border: #dcdcde;
 --ddt-analytics-up: #006c10;
 --ddt-analytics-down: #b32d2e;
+--ddt-analytics-good: #006c10;
+--ddt-analytics-ni: #8a5a00;
+--ddt-analytics-poor: #b32d2e;
 }
 .ddt-analytics
 code{
@@ -476,8 +479,27 @@ dd{
 margin:0;
 overflow-wrap:anywhere;
 }
+.ddt-analytics-rating{
+white-space:nowrap;
+}
+.ddt-analytics-rating.is-good{
+color: var(--ddt-analytics-good);
+}
+.ddt-analytics-rating.is-ni{
+color: var(--ddt-analytics-ni);
+}
+.ddt-analytics-rating.is-poor{
+color: var(--ddt-analytics-poor);
+}
+.ddt-analytics-table
+.ddt-analytics-rating{
+font-weight:600;
+}
 @media
 (forced-colors:active){
+.ddt-analytics-rating{
+color:CanvasText;
+}
 .ddt-analytics-chart-bar,
 .ddt-analytics-chart-marker,
 .ddt-analytics-ranking

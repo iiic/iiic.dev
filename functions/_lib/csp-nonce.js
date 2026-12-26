@@ -29,6 +29,8 @@
 *                                (\FUNCTIONS\TEMPLATE\verifiedModuleScript(): onload / onerror zapíše výsledek načtení)
 *                                a nonce na obsluhu události v atributu nepůsobí – bez hashe s 'unsafe-hashes' by je
 *                                politika zablokovala a moduly, které na výsledek čekají (Dialogic na webu), by se nespustily.
+*   BROWSER_REPORTS_ORIGIN       [2026-12-23] hlavní adresa webu se zapnutým příjmem hlášení prohlížečů – politika dostane
+*                                report-uri a report-to a stránka hlavičku Reporting-Endpoints (functions/_lib/browser-reports.js)
 *
 * Politika (policyFor()) – „strict CSP“ podle web.dev/articles/strict-csp:
 *   script-src 'nonce-…' 'strict-dynamic' 'unsafe-hashes' 'sha256-…' https: 'unsafe-inline'
@@ -43,11 +45,28 @@
 *     Atributy style="…" v obsahu (bloky WordPressu) zůstávají povolené.
 *   object-src 'none'; base-uri 'self'
 *     Bez pluginů (<object>, <embed>) a bez cizího <base>, který by přesměroval relativní adresy skriptů s nonce.
+*   report-uri https://doména/api/browser-reports; report-to default
+*     [2026-12-23] Jen se zapnutým příjmem hlášení (proměnná BROWSER_REPORTS_ORIGIN, functions/_lib/browser-reports.js):
+*     porušení politiky hlásí prohlížeč na /api/browser-reports – Chrome, Edge a Safari přes report-to (koncový bod default
+*     z hlavičky Reporting-Endpoints, kterou stránce dá i tahle Function – nespoléhá na _headers), Firefox přes report-uri
+*     (report-to nezná; prohlížeč, který zná oboje, report-uri ignoruje). V režimu jen hlásit tak porušení nekončí jen
+*     v konzoli – nástroj Hlášení prohlížečů ve WordPressu je sečte.
+*
+* Politika ze souboru _headers: [2026-12-26] zůstane z ní frame-ancestors (kdo smí stránku vložit do rámu – frameAncestorsOf())
+* jako další samostatná politika, vždy vynucovaná, i v režimu jen hlásit. Export ji dává stránkám povolení aplikace a návratu
+* z přihlášení ('none' – clickjacking). Dřív zmizela s celou hlavičkou a platilo jen frame-ancestors z pravidla zóny
+* (X-Frame-Options prohlížeč vedle frame-ancestors nepoužije). Ostatní direktivy z _headers se dál zahodí: script-src nebo
+* default-src bez nonce by zablokovaly skripty a styly stránky.
 *
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
 * statického webu – upravovat ho ve šabloně. Testy: .site-checks/csp-nonce.test.mjs. Popis: functions/README.md,
 * „Content-Security-Policy s nonce“.
 */
+
+import { ENDPOINT_NAME, reportUrlOf } from './browser-reports.js';
+
+/** @type {String} [2026-12-23] hlavička s koncovými body Reporting API (report-to v politice na ni odkazuje) */
+export const REPORTING_HEADER = 'Reporting-Endpoints';
 
 /** @type {String} proměnná s režimem (\VARS\STATIC_EXPORT::CSP_MODE_VARIABLE) */
 export const MODE_VARIABLE = 'CSP_NONCE';
@@ -66,6 +85,9 @@ export const HEADERS = Object.freeze( {
 	[ MODE_REPORT_ONLY ]: 'Content-Security-Policy-Report-Only',
 	[ MODE_ENFORCE ]: 'Content-Security-Policy',
 } );
+
+/** @type {String} [2026-12-26] direktiva, kterou určuje _headers, ne politika s nonce – kdo smí stránku vložit do rámu */
+const FRAME_ANCESTORS = 'frame-ancestors';
 
 /** @type {Number} náhodných bajtů nonce (128 bitů – web.dev doporučuje aspoň 128) */
 export const NONCE_BYTES = 16;
@@ -115,8 +137,11 @@ export const createNonce = function ()
 	return btoa( String.fromCharCode( ...bytes ) );
 };
 
-/** @returns {String} hodnota hlavičky Content-Security-Policy (popis direktiv v úvodu souboru) */
-export const policyFor = function ( /** @type {String} */ nonce, /** @type {Array.<String>} */ attributeHashes = [] )
+/**
+* @param {String} reportUrl [2026-12-23] adresa příjmu hlášení (reportUrlOf()), '' = bez report-uri a report-to
+* @returns {String} hodnota hlavičky Content-Security-Policy (popis direktiv v úvodu souboru)
+*/
+export const policyFor = function ( /** @type {String} */ nonce, /** @type {Array.<String>} */ attributeHashes = [], /** @type {String} */ reportUrl = '' )
 {
 	const nonceSource = `'nonce-${ nonce }'`;
 	const hashSources = attributeHashes.length ? [ "'unsafe-hashes'", ...attributeHashes.map( ( hash ) => `'${ hash }'` ) ] : [];
@@ -126,8 +151,12 @@ export const policyFor = function ( /** @type {String} */ nonce, /** @type {Arra
 		[ 'style-src-attr', "'unsafe-inline'" ],
 		[ 'object-src', "'none'" ],
 		[ 'base-uri', "'self'" ],
+		...( reportUrl !== '' ? [ [ 'report-uri', reportUrl ], [ 'report-to', ENDPOINT_NAME ] ] : [] ),
 	].map( ( directive ) => directive.join( ' ' ) ).join( '; ' );
 };
+
+/** @returns {String} [2026-12-23] hodnota hlavičky REPORTING_HEADER pro adresu příjmu hlášení */
+export const reportingEndpointsFor = ( /** @type {String} */ reportUrl ) => `${ ENDPOINT_NAME }="${ reportUrl }"`;
 
 /** @returns {Boolean} požadavek na stránku: GET / HEAD mimo API, adresa složky (/…/), souboru .html nebo bez přípony */
 export const isPageRequest = function ( /** @type {Request} */ request )
@@ -163,13 +192,28 @@ export const needsNonce = function ( /** @type {?String} */ rel )
 	return String( rel ?? '' ).toLowerCase().split( /\s+/ ).some( ( value ) => NONCED_LINK_RELS.includes( value ) );
 };
 
-/** @returns {Headers} hlavičky stránky s nonce: bez FILE_RESPONSE_HEADERS, s politikou v hlavičce podle režimu */
+/**
+* [2026-12-26] Direktivy frame-ancestors z vynucované politiky, kterou stránka dostala z _headers. Politik může být víc (odděluje
+* je čárka) a platí všechny, v jedné politice platí jen první výskyt direktivy.
+* @returns {Array.<String>} direktivy bez opakování, [] = žádná
+*/
+export const frameAncestorsOf = function ( /** @type {Headers} */ headers )
+{
+	const directives = ( headers.get( HEADERS[ MODE_ENFORCE ] ) ?? '' ).split( ',' )
+		.map( ( policy ) => policy.split( ';' ).map( ( directive ) => directive.trim().split( /\s+/ ) ).find( ( [ name ] ) => name.toLowerCase() === FRAME_ANCESTORS ) )
+		.filter( Boolean )
+		.map( ( [ , ...sources ] ) => [ FRAME_ANCESTORS, ...sources ].join( ' ' ) );
+	return [ ...new Set( directives ) ];
+};
+
+/** @returns {Headers} hlavičky stránky s nonce: bez FILE_RESPONSE_HEADERS, s politikou v hlavičce podle režimu a [2026-12-26] s frame-ancestors z _headers */
 export const headersWithPolicy = function ( /** @type {Headers} */ original, /** @type {String} */ mode, /** @type {String} */ policy )
 {
 	const headers = new Headers( original );
 	FILE_RESPONSE_HEADERS.forEach( ( name ) => headers.delete( name ) );
-	Object.values( HEADERS ).forEach( ( name ) => headers.delete( name ) ); // politiku posílá jen tahle Function (jedna, s aktuálním nonce)
+	Object.values( HEADERS ).forEach( ( name ) => headers.delete( name ) ); // politiku pro skripty a styly posílá jen tahle Function (jedna, s aktuálním nonce)
 	headers.set( HEADERS[ mode ], policy );
+	frameAncestorsOf( original ).forEach( ( directive ) => headers.append( HEADERS[ MODE_ENFORCE ], directive ) ); // [2026-12-26] další politika vedle té s nonce, prohlížeč dodrží obě
 	return headers;
 };
 
@@ -188,7 +232,11 @@ export const handleRequest = async function ( /** @type {Object} */ context, /**
 		return response;
 	}
 	const nonce = createNonce();
-	const headers = headersWithPolicy( response.headers, mode, policyFor( nonce, attributeHashesOf( context.env ) ) );
+	const reportUrl = reportUrlOf( context.env ); // [2026-12-23] příjem hlášení prohlížečů ('' = vypnutý)
+	const headers = headersWithPolicy( response.headers, mode, policyFor( nonce, attributeHashesOf( context.env ), reportUrl ) );
+	if ( reportUrl !== '' ) {
+		headers.set( REPORTING_HEADER, reportingEndpointsFor( reportUrl ) ); // stejnou hodnotu dává _headers – set ji nezdvojí
+	}
 	const addNonce = { element: ( element ) => { element.setAttribute( NONCE_ATTRIBUTE, nonce ); } };
 	const addLinkNonce = {
 		element: ( element ) =>

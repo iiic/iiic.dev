@@ -301,6 +301,33 @@ test( 'pingback: parametry bez typu, CDATA a číselné entity', () => {
 		method: 'pingback.ping',
 		params: [ 'https://a.example/?x=1&y=2', 'https://b.example/<&>' ],
 	} );
+	assert.deepEqual( parseMethodCall( '\n<?xml version="1.0"?>\n\t<methodCall>\n<methodName>\n\tpingback.ping\n</methodName>\n<params>\n<param>\n\t<value>\n<string>a</string>\n</value>\n</param>\n<param><value></value></param>\n</params>\n</methodCall>\n' ), {
+		method: 'pingback.ping',
+		params: [ 'a', '' ],
+	}, 'mezery a zalomení mezi značkami' );
+	for ( const name of [ '', ' ', 'x'.repeat( 101 ) ] ) {
+		assert.throws( () => parseMethodCall( `<methodCall><methodName>${ name }</methodName></methodCall>` ), { code: FAULTS.INVALID_REQUEST }, `methodName „${ name.slice( 0, 5 ) }“` );
+	}
+} );
+
+test( 'pingback: rozbor úmyslně připravené zprávy trvá úměrně její délce', () => { // [2026-12-26] výrazy s „\s*“ rostly s druhou mocninou délky (našel CodeQL)
+	const messages = {
+		'samé tabulátory': '\t'.repeat( 200000 ),
+		'tabulátory za hlavičkou XML': '<?xml version="1.0"?>' + '\t'.repeat( 200000 ),
+		'tabulátory v názvu metody': '<methodCall><methodName>;' + '\t'.repeat( 200000 ) + '</methodCall>',
+		'neukončené parametry': '<methodCall><methodName>a</methodName>' + '<param><value>a'.repeat( 60000 ) + '</methodCall>',
+		'neukončené hodnoty': '<methodCall><methodName>a</methodName><param><value>' + '</value>\t'.repeat( 60000 ) + '</methodCall>',
+		'neukončené typy': '<methodCall><methodName>a</methodName><param><value><string>' + '</string>\t'.repeat( 60000 ) + '</value></param></methodCall>',
+	};
+	for ( const [ label, message ] of Object.entries( messages ) ) {
+		const start = performance.now();
+		try {
+			parseMethodCall( message );
+		} catch ( error ) {
+			assert.ok( [ FAULTS.PARSE_ERROR, FAULTS.INVALID_REQUEST ].includes( error.code ), label );
+		}
+		assert.ok( performance.now() - start < 1000, `${ label }: ${ Math.round( performance.now() - start ) } ms` );
+	}
 } );
 
 // -----------------------------------------------------------------------------------------------------------------------------

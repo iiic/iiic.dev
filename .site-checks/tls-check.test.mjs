@@ -26,6 +26,7 @@ import {
 	parseCrl, findInCrl, verifySignature, ocspRequestOf, parseOcspResponse, revocationOf,
 	expiryLevel, caaDomainsOf, evaluateCaa, platformOf, parseHsts, parseSecurityTxt,
 	normalizeHost, splitHost, wwwVariant, registrableDomain, readRepository, handshake, chainOf, isTrustAnchor,
+	safeBrowsingFindings,
 } from './tls-check.mjs';
 
 const DAY = 86400000;
@@ -350,4 +351,33 @@ test( 'spojení TLS s místním serverem: neúplný řetězec, doplnění kořen
 
 test( 'úrovně hlášení', () => {
 	assert.deepEqual( [ ERROR, WARNING, NOTICE, INFO ], [ 'error', 'warning', 'notice', 'info' ], 'odpovídají příkazům anotací GitHub Actions' );
+} );
+
+// [2026-12-23] Google Safe Browsing vlastního webu (odpovědi Pages Function /api/safe-browsing po částech)
+test( 'Google Safe Browsing: nález, čistý web, chybějící klíč, Function není', () => {
+	const part = ( matches, extra = {} ) => ( { status: 200, data: { version: 1, origin: 'https://web.example.cz', sitemap: true, part: 0, parts: 1, total: 3, checked: 3, invalid: 0, matches, ...extra } } );
+
+	const clean = safeBrowsingFindings( [ part( [] ) ] );
+	assert.deepEqual( clean.map( ( item ) => item.level ), [ INFO ] );
+	assert.match( clean[ 0 ].message, /bez nálezu – 3 adresy \(úvodní stránka a stránky ze sitemapy\)/ );
+
+	const found = safeBrowsingFindings( [
+		part( [], { parts: 2, total: 250, checked: 200 } ),
+		part( [ { url: 'https://web.example.cz/upload/x/', threats: [ 'MALWARE', 'SOCIAL_ENGINEERING' ] } ], { part: 1, parts: 2, total: 250, checked: 50 } ),
+	] );
+	assert.deepEqual( found.map( ( item ) => item.level ), [ ERROR ] );
+	assert.match( found[ 0 ].message, /1 stránku webu jako nebezpečné: https:\/\/web\.example\.cz\/upload\/x\/ \(malware, phishing \/ podvod\)/ );
+
+	const partial = safeBrowsingFindings( [ part( [], { parts: 12, total: 2400, checked: 200 } ) ] );
+	assert.deepEqual( partial.map( ( item ) => item.level ), [ NOTICE, INFO ] );
+
+	assert.equal( safeBrowsingFindings( [ { status: 503, data: { error: 'safe-browsing-key-missing', message: 'chybí' } } ] )[ 0 ].level, NOTICE );
+	const disabled = safeBrowsingFindings( [ { status: 503, data: { error: 'safe-browsing-api-disabled', message: 'it is disabled' } } ] );
+	assert.equal( disabled[ 0 ].level, WARNING );
+	assert.match( disabled[ 0 ].message, /Safe Browsing API/ );
+	assert.equal( safeBrowsingFindings( [ { status: 502, data: { error: 'safe-browsing-quota', message: 'Quota exceeded' } } ] )[ 0 ].level, WARNING );
+	assert.equal( safeBrowsingFindings( [ { status: 0, data: { error: 'request', message: 'ECONNRESET' } } ] )[ 0 ].level, WARNING );
+	const missing = safeBrowsingFindings( [ { status: 404, data: null } ] );
+	assert.equal( missing[ 0 ].level, NOTICE );
+	assert.match( missing[ 0 ].message, /nemá Pages Function/ );
 } );

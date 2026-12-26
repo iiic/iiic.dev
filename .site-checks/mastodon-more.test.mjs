@@ -121,6 +121,10 @@ test( 'příspěvek s obrázkem: nahrání, popis, zveřejnění, soubor po čá
 	assert.ok( ![ ...bucket.objects.values() ][ 0 ].bytes.includes( 'TAJNE' ) );
 	assert.equal( ( await state.api( 'PUT', `v1/media/${ uploaded.id }`, { description: 'Kočka' } ) ).description, 'Kočka' );
 	assert.equal( ( await state.api( 'GET', `v1/media/${ uploaded.id }` ) ).description, 'Kočka' );
+	let started = performance.now(); // [2026-12-26] výraz se dvěma způsoby, jak přečíst číslo, trval u řady nul úměrně druhé mocnině délky (našel CodeQL)
+	assert.equal( ( await state.api( 'PUT', `v1/media/${ uploaded.id }`, { focus: '0'.repeat( 90000 ) } ) ).meta.focus, undefined );
+	assert.ok( performance.now() - started < 1000, `focus: ${ Math.round( performance.now() - started ) } ms` );
+	assert.deepEqual( ( await state.api( 'PUT', `v1/media/${ uploaded.id }`, { focus: ' .5 , -0.25 ' } ) ).meta.focus, { x: 0.5, y: -0.25 } );
 	await state.upload( bytesOf( '<svg xmlns="http://www.w3.org/2000/svg"/>' ), 'image/svg+xml', {}, 422 );
 	await state.upload( jpeg().subarray( 0, 40 ), 'image/jpeg', {}, 422 );
 	assert.equal( bucket.objects.size, 1 );
@@ -758,7 +762,10 @@ test( 'blokování serveru a nahlášení', { skip }, async () => {
 
 	state.network.posts.length = 0;
 	await state.api( 'POST', 'v1/domain_blocks', { domain: 'web.example.cz' }, 422 );
-	await state.api( 'POST', 'v1/domain_blocks', { domain: 'Mastodon.Example' } );
+	const started = performance.now(); // [2026-12-26] „/.*$“ trvalo u řady lomítek úměrně druhé mocnině délky (našel CodeQL)
+	await state.api( 'POST', 'v1/domain_blocks', { domain: 'web.example.cz' + '/'.repeat( 90000 ) + '\nx' }, 422 );
+	assert.ok( performance.now() - started < 1000, `domain: ${ Math.round( performance.now() - started ) } ms` );
+	await state.api( 'POST', 'v1/domain_blocks', { domain: 'https://Mastodon.Example/@alice' } );
 	assert.deepEqual( state.network.posts.map( ( post ) => post.body.type ).sort(), [ 'Reject', 'Undo' ] );
 	assert.deepEqual( await state.api( 'GET', 'v1/domain_blocks' ), [ 'mastodon.example' ] );
 	assert.deepEqual( await home( state ), [] );

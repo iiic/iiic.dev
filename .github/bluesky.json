@@ -6,7 +6,11 @@
         "key": "3me7set5tvdht",
         "url": "https://iiic.dev",
         "name": "iiic.dev",
-        "description": "Web tech, pluginy, scripty, knihovny, pure JS, opensource"
+        "description": "Web tech, pluginy, scripty, knihovny, pure JS, opensource",
+        "icon": {
+            "file": "wp-content/uploads/2026/12/ikona-webu-512x512-1.png",
+            "mediaType": "image/png"
+        }
     },
     "documents": [
         {

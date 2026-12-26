@@ -34,7 +34,7 @@ entropy = 3.5
 [[rules]]
 id = "ddt-tajna-promenna"
 description = "Hodnota tajné proměnné API (Cloudflare, GitHub) přímo v souboru – patří jen do tajných hodnot projektu Pages nebo repozitáře"
-regex = '''\b(?:CLOUDFLARE_API_TOKEN|DASHBOARD_API_TOKEN|DASHBOARD_GITHUB_TOKEN|ZONE_SETTINGS_API_TOKEN|EMAIL_SENDING_API_TOKEN|GITLEAKS_LICENSE)(?:["'\x60]|&quot;|&#0*3[49];)?[ \t]*(?:=|:)[ \t]*(?:["'\x60]|&quot;|&#0*3[49];)?([A-Za-z0-9][A-Za-z0-9_+/.=-]{19,})'''
+regex = '''\b(?:CLOUDFLARE_API_TOKEN|DASHBOARD_API_TOKEN|DASHBOARD_GITHUB_TOKEN|ZONE_SETTINGS_API_TOKEN|EMAIL_SENDING_API_TOKEN|SHOP_EMAIL_API_KEY|SHIPMALL_LOGIN|SHIPMALL_PASSWORD|GITLEAKS_LICENSE)(?:["'\x60]|&quot;|&#0*3[49];)?[ \t]*(?:=|:)[ \t]*(?:["'\x60]|&quot;|&#0*3[49];)?([A-Za-z0-9][A-Za-z0-9_+/.=-]{19,})'''
 entropy = 3
 keywords = [
     "cloudflare_api_token",
@@ -42,8 +42,20 @@ keywords = [
     "dashboard_github_token",
     "zone_settings_api_token",
     "email_sending_api_token",
+    "shop_email_api_key",
+    "shipmall_login",
+    "shipmall_password",
     "gitleaks_license",
 ]
+
+# [2026-12-24] Heslo skladové služby (e-shop, functions/README.md „Expedice objednávek“). Hesla jsou kratší než klíče API,
+# proto má vlastní pravidlo: hodnota s číslicí. Bez číslice ji nejde odlišit od slov v kódu a v popisu.
+[[rules]]
+id = "ddt-heslo-skladove-sluzby"
+description = "Heslo skladové služby e-shopu přímo v souboru – patří jen do tajných hodnot projektu Pages"
+regex = '''\bSHIPMALL_PASSWORD(?:["'\x60]|&quot;|&#0*3[49];)?[ \t]*(?:=|:)[ \t]*(?:["'\x60]|&quot;|&#0*3[49];)?([^\s"'\x60<>&${}()]*[0-9][^\s"'\x60<>&${}()]*)'''
+entropy = 2.5
+keywords = [ "shipmall_password" ]
 
 # Soukromý klíč PKCS #8 v base64 bez řádků -----BEGIN … PRIVATE KEY----- (ty hlídá výchozí pravidlo private-key):
 # Ed25519 a X25519 (MC4CAQAw…), EC P-256/P-384 (MIG…GByqGSM49AgE…, MEEC…), RSA (MII…IBADANBgkqhkiG9w0BAQEFAASC…).

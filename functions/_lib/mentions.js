@@ -612,6 +612,9 @@ const xmlString = function ( /** @type {String} */ inner )
 * Volání XML-RPC z těla požadavku (jen to, co pingback potřebuje: název metody a parametry řetězce). DTD a entity
 * odmítne – XML se neparsuje celé, jen výrazy nad omezeným textem.
 *
+* [2026-12-26] Mezery okolo odstraňuje trim() a parametry se berou po jednom, ne výrazy s „\s*“ na začátku: u úmyslně
+* připravené zprávy (16 kB samých tabulátorů) trvaly 100× déle, víc než Workers zdarma požadavku povolí. Našel to CodeQL.
+*
 * @returns {Object} { method, params } – vyhodí MentionError s kódem FAULTS v error.code
 */
 export const parseMethodCall = function ( /** @type {String} */ xml )
@@ -621,26 +624,32 @@ export const parseMethodCall = function ( /** @type {String} */ xml )
 	}
 
 	/** @type {RegExpExecArray|null} */
-	const call = /^\s*(?:<\?xml[^>]*\?>)?\s*<methodCall>([\s\S]*)<\/methodCall>\s*$/.exec( xml );
+	const call = /^(?:<\?xml[^>]*\?>\s*)?<methodCall>([\s\S]*)<\/methodCall>$/.exec( xml.trim() );
 
 	if ( !call ) {
 		throw new MentionError( 200, FAULTS.PARSE_ERROR, 'Tělo požadavku není volání XML-RPC (methodCall).' );
 	}
 
-	/** @type {RegExpExecArray|null} */
-	const name = /<methodName>\s*([^<]{1,100}?)\s*<\/methodName>/.exec( call[ 1 ] );
+	/** @type {String} */
+	const method = /<methodName>([^<]*)<\/methodName>/.exec( call[ 1 ] )?.[ 1 ].trim() ?? '';
 
-	if ( !name ) {
+	if ( method === '' || method.length > 100 ) {
 		throw new MentionError( 200, FAULTS.INVALID_REQUEST, 'Volání XML-RPC nemá methodName.' );
 	}
 
 	/** @type {String[]} */
 	const params = [];
 
-	for ( const match of call[ 1 ].matchAll( /<param>\s*<value>([\s\S]*?)<\/value>\s*<\/param>/g ) ) {
-		params.push( xmlString( match[ 1 ] ) );
+	for ( const part of call[ 1 ].split( '<param>' ).slice( 1 ) ) {
+
+		/** @type {RegExpExecArray|null} */
+		const value = /^\s*<value>([\s\S]*?)<\/value>\s*<\/param>/.exec( part );
+
+		if ( value ) {
+			params.push( xmlString( value[ 1 ] ) );
+		}
 	}
-	return { method: name[ 1 ], params };
+	return { method, params };
 };
 
 /** @returns {Response} odpověď XML-RPC (methodResponse s jedním řetězcem) */

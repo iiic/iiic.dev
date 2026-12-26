@@ -13,14 +13,34 @@ Testy a lintery výstupu exportu „Vygenerovat statické soubory“ (WordPress,
   každý den a ručně, před commitem jen s nainstalovaným gitleaks. Podrobnosti v sekci [Tajné údaje](#tajné-údaje--2026-12-09).
 - [2026-12-09] **kontrola certifikátů a TLS živého webu** (`.github/workflows/tls-check.yml`, `.site-checks/tls-check.mjs`)
   – na GitHubu každý den, ručně a po změně domény: expirace, zneplatnění, uniklé klíče, protokoly, HSTS, CAA, certifikáty
-  domény v Certificate Transparency, registrace domény. Zveřejnění neblokuje. Podrobnosti v sekci
+  domény v Certificate Transparency, registrace domény, [2026-12-23] na Cloudflare Pages i Google Safe Browsing
+  vlastního webu. Zveřejnění neblokuje. Podrobnosti v sekci
   [Certifikáty a TLS](#certifikáty-a-tls--2026-12-09).
+- [2026-12-25] **známé zranitelnosti závislostí a knihoven třetích stran** (`.github/workflows/dependency-check.yml`,
+  `.site-checks/dependency-check.mjs`) – na GitHubu po každém pushi, každý den a ručně: balíčky npm, akce GitHubu,
+  wrangler, gitleaks a knihovny JavaScriptu. Zveřejnění neblokuje. Podrobnosti v sekci
+  [Zranitelnosti závislostí](#zranitelnosti-závislostí--2026-12-25).
+- [2026-12-26] **kontrola živého webu po nasazení** (`.github/workflows/live-check.yml`, `.site-checks/live-check.mjs`)
+  – na GitHubu po každém nasazení a ručně: na webu je opravdu verze z commitu, stránky, styly, skripty, hlavičky a API
+  fungují. Podrobnosti v sekci [Kontrola živého webu](#kontrola-živého-webu--2026-12-26).
+- [2026-12-26] **testy v prohlížečích** (`.github/workflows/browser-tests.yml`, `.site-checks/browser-tests/`) – na GitHubu
+  po pushi do výchozí větve, u pull requestů a ručně: všechny stránky a ovládání webu v Chromiu, Firefoxu a WebKitu (jádro
+  Safari) a přístupnost. Zveřejnění neblokuje. Podrobnosti v sekci
+  [Testy v prohlížečích](#testy-v-prohlížečích--2026-12-26).
+- [2026-12-26] **bezpečnost vlastního kódu (CodeQL)** (`.github/workflows/codeql.yml`, `.site-checks/codeql.mjs`) – na
+  GitHubu po pushi do výchozí větve, každé pondělí a ručně: jestli se data z internetu nedostanou tam, kde by šla zneužít.
+  Zveřejnění neblokuje. Podrobnosti v sekci [CodeQL](#codeql--2026-12-26).
 - [2026-12-10] **rozesílání článků sledujícím ve fediverzu** (`.github/workflows/activitypub-delivery.yml`,
   `.site-checks/activitypub-deliver.mjs`) – jen se zapnutým účtem webu ve fediverzu: po nasazení, každé 2 hodiny
   a ručně zavolá `/api/activitypub/deliver`. Popis ve `functions/README.md`, sekce „Fediverzum (ActivityPub)“.
 - [2026-12-15] **odesílání zmínek (Webmention)** (`.github/workflows/webmention-sending.yml`,
   `.site-checks/webmention-send.mjs`) – jen se zapnutým odesíláním zmínek: po nasazení, každých 6 hodin a ručně zavolá
   `/api/webmention-send`. Popis ve `functions/README.md`, sekce „Odesílání zmínek (Webmention)“.
+- [2026-12-23] **archivace v Internet Archive** (`.github/workflows/internet-archive.yml`,
+  `.site-checks/internet-archive-save.mjs`) – jen se zapnutou volbou „Archivovat po nasazení“: po nasazení, jednou denně
+  a ručně volá `/api/internet-archive`, dokud funkce pošle do Save Page Now nové a upravené stránky (nejvýš 6 za minutu,
+  25 minut). Klíče archive.org jsou jen v tajných proměnných projektu Pages. Popis ve `functions/README.md`, sekce
+  „Internet Archive“.
 - [2026-12-16] **obnovení odběrů novinek (WebSub)** (`.github/workflows/websub-renewal.yml`, `.site-checks/websub-renew.mjs`)
   – jen se zapnutým příjmem novinek zpřátelených webů: dvakrát denně a ručně zavolá `/api/websub/renew`. Popis ve
   `functions/README.md`, sekce „Novinky zpřátelených webů (WebSub)“.
@@ -56,7 +76,7 @@ poslední zveřejněná verze.
 
 Složky `.site-checks/`, `.githooks/` a `.github/` ([2026-11-25] i `functions/`, `migrations/` a `.gitignore`) pochází
 ze šablony (`static-export/repository/`) a každý export je přepíše. Změny proto dělat ve šabloně. Jediný soubor, který sem patří ručně, je `.site-checks/ignore.txt` (viz níže).
-Ten export nevytváří ani nepřepisuje.
+Ten export nevytváří ani nepřepisuje. [2026-12-25] Stejně tak `.site-checks/.gitleaksignore` a `.site-checks/dependency-ignore.txt`.
 
 ## Spuštění ručně
 
@@ -78,11 +98,23 @@ gitleaks git --redact --config .github/gitleaks.toml --gitleaks-ignore-path .sit
 gitleaks git --pre-commit --staged --redact --verbose --config .github/gitleaks.toml --gitleaks-ignore-path .site-checks/.gitleaksignore .
 # [2026-12-09] certifikáty a TLS živého webu (domény z CNAME a .github/hosting.env), stejně jako workflow tls-check.yml:
 node .site-checks/tls-check.mjs
-# … bez služeb třetích stran (Cert Spotter, pwnedkeys.com, rdap.org, hstspreload.org), nebo jen vybrané domény:
+# … bez služeb třetích stran (Cert Spotter, pwnedkeys.com, rdap.org, hstspreload.org, Google Safe Browsing), nebo jen vybrané domény:
 node .site-checks/tls-check.mjs --skip-services
 node .site-checks/tls-check.mjs example.cz api.example.cz
 # … a její testy (bez internetu; spouští je i check-site.php s testy API):
 node --test .site-checks/tls-check.test.mjs
+# [2026-12-25] známé zranitelnosti závislostí, stejně jako workflow dependency-check.yml, a testy kontroly (bez internetu):
+node .site-checks/dependency-check.mjs
+node --test .site-checks/dependency-check.test.mjs
+# [2026-12-26] živý web proti commitu, stejně jako workflow live-check.yml (--no-wait = bez opakování 3 minuty), všechny
+# soubory webu místo vzorku, a testy kontroly (bez internetu):
+node .site-checks/live-check.mjs --no-wait
+node .site-checks/live-check.mjs --no-wait --all
+node --test .site-checks/live-check.test.mjs
+# [2026-12-26] testy v prohlížečích, stejně jako workflow browser-tests.yml (sekce „Testy v prohlížečích“):
+cd .site-checks/browser-tests && npm ci && npx playwright install && npx playwright test
+# [2026-12-26] testy zpracování výsledků CodeQL (samotná analýza je v sekci „CodeQL“):
+node --test .site-checks/codeql.test.mjs
 # [2026-12-10] fediverzum: klíče a token (functions/README.md, „Fediverzum (ActivityPub)“), testy, ruční rozesílání:
 node .site-checks/activitypub-keygen.mjs
 node --test .site-checks/activitypub.test.mjs
@@ -97,6 +129,22 @@ node --test .site-checks/micropub.test.mjs
 # [2026-12-15] odesílání zmínek (Webmention – functions/README.md, stejnojmenná sekce): testy a ruční kolo odesílání:
 node --test .site-checks/webmention-send.test.mjs
 node .site-checks/webmention-send.mjs --no-wait
+# [2026-12-23] Internet Archive (functions/README.md, stejnojmenná sekce): testy a ruční běh archivace (bez čekání na nasazení):
+node --test .site-checks/internet-archive.test.mjs
+node .site-checks/internet-archive-save.mjs --no-wait
+# [2026-12-23] Google Safe Browsing (functions/README.md, stejnojmenná sekce):
+node --test .site-checks/safe-browsing.test.mjs
+# [2026-12-23] hlášení prohlížečů (Reporting API – functions/README.md, sekce „Hlášení prohlížečů (Reporting API)“):
+node --test .site-checks/browser-reports.test.mjs
+# [2026-12-23] ankety (functions/README.md, sekce „Ankety“):
+node --test .site-checks/polls.test.mjs
+# [2026-12-23] objednávky e-shopu (functions/README.md, sekce „Objednávky e-shopu“):
+node --test .site-checks/orders.test.mjs
+# [2026-12-24] expedice e-shopu skladovou službou (functions/README.md, sekce „Expedice objednávek“): testy a ruční synchronizace:
+node --test .site-checks/fulfilment.test.mjs
+node .site-checks/shop-fulfilment-sync.mjs
+# [2026-12-23] Bing Webmaster Tools (functions/README.md, stejnojmenná sekce):
+node --test .site-checks/bing-webmaster.test.mjs
 # [2026-12-16] novinky zpřátelených webů (WebSub – functions/README.md, stejnojmenná sekce): testy a ruční obnovení odběrů:
 node --test .site-checks/websub.test.mjs
 node .site-checks/websub-renew.mjs
@@ -243,6 +291,7 @@ nebo Cloudflare.
 | Certificate Transparency | – | platné certifikáty domény nebo subdomén od CA, kterou web nepoužívá (ani hosting, ani CAA) – možné zneužití domény; certifikát zneplatněný kvůli kompromitaci klíče |
 | Registrace domény | vyprší do 7 dní, pozastavená (hold), propadá (redemption, pending delete) | vyprší do 30 dní; 💡 DNSSEC vypnutý |
 | security.txt | `/.well-known/security.txt` vypršel (pole `Expires`) | vyprší do 30 dní, chybí `Contact` nebo `Expires`; 💡 soubor chybí (šablona: Nástroje → Soubory .well-known) |
+| [2026-12-23] Google Safe Browsing (jen hosting Cloudflare Pages, doména z `CNAME`) | Google má úvodní stránku nebo stránku ze sitemapy na seznamu nebezpečných stránek (phishing, malware…) – prohlížeče na ní ukazují varování | klíč `GOOGLE_API_KEY` nemá povolené Safe Browsing API, chyba API; 💡 chybí klíč nebo funkce `/api/safe-browsing` (starší export), zkontrolována jen část adres |
 
 **Expirace certifikátu** se posuzuje podle délky jeho platnosti, protože automatická obnova (Cloudflare, GitHub Pages –
 Let's Encrypt, Google Trust Services) proběhne zhruba ve třetině zbývající platnosti: varování, když zbývá méně než
@@ -258,7 +307,9 @@ u nich stačí CRL.
 **Služby třetích stran** dostanou jen název domény (nebo otisk veřejného klíče), nic dalšího: Cert Spotter
 ([sslmate.com](https://sslmate.com/ct_search_api/), certifikáty z Certificate Transparency), pwnedkeys.com,
 [rdap.org](https://rdap.org/) (registrace domény) a [hstspreload.org](https://hstspreload.org/). Doména i její
-certifikáty jsou v Certificate Transparency veřejné. Vypnout je jde proměnnou repozitáře `DDT_TLS_SKIP_SERVICES = true`
+certifikáty jsou v Certificate Transparency veřejné. [2026-12-23] Google Safe Browsing volá funkce webu
+`/api/safe-browsing` (po částech `?part=N`, nejvýš 10) – kontrola sama Googlu nic neposílá a Google dostane jen začátky
+otisků adres (`functions/README.md`, sekce „Google Safe Browsing“). Vypnout je jde proměnnou repozitáře `DDT_TLS_SKIP_SERVICES = true`
 nebo parametrem `--skip-services`.
 
 **Nastavení repozitáře** (Settings → Secrets and variables → Actions, vše nepovinné):
@@ -275,3 +326,201 @@ umí jen je, odhalí hlavní spojení); záznamy SCT posílané rozšířením T
 RSA-PSS u CRL a OCSP hlásí jako neověřitelné; registrovatelnou doménu určuje jako poslední dvě části názvu (u domén typu
 `example.co.uk` je RDAP a Certificate Transparency nepřesné). GitHub plánovaný workflow vypne, když se v repozitáři
 60 dní nic nepushne – pak ho zapněte v Actions → Kontrola certifikátů a TLS → Enable workflow.
+
+## Zranitelnosti závislostí – [2026-12-25]
+
+Workflow **`.github/workflows/dependency-check.yml`** („Zranitelnosti závislostí“) porovná cizí kód v repozitáři
+s veřejnými databázemi známých zranitelností: **po každém pushi** do výchozí větve, **každý den ve 4:53 UTC** (nové
+zranitelnosti přibývají i bez změny webu) a ručně (Actions → Zranitelnosti závislostí → Run workflow). Zveřejnění webu
+neblokuje. Skript `dependency-check.mjs` nepotřebuje žádné balíčky z npm.
+
+| Co | Odkud to čte | Databáze |
+|---|---|---|
+| Balíčky npm a Composeru | `package-lock.json`, `composer.lock`, `vendor/composer/installed.json` | [OSV.dev](https://osv.dev/) (GitHub Advisory Database a další) |
+| Akce GitHubu | `uses:` ve workflows; značku jako `v7` převede na verzi, na kterou právě ukazuje | OSV.dev |
+| Nástroje ve workflows | `nastroj@1.2.3` pro npx (wrangler) i se vším, co s ním npm dnes nainstaluje; programy z vydání na GitHubu (gitleaks) | OSV.dev |
+| Knihovny JavaScriptu zkopírované do webu nebo načítané z CDN | obsah a názvy souborů `.js` a `.mjs`, `package.json` bez zámku, adresy unpkg.com, jsDelivr, cdnjs a esm.sh s verzí | [Retire.js](https://retirejs.github.io/retire.js/) a OSV.dev |
+| WordPress (jen v repozitáři s WordPressem) | jádro a knihovny v něm, hlavičky pluginů a šablon | [WPVulnerability](https://www.wpvulnerability.net/), wordpress.org, OSV.dev |
+
+**Úrovně:** ❌ chyba ukončí běh chybou a GitHub pošle e-mail, ⚠️ varování je jen v souhrnu běhu (Actions → běh → Summary).
+
+- Chyba: zranitelnost střední a vyšší závažnosti (i bez uvedené závažnosti), škodlivý balíček, verze WordPressu, kterou
+  wordpress.org označuje za nebezpečnou, plugin stažený z wordpress.org kvůli bezpečnosti a nedostupná databáze OSV.dev
+  (bez ní kontrola neproběhla).
+- Varování: nízká závažnost, knihovna přibalená v jádře WordPressu (opraví ji jen nová verze WordPressu), balíček jen pro
+  vývoj cizí šablony nebo pluginu (na webu není) a výpadek ostatních databází.
+
+**Když kontrola něco najde:** aktualizujte závislost na verzi ze sloupce Zranitelnosti („opraveno v…“). Nástroje
+a akce tohoto repozitáře mají verze ve šabloně (`static-export/repository/`), html-validate v `.site-checks/package.json`
+a `package-lock.json`, wrangler v `site-checks.yml`. Když oprava ještě není nebo se zranitelnost webu netýká, zapište
+výjimku do **`.site-checks/dependency-ignore.txt`** (export ho nevytváří ani nepřepisuje):
+
+```
+# číslo zranitelnosti (GHSA, CVE…)  [balíček]  [do RRRR-MM-DD]  # důvod
+GHSA-xxxx-xxxx-xxxx  wrangler  do 2027-02-01  # čeká na novou verzi
+# * = všechny zranitelnosti balíčku
+*  tinymce
+```
+
+Po zadaném dni se nález zase hlásí. Výjimku, která už není potřeba, kontrola ohlásí jako doporučení.
+
+**Co se posílá ven:** jen názvy a verze cizích balíčků. Vlastní kód skript pozná podle domény webu (`CNAME`) a účtu
+vlastníka repozitáře na GitHubu v hlavičce pluginu, šablony nebo v `package.json`, nikam ho neposílá a vypíše ho jako
+neověřený.
+
+**Nastavení repozitáře** (Settings → Secrets and variables → Actions → Variables, nepovinné):
+
+| Proměnná | K čemu |
+|---|---|
+| `DDT_DEPENDENCIES_FAIL_LEVEL` | od jaké závažnosti je nález chyba: `low`, `moderate` (výchozí), `high`, `critical` |
+| `DDT_DEPENDENCIES_OWN` | další vlastní domény oddělené mezerou |
+
+**Co kontrola neumí:** najde jen zranitelnosti, které už někdo zveřejnil. Knihovnu JavaScriptu bez zámku pozná, jen když ji
+zná Retire.js (kolem 80 knihoven). Verze PHP a Node.js ve workflows (vždy poslední opravná) ani služby Cloudflare neověřuje.
+
+## Kontrola živého webu – [2026-12-26]
+
+Workflow **`.github/workflows/live-check.yml`** („Kontrola živého webu“) se spustí po úspěšném dokončení „Kontroly
+a zveřejnění statického webu“ a ručně (Actions → Kontrola živého webu → Run workflow, i se všemi soubory webu). Stáhne
+stránky z internetu a porovná je s nasazeným commitem. Jen čte, nic nemění a předchozí verzi webu nevrací. Tajné hodnoty
+ani nastavení nepotřebuje.
+
+| Co | Co se ověří |
+|---|---|
+| Úvodní stránka a nejnovější článek (první v RSS) | odpověď 200 a stejný obsah jako v commitu |
+| Styly, skripty, písma a obrázky těchto stránek | stejný obsah a typ, se kterým je prohlížeč použije |
+| Změněné stránky a soubory | stejný obsah jako v commitu; rovnoměrný vzorek nejvýš 20 stránek a 30 souborů |
+| Smazané stránky a soubory | na webu už nejsou (nejvýš 10) |
+| RSS, sitemapa, `robots.txt`, service worker, manifest | stejný obsah jako v commitu |
+| Neexistující adresa | odpověď 404 a stránka 404 webu |
+| `wrangler.toml`, `functions/`, `migrations/`, `.github/`… | na webu nejsou |
+| Hlavičky z `_headers` a Content-Security-Policy s nonce (jen Cloudflare Pages) | hlavičky dorazí, nonce mají všechny skripty a styly a v každé odpovědi je jiný |
+| API (jen s hostingem GitHub + Cloudflare) | `/api/auth/me` i s dotazem do databáze D1; se zapnutými funkcemi fediverzum, IndieAuth a API pro aplikace Mastodon |
+
+U stránek se před porovnáním odebere nonce a sjednotí mezery, protože je mění `functions/_middleware.js`. Stránky, které
+skládá Pages Function (`/fediverzum/`), se s commitem neporovnávají, stačí odpověď 200.
+
+**Úrovně:** ❌ chyba ukončí běh chybou a GitHub pošle e-mail, ⚠️ varování je jen v souhrnu běhu (Actions → běh → Summary).
+Co nesedí hned po nasazení, se zkouší znovu po 20 s, nejvýš 3 minuty. Když je ve výchozí větvi mezitím novější commit,
+nálezy jsou jen varování a web ověří další běh.
+
+| Nález | Co s ním |
+|---|---|
+| na webu je verze z předchozího commitu | v Cloudflare (Workers & Pages → projekt → Deployments) zkontrolujte, které nasazení je produkční; případně Actions → Kontroly a zveřejnění statického webu → Re-run all jobs |
+| obsah není stejný jako v commitu | zpráva ukáže první rozdíl. Bývá to volba Cloudflare, která stránky upravuje (Email Address Obfuscation, Rocket Loader) |
+| mezipaměť Cloudflare vydává starší verzi | WordPress: Nástroje → Nastavení Cloudflare → vyčištění mezipaměti |
+| soubor je veřejně na webu | web nasadil jiný proces než `site-checks.yml`, třeba propojení projektu Pages s repozitářem |
+| Cloudflare požadavek zastavil | ochrana před roboty nebo režim Pod útokem nepustí ani tuhle kontrolu |
+| `/api/…`: odpověď 500 | Cloudflare → projekt → Functions → Logs; často chybějící migrace D1 nebo tajná proměnná |
+
+## Testy v prohlížečích – [2026-12-26]
+
+Workflow **`.github/workflows/browser-tests.yml`** („Testy v prohlížečích“) spustí web z commitu jako místní kopii a projde ho
+nástrojem [Playwright](https://playwright.dev/) v Chromiu, Firefoxu a WebKitu, jádru Safari. Běží po pushi do výchozí větve,
+u pull requestů a ručně (Actions → Testy v prohlížečích → Run workflow). Zveřejnění webu neblokuje, tajné hodnoty ani
+nastavení nepotřebuje.
+
+| Co | Co se ověří |
+|---|---|
+| Každá stránka ve všech třech prohlížečích, na počítači (1280 px) i na telefonu (360 a 320 px) | žádná chyba JavaScriptu, nenačtený soubor ani obrázek, žádné porušení Content-Security-Policy; stránka se vejde na šířku a žádný text není uříznutý |
+| Staré adresy článků | vedou na existující stránku |
+| Ovládání | přepínač vzhledu, „číst více“, cesta z dlaždice do článku a zpátky, okno převzatého článku (klávesnicí), odpověď z fediverza, tlačítko nahoru, service worker |
+| Účet s přístupovým klíčem (jen v Chromiu a s API na doméně webu) | založení, odhlášení, přihlášení a smazání, v prázdné místní databázi |
+| Přístupnost (jen v Chromiu) | pravidla WCAG 2.2 A a AA nástrojem [axe-core](https://github.com/dequelabs/axe-core), ve světlém i tmavém vzhledu |
+
+Na webu s více než 150 stránkami se zkouší rovnoměrný vzorek. Co web nemá (třeba odpověď z fediverza), se vynechá a souhrn
+to uvede.
+
+Místní kopii spouští `server.mjs` ve `wrangler pages dev`, takže má i Pages Functions, hlavičky z `_headers` a databázi D1.
+Prohlížeče ji vidí pod adresou živého webu, protože chodí přes proxy, která nic jiného nepustí. Živý web ani cizí servery
+tedy testy nenavštíví. Cizí obrázky dostanou náhradu, ostatní cizí požadavky skončí chybou, která se nepočítá.
+
+**Úrovně:** ❌ chyba ukončí běh chybou a GitHub pošle e-mail. ⚠️ varování znamená, že test prošel až na druhý pokus. 💡 známý
+nález je jen v souhrnu běhu (Actions → běh → Summary). Po chybě je na stránce běhu v části Artifacts zpráva se záznamem
+průběhu: rozbalte ji a v `.site-checks/browser-tests` spusťte `npx playwright show-report <složka>`.
+
+**Známé nálezy** jsou i s důvody v `browser-tests/known.mjs`. Patří tam jen to, co se teď opravovat nebude, nový nález je
+chyba. Jakmile se některý přestane objevovat, souhrn navrhne jeho záznam smazat. Soubor se upravuje ve šabloně.
+
+**Ruční spuštění** ve složce `.site-checks/browser-tests`:
+
+```sh
+npm ci                                        # jednou, a po změně verzí v package.json
+npx playwright install                        # jednou: stáhne prohlížeče (na disku 1,6 GB)
+npx playwright test                           # všechno; souhrn se vypíše na konci
+npx playwright test --project=firefox         # jen jeden prohlížeč: chromium, firefox, webkit
+npx playwright test controls -g "číst více"   # jen ovládání (pages, accessibility, controls) a test podle názvu
+npx playwright show-report node_modules/.cache/zprava
+node server.mjs                               # nechá místní kopii běžet, opakované testy ji použijí a začnou hned
+```
+
+Zkouší se soubory, o kterých ví git, nové stránky proto nejdřív přidejte (`git add -A`). Kopie běží na portech 8791 a 8792,
+jiný první port nastaví proměnná `DDT_BROWSER_TESTS_PORT`. Varování s `ERR_NETWORK_CHANGED` není chyba webu: počítači se během
+testu změnila síť, třeba se přepojila VPN.
+
+**Co testy nepoznají:** WebKit z Playwrightu je jádro Safari, ne celý Safari na iPhonu. Automat najde jen část chyb
+přístupnosti, třeba jestli web dává smysl ve čtečce obrazovky, nepozná. Vlastní test zatím nemají ankety, e-shop a čtení
+stránek offline.
+
+## CodeQL – [2026-12-26]
+
+Workflow **`.github/workflows/codeql.yml`** („Bezpečnost kódu (CodeQL)“) hledá bezpečnostní chyby ve vlastním kódu webu
+nástrojem [CodeQL](https://codeql.github.com/) od GitHubu. Kód nespouští. Sleduje, kudy v něm projdou data, která může poslat
+kdokoli z internetu, a ohlásí místa, kde by šla zneužít, třeba když se část adresy dostane do textu SQL dotazu. Běží po pushi
+do výchozí větve, každé pondělí (v CodeQL přibývají pravidla) a ručně (Actions → Bezpečnost kódu (CodeQL) → Run workflow).
+Zveřejnění webu neblokuje a tajné hodnoty nepotřebuje.
+
+| Část | Co se kontroluje | Pravidla |
+|---|---|---|
+| API | `functions/` | vlastní, `.github/codeql/queries/` |
+| Skripty | JavaScript stránek a nástrojů repozitáře, i `functions/` | výchozí sada CodeQL |
+| Workflows | `.github/workflows/` | výchozí sada CodeQL |
+
+**Nastavení repozitáře:** výchozí nastavení CodeQL musí zůstat vypnuté (Settings → Advanced Security → CodeQL analysis), jinak
+GitHub výsledky z workflow odmítne. Pro veřejné repozitáře je Code scanning zdarma, pro soukromé placený.
+
+**Když kontrola něco najde,** ukončí běh chybou a GitHub pošle e-mail. Výpis běhu je u veřejného repozitáře vidět všem, proto je
+v něm jen počet. Kde chyba je a kudy se k ní data dostanou, ukáže **Security → Code scanning** tomu, kdo může do repozitáře
+zapisovat. Dál podle toho, co to je:
+
+- **Skutečná chyba:** opravte ji ve šabloně a znovu exportujte. Po dalším běhu se nález zavře sám.
+- **Planý poplach:** v nálezu zvolte **Dismiss alert** a důvod. Další běhy ho už nepočítají.
+- **Planý poplach na víc místech,** nebo takový, který se po úpravách kódu vrací: přidejte ve šabloně řádek do
+  `.github/codeql/approved.txt`. Jsou tam i s důvody všechny dosavadní.
+
+### Vlastní pravidla pro API
+
+CodeQL nezná Cloudflare Pages Functions a neprojde tabulkami, ze kterých API vybírá obslužné funkce (`handlers[ … ]( … )`).
+S výchozí sadou by proto vynechal 438 z 1 404 funkcí, třeba celé přihlašování. Knihovna `CloudflarePages.qll` mu obojí popisuje
+a osm pravidel vedle ní hledá:
+
+- vstup v textu SQL dotazu,
+- stahování z adresy, kterou určuje návštěvník,
+- vstup vypsaný do HTML bez ošetření,
+- přesměrování na cizí adresu,
+- volání funkce vybrané podle vstupu,
+- regulární výraz složený ze vstupu,
+- regulární výraz, který úmyslně připravený text zpomalí,
+- zápis do společného předka objektů (`__proto__`).
+
+**Kontrola hlídá i sebe.** V `.github/codeql/control/` a `.github/reusable_workflows/control/` jsou úmyslné chyby, které
+se nikde nespouští a na web se nedostanou. Každý běh je musí najít.
+
+| Hlášení | Co s ním |
+|---|---|
+| Analýza nenašla úmyslnou chybu… | nová verze CodeQL se chová jinak nebo se změnilo pravidlo: upravit `CloudflarePages.qll` nebo pravidlo, aby chybu zase našlo |
+| část API skončí v kroku Analýza, ve výpisu je soubor `.ql` nebo `.qll` a řádek | nová verze CodeQL pravidlo nepřeložila, je potřeba ho upravit; ostatní části běží dál |
+| schválení už ničemu neodpovídá | řádek v `approved.txt` smazat (běh kvůli němu chybou neskončí) |
+
+**Co kontrola nepozná:** chybu v logice (třeba že API zapomene ověřit, čí objednávku vypisuje), kód v PHP a data, která projdou
+dlouhou řadou funkcí nebo mnoha vrstvami objektů a polí. Při zkoušce našla 17 z 18 bezpečnostních chyb vložených do skutečného
+kódu API.
+
+**Ruční analýza** s balíkem `codeql-bundle` z [vydání CodeQL](https://github.com/github/codeql-action/releases), část API.
+Licence CodeQL ji dovoluje jen u kódu s otevřenou licencí, tu šablona má (GPL).
+
+```sh
+codeql database create ../codeql-db --language=javascript --build-mode=none
+codeql database analyze ../codeql-db .github/codeql/queries --format=sarif-latest --output=../codeql.sarif
+node .site-checks/codeql.mjs results ../codeql.sarif cloudflare/     # vypíše i místa nálezů
+```

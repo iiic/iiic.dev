@@ -1,0 +1,6 @@
+# Balík pravidel pro API webu na Cloudflare Pages (functions/). Knihovna javascript-all je součástí CodeQL, nic se nestahuje.
+name: domdocument-template/cloudflare-pages
+version: 1.0.0
+library: false
+dependencies:
+  codeql/javascript-all: '*'

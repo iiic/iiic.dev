@@ -25,7 +25,9 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `functions/api/dashboard/security.js`, `functions/_lib/dashboard-security.js` | [2026-12-18] `GET /api/dashboard/security` – provoz zóny podle zdroje (IP adresy, zařízení, systémy, prohlížeče, metody, země, verze HTTP), bezpečnostní události s podrobnostmi a zobrazení stránek podle cesty pro stránku Analytická data |
 | `.site-checks/dashboard-security.test.mjs` | [2026-12-18] testy `/api/dashboard/security` (pole podle tarifu, součty po dnech, osobní údaje jen v `personal`, opakování dotazu bez nedovolených polí, zobrazení stránek podle cesty, podvržené API Cloudflare) |
 | `functions/api/dashboard/search-console.js`, `functions/_lib/dashboard-search-console.js` | [2026-12-19] `GET` a `POST /api/dashboard/search-console` – Google Search Console (vyhledávání po dnech, žebříčky, vlastnosti, sitemapy, kontrola adresy) pro WordPress (tajná proměnná `GOOGLE_SEARCH_CONSOLE_KEY`, sekce „Google Search Console“ níže) |
-| `.site-checks/dashboard-search-console.test.mjs` | [2026-12-19] testy `/api/dashboard/search-console` (klíč servisního účtu, podpis RS256, dny podle tichomořského času, chyby, paměť instance, akce jen s tokenem pro akci; podvržené API Googlu) |
+| `functions/_lib/google-service-account.js` | [2026-12-22] klíč servisního účtu Google z `GOOGLE_SEARCH_CONSOLE_KEY`: rozbor s přesným popisem chyby (čemu vložená hodnota odpovídá, bez kousku hodnoty) a načtení soukromého klíče – pro `/api/dashboard/search-console` i přehled proměnných v `/api/dashboard` |
+| `functions/api/dashboard/pagespeed.js`, `functions/_lib/dashboard-pagespeed.js` | [2026-12-22] `GET` a `POST /api/dashboard/pagespeed` – rychlost webu pro WordPress: Core Web Vitals návštěvníků z Chrome UX Report (celý web po týdnech, měřené stránky) a měření PageSpeed Insights jedné stránky (tajná proměnná `GOOGLE_API_KEY`, sekce „Rychlost webu (PageSpeed Insights a CrUX)“ níže) |
+| `.site-checks/dashboard-search-console.test.mjs` | [2026-12-19] testy `/api/dashboard/search-console` (klíč servisního účtu, podpis RS256, dny podle tichomořského času, chyby, paměť instance, akce jen s tokenem pro akci; podvržené API Googlu; [2026-12-22] rozbor chybně vloženého klíče) |
 | `functions/api/zone-settings.js`, `functions/_lib/zone-settings.js` | [2026-11-27] `GET` a `POST /api/zone-settings` – stav a změny voleb zóny Cloudflare pro nástroj „Nastavení Cloudflare“ ve WordPressu (sekce „Nastavení zóny z WordPressu“ níže) |
 | `.site-checks/zone-settings.test.mjs` | [2026-11-27] testy `/api/zone-settings` (token, povolené volby, zóna projektu, pravidla WAF, bot management, podvržené API Cloudflare; [2026-12-08] bezpečnostní hlavičky) |
 | `functions/api/users.js`, `functions/_lib/users.js` | [2026-12-02] `GET /api/users` – účty z D1 s přístupovými klíči pro stránku Uživatelé → Uživatelé z Cloudflare D1 ve WordPressu (sekce „Účty z D1 ve WordPressu“ níže) |
@@ -54,6 +56,17 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `functions/api/webmention-send.js`, `functions/_lib/webmention-send.js`, `migrations/0008_ddt_webmention_send.sql` | [2026-12-15] odesílání zmínek (Webmention) z článků statického webu – stav článků, fronta, výsledky (sekce „Odesílání zmínek (Webmention)“ níže) |
 | `.site-checks/webmention-send.test.mjs` | [2026-12-15] testy odesílání zmínek (hledání adresy pro zmínky, synchronizace seznamu nad schématem z `migrations/`, fronta, skript workflow) |
 | `.site-checks/webmention-send.mjs`, `.github/workflows/webmention-sending.yml` | [2026-12-15] odesílání po nasazení a každých 6 hodin – **export je dává jen se zapnutým odesíláním zmínek** |
+| `functions/api/internet-archive.js`, `functions/api/dashboard/internet-archive.js`, `functions/_lib/internet-archive.js`, `migrations/0014_ddt_internet_archive.sql` | [2026-12-23] archivace nových a upravených stránek do Internet Archive po nasazení a kontrola odkazů na jiné weby s kopiemi z Wayback Machine pro WordPress (tajné proměnné `INTERNET_ARCHIVE_ACCESS_KEY` a `INTERNET_ARCHIVE_SECRET_KEY`, sekce „Internet Archive“ níže) |
+| `.site-checks/internet-archive.test.mjs` | [2026-12-23] testy archivace a kontroly odkazů (klíče, seznam, fronta v D1 nad schématem z `migrations/`, tempo, chyby účtu, skript workflow, Availability API, token s otiskem těla; podvržený archiv a weby) |
+| `functions/api/safe-browsing.js`, `functions/api/dashboard/safe-browsing.js`, `functions/_lib/safe-browsing.js` | [2026-12-23] Google Safe Browsing (API v5, do Googlu jen začátky otisků adres): vlastní web ze sitemapy po částech pro `.site-checks/tls-check.mjs` a adresy od WordPressu (odkazy v článcích a komentářích, článek po uložení) s tokenem (tajná proměnná `GOOGLE_API_KEY`, sekce „Google Safe Browsing“ níže) |
+| `.site-checks/safe-browsing.test.mjs` | [2026-12-23] testy Safe Browsing (normalizace adres podle příkladů Googlu, výrazy a otisky, dotazy a jejich mezipaměť, `CANARY` / `FRAME_ONLY`, chyby klíče, token s otiskem těla, sitemapa a části s Cache API; podvržený Google) |
+| `functions/api/browser-reports.js`, `functions/api/dashboard/browser-reports.js`, `functions/_lib/browser-reports.js`, `migrations/0015_ddt_browser_reports.sql` | [2026-12-23] hlášení prohlížečů návštěvníků (Reporting API, `report-uri` Content-Security-Policy, Network Error Logging) – příjem do D1 jen jako souhrnné počty za den bez IP adres a přehled pro WordPress (proměnná `BROWSER_REPORTS_ORIGIN`, sekce „Hlášení prohlížečů (Reporting API)“ níže) |
+| `.site-checks/browser-reports.test.mjs` | [2026-12-23] testy hlášení prohlížečů (oba tvary hlášení, co se neuloží, stavové kódy, sčítání nad schématem z `migrations/`, denní limity a úklid, token pro WordPress) |
+| `functions/api/dashboard/bing-webmaster.js`, `functions/_lib/bing-webmaster.js` | [2026-12-23] `GET` a `POST /api/dashboard/bing-webmaster` – Bing Webmaster Tools (prokliky a zobrazení po dnech, procházení a index, dotazy a stránky, sitemapy, chyby procházení; přidání a ověření webu, sitemapy, stav adresy) pro WordPress (tajná proměnná `BING_WEBMASTER_API_KEY`, sekce „Bing Webmaster Tools“ níže) |
+| `.site-checks/bing-webmaster.test.mjs` | [2026-12-23] testy `/api/dashboard/bing-webmaster` (rozbor API klíče bez kousku hodnoty, web z tokenu, data `/Date(…)/`, dny, procházení, žebříčky po týdnech, chyby procházení, chyby API Bingu, web mimo účet a neověřený, akce jen s tokenem pro akci; podvržené API Bingu) |
+| `functions/api/orders.js`, `functions/api/dashboard/orders.js`, `functions/_lib/orders.js`, `orders-admin.js`, `shop-email.js`, `migrations/0017_ddt_orders.sql` | [2026-12-23] objednávky e-shopu: objednání, stránka objednávky a odstoupení od smlouvy pro zákazníka, přehled a změny pro WordPress, e-maily přes Cloudflare, Resend nebo Brevo (sekce „Objednávky e-shopu“ níže) |
+| `.site-checks/orders.test.mjs` | [2026-12-23] testy objednávek (ceny z katalogu, DPH, doprava a platby, opakované odeslání, číslování, limity, stav, odstoupení, e-maily, token pro WordPress, mazání osobních údajů) |
+| `.site-checks/internet-archive-save.mjs`, `.github/workflows/internet-archive.yml` | [2026-12-23] archivace po nasazení a jednou denně – **export je dává jen se zapnutou archivací** |
 | `migrations/0009_ddt_indieauth_apps.sql` | [2026-12-16] přehled povolených aplikací: název aplikace u kódů a tokenů, čas povolení (sekce „Publikování z aplikací“, část „Povolené aplikace“ níže) |
 | `functions/api/websub/[id].js`, `queue.js`, `renew.js`, `functions/_lib/websub.js`, `migrations/0010_ddt_websub.sql` | [2026-12-16] novinky zpřátelených webů od hubů WebSub – adresy pro huby, fronta pro WordPress, obnovení odběrů (sekce „Novinky zpřátelených webů (WebSub)“ níže) |
 | `.site-checks/websub.test.mjs` | [2026-12-16] testy příjmu novinek (odběr, ověření, podpis, limity, vyzvednutí, obnovení a odhlášení nad schématem z `migrations/`) |
@@ -64,11 +77,11 @@ Složky `functions/` a `migrations/` i soubory `.gitignore` a `wrangler.toml` po
 
 ## Jednorázové nastavení
 
-Potřeba je účet na Cloudflare (stačí bezplatný tarif) a Node.js 22+. Příkazy v kořeni tohoto repozitáře:
+Potřeba je účet na Cloudflare (stačí bezplatný tarif) a Node.js 22.19+. Příkazy v kořeni tohoto repozitáře:
 
-1. Přihlášení nástroje wrangler k účtu: `npx wrangler@4.168.0 login` (otevře prohlížeč).
-2. Databáze: `npx wrangler@4.168.0 d1 create ddt-auth` – vypíše `database_id` (UUID).
-3. Projekt Pages: `npx wrangler@4.168.0 pages project create <název> --production-branch main` (název = malá
+1. Přihlášení nástroje wrangler k účtu: `npx wrangler@4.177.0 login` (otevře prohlížeč).
+2. Databáze: `npx wrangler@4.177.0 d1 create ddt-auth` – vypíše `database_id` (UUID).
+3. Projekt Pages: `npx wrangler@4.177.0 pages project create <název> --production-branch main` (název = malá
    písmena, číslice a pomlčky; web pak běží i na `https://<název>.pages.dev`). Produkční větev musí být výchozí větev
    tohoto repozitáře.
    [2026-12-04] Projekt založený v dashboardu přes **Connect to Git** (`wrangler pages project list` ukáže „Git Provider:
@@ -123,7 +136,7 @@ zaregistrovat), jinak hlášku. Hesla WordPressu fungují dál.
 Nastavení (jednou):
 
 1. Klíč: `node .site-checks/sso-keygen.mjs` – vypíše soukromý a veřejný klíč.
-2. Soukromý klíč na Cloudflare: `npx wrangler@4.168.0 pages secret put SSO_PRIVATE_KEY --project-name <název>` a vložit
+2. Soukromý klíč na Cloudflare: `npx wrangler@4.177.0 pages secret put SSO_PRIVATE_KEY --project-name <název>` a vložit
    vypsaný řádek `{"kty":"OKP",…,"d":…}`. Nikam jinam ho neukládat.
 3. Adresu WordPressu povolit v proměnné `ALLOWED_ORIGINS` projektu Pages (Settings → Variables and Secrets), např.
    `http://localhost` – jen z těchto adres smí API vydat token.
@@ -136,8 +149,8 @@ Nastavení (jednou):
 ## Lokální vývoj
 
 ```sh
-npx wrangler@4.168.0 d1 migrations apply DB --local      # lokální databáze ve složce .wrangler/ (git ji ignoruje)
-npx wrangler@4.168.0 pages dev .                          # web s API na http://localhost:8788/
+npx wrangler@4.177.0 d1 migrations apply DB --local      # lokální databáze ve složce .wrangler/ (git ji ignoruje)
+npx wrangler@4.177.0 pages dev .                          # web s API na http://localhost:8788/
 ```
 
 Soubor `.dev.vars` v kořeni repozitáře (git ho ignoruje) s proměnnými pro `pages dev`:
@@ -151,7 +164,7 @@ Přístupové klíče fungují na `http://localhost:8788/`, ne na `http://127.0.
 Pro přihlášení do lokálního WordPressu (`http://localhost/wordpress/`) vyplnit ve WordPressu „web pro přihlášení
 do WordPressu“ = `http://localhost:8788/` a veřejný klíč z `.dev.vars` (výstup `sso-keygen.mjs`).
 
-Databáze: `npx wrangler@4.168.0 d1 execute DB --local --command "SELECT id, display_name FROM users"` (s `--remote`
+Databáze: `npx wrangler@4.177.0 d1 execute DB --local --command "SELECT id, display_name FROM users"` (s `--remote`
 na Cloudflare).
 
 ## Nastavení API (proměnné prostředí)
@@ -169,6 +182,9 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `WORDPRESS_PUBLIC_KEY` | – | [2026-11-27] veřejný klíč Ed25519 WordPressu (base64url), kterým `/api/dashboard` (a [2026-12-02] `/api/users`) ověřuje tokeny. **Zapisuje ho export** do `[vars]` ve `wrangler.toml` |
 | `ZONE_SETTINGS_API_TOKEN` | – | [2026-11-27] **tajná** proměnná: API token Cloudflare **s právem zápisu** pro `/api/zone-settings` (sekce „Nastavení zóny z WordPressu“). Bez něj nástroj ve WordPressu nic neukáže ani nezmění |
 | `GOOGLE_SEARCH_CONSOLE_KEY` | – | [2026-12-19] **tajná** proměnná: klíč servisního účtu Google (celý soubor JSON z Google Cloud, nebo jeho base64) pro `/api/dashboard/search-console` (sekce „Google Search Console“). Bez něj nástroj a část Vyhledávání Google ve WordPressu ukážou jen postup |
+| `GOOGLE_API_KEY` | – | [2026-12-22] **tajná** proměnná: API key Googlu omezený na PageSpeed Insights API a Chrome UX Report API (bez omezení na weby a IP adresy) pro `/api/dashboard/pagespeed` (sekce „Rychlost webu (PageSpeed Insights a CrUX)“). Bez něj Core Web Vitals návštěvníků nejdou a PageSpeed Insights měří jen se sdíleným limitem Googlu. [2026-12-23] Týž klíč používá `/api/safe-browsing` a `/api/dashboard/safe-browsing` – v projektu zapnout i Safe Browsing API a přidat ho do omezení klíče (sekce „Google Safe Browsing“) |
+| `INTERNET_ARCHIVE_ACCESS_KEY` | – | [2026-12-23] **tajná** proměnná: „Your S3 access key“ účtu archive.org (https://archive.org/account/s3.php) pro archivaci po nasazení `/api/internet-archive` (sekce „Internet Archive“). Bez něj archivace nejde, kontrola odkazů ano |
+| `INTERNET_ARCHIVE_SECRET_KEY` | – | [2026-12-23] **tajná** proměnná: „Your S3 secret key“ téhož účtu archive.org. Do každé proměnné patří jen jeden klíč, ne dvojice „access:secret“ |
 | `CSP_NONCE` | – | [2026-12-04] `report-only` (hlavička `Content-Security-Policy-Report-Only`) nebo `enforce` (`Content-Security-Policy`); jiná hodnota = middleware nic nedělá. **Zapisuje ho export** z volby „Content-Security-Policy s nonce“ (sekce níže) |
 | `CSP_SCRIPT_ATTRIBUTE_HASHES` | – | [2026-12-04] hashe (`sha256-…`, oddělené mezerou, nejvýš 100) obsahu atributů `on…="…"` ze stránek webu pro `'unsafe-hashes'`. **Zapisuje ho export** – spočítá je ze všech stránek |
 | `UPLOAD_ACCESS` | – | [2026-12-04] kdo smí přetažením na stránku posílat soubory do R2: `signed-in` (jen přihlášení přístupovým klíčem) nebo `anyone`; jiná hodnota = přijímání vypnuté. **Zapisuje ho export** (sekce „Přijímání souborů do R2“) |
@@ -183,6 +199,10 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `ACTIVITYPUB_DELIVERY_TOKEN` | – | [2026-12-10] **tajná** proměnná: token, kterým workflow volá `/api/activitypub/deliver`; stejná hodnota je v tajemstvích repozitáře na GitHubu |
 | `MASTODON_API_USERS` | – | [2026-12-16] ID účtů přístupových klíčů (D1 `users.id`, oddělená mezerou), které se smí přihlásit z aplikací pro Mastodon; bez ní trasy `/api/v1/*`, `/api/v2/*` a `/oauth/*` odpoví 404. **Zapisuje ji export** se zapnutou volbou „Fediverzum: přihlášení z aplikací pro Mastodon“ (sekce „Přihlášení z aplikací pro Mastodon“) |
 | `WEBSUB_ORIGIN` | – | [2026-12-16] hlavní adresa webu (`https://<doména>`), na kterou huby WebSub doručují novinky zpřátelených webů; bez ní trasy `/api/websub/*` odpoví 404. **Zapisuje ji export** se zapnutou volbou „Přijímat novinky zpřátelených webů (WebSub)“ (sekce „Novinky zpřátelených webů (WebSub)“) |
+| `BROWSER_REPORTS_ORIGIN` | – | [2026-12-23] hlavní adresa webu (`https://<doména>`), ze které funkce přijímá hlášení prohlížečů (jen stránky s tímto originem); bez ní `/api/browser-reports` odpoví 404 a Content-Security-Policy nemá `report-uri` ani `report-to`. **Zapisuje ji export** se zapnutou volbou „Přijímat hlášení“ v nástroji Hlášení prohlížečů (sekce „Hlášení prohlížečů (Reporting API)“) |
+| `BING_WEBMASTER_API_KEY` | – | [2026-12-23] **tajná** proměnná: API klíč Bing Webmaster Tools (Settings → API Access → API Key; jeden na uživatele, platí pro všechny jeho weby) pro `/api/dashboard/bing-webmaster` (sekce „Bing Webmaster Tools“). Bez něj nástroj a část Vyhledávání Bing ve WordPressu ukážou jen postup |
+| `SHOP_EMAIL_API_KEY` | – | [2026-12-23] **tajná** proměnná: API klíč služby Resend nebo Brevo pro e-maily o objednávkách (sekce „Objednávky e-shopu“). S Cloudflare Email Sending se místo ní použije `EMAIL_SENDING_API_TOKEN`. Bez klíče objednávky fungují, e-maily neodejdou |
+| `SHIPMALL_LOGIN`, `SHIPMALL_PASSWORD` | – | [2026-12-24] **tajné** proměnné: přihlášení k API skladové služby Shipmall (sekce „Expedice objednávek“). Bez nich objednávky čekají ve frontě a web prodává dál |
 
 ## Údaje pro nástěnku WordPressu – [2026-11-27]
 
@@ -282,12 +302,12 @@ nástěnky je berou od ní) jsou ještě tyto trasy se stejným tokenem WordPres
 **Nastavení (jednou):**
 
 1. ID účtu do WordPressu: Nastavení → Standalone template parts & options → „Cloudflare: ID účtu“ (`npx
-   wrangler@4.168.0 whoami` ho vypíše).
+   wrangler@4.177.0 whoami` ho vypíše).
 2. API token: My Profile → API Tokens → Create Token → Create Custom Token, oprávnění **Account → Account Analytics →
    Read** a **Account → Cloudflare Pages → Read**, Account Resources = tento účet. (Ne token z GitHubu – ten smí měnit.)
    Pro provoz zóny navíc **Zone → Analytics → Read** (a nepovinně **Zone → Zone → Read** – název a tarif zóny),
    Zone Resources = zóna vlastní domény. Už vytvořený token jde upravit (Edit), jeho hodnota zůstane stejná.
-3. Tajná proměnná v projektu Pages: `npx wrangler@4.168.0 pages secret put DASHBOARD_API_TOKEN --project-name <projekt>`
+3. Tajná proměnná v projektu Pages: `npx wrangler@4.177.0 pages secret put DASHBOARD_API_TOKEN --project-name <projekt>`
    (nebo Settings → Variables and Secrets → Add → Secret).
 4. Export z WordPressu (zapíše `WORDPRESS_PUBLIC_KEY`) a nasazení. Proměnné se projeví až v novém nasazení – i tajná
    proměnná přidaná nebo změněná po posledním nasazení (běžící nasazení ji nevidí, API pak vrací chybu `token-missing`).
@@ -298,11 +318,11 @@ nástěnky je berou od ní) jsou ještě tyto trasy se stejným tokenem WordPres
 6. [2026-11-27] Pro GitHub na stránce Analytická data: na GitHubu Settings → Developer settings → Fine-grained tokens →
    Generate new token, Repository access = jen tento repozitář, Repository permissions → **Administration: Read-only**
    (provoz repozitáře; Metadata: Read-only se přidá samo). Pak
-   `npx wrangler@4.168.0 pages secret put DASHBOARD_GITHUB_TOKEN --project-name <projekt>` a nové nasazení.
+   `npx wrangler@4.177.0 pages secret put DASHBOARD_GITHUB_TOKEN --project-name <projekt>` a nové nasazení.
 
 Podrobně pro začátečníky: WordPress → Vzhled → About template → návod „Údaje z Cloudflare na nástěnce“.
 
-Lokálně: `npx wrangler@4.168.0 pages dev .` – `/api/dashboard` přijme jen token s `aud` = lokální adresa, bez
+Lokálně: `npx wrangler@4.177.0 pages dev .` – `/api/dashboard` přijme jen token s `aud` = lokální adresa, bez
 `DASHBOARD_API_TOKEN` v `.dev.vars` vrátí jen nastavení a lokální databázi.
 
 ## Google Search Console – [2026-12-19]
@@ -328,6 +348,16 @@ a zápis (`webmasters`). Klíč s jiným typem než `service_account` nebo s ciz
   sitemap) a `inspect` (URL Inspection, souhrn výsledku). Chyba Googlu = 502 s kódem.
 - Kódy chyb (`ERRORS` v `functions/_lib/dashboard.js`): `google-key-missing`, `google-key-invalid`, `google-auth`,
   `google-api`, `google-api-disabled`, `no-property`, `property-access`, `no-action`.
+- [2026-12-22] **Rozbor klíče** (`functions/_lib/google-service-account.js`, bez importů – používá ho i přehled proměnných
+  v `functions/_lib/dashboard.js`): u `google-key-invalid` zpráva říká, čemu vložená hodnota odpovídá a co s tím
+  (`settings.keyError.problem` = `KEY_PROBLEMS`): jen první řádek „{“ (výzva wrangleru), ID klíče (40 šestnáctkových
+  znaků), jedinečné ID nebo e-mail servisního účtu, klíč API (`AIza…`), klient OAuth (`GOCSPX-…`, `client_secret_….json`),
+  jen soukromý klíč, název souboru, JSON v uvozovkách, typografické uvozovky, useknutý nebo neplatný JSON (řádek
+  a znak chyby), base64 bez JSON, chybějící nebo jiný `type`, chybějící `client_email` / `private_key`, PKCS #1, cizí
+  `token_uri`, poškozený soukromý klíč. Zpráva nesmí obsahovat nic z hodnoty (jde s odpovědí do databáze WordPressu
+  a do gitu) – jen délku, počet řádků a místo chyby. Přehled proměnných (`GET /api/dashboard`) dává u
+  `GOOGLE_SEARCH_CONSOLE_KEY` `check` = `{ valid: true, serviceAccount, projectId }` nebo `{ valid: false, problem,
+  message }` (s načtením soukromého klíče přes WebCrypto; jestli klíč přijme Google, se tu nezkouší).
 
 **Nastavení (jednou):**
 
@@ -337,8 +367,12 @@ a zápis (`webmasters`). Klíč s jiným typem než `service_account` nebo s ciz
    account (bez rolí) → Keys → Add key → Create new key → JSON.
 3. Search Console → Nastavení → Uživatelé a oprávnění → Přidat uživatele: `client_email` ze souboru klíče, oprávnění
    **Úplné** (sitemapy), nebo **Omezené** (jen čtení).
-4. `npx wrangler@4.168.0 pages secret put GOOGLE_SEARCH_CONSOLE_KEY --project-name <projekt>` (vložit celý JSON),
-   nebo Settings → Variables and Secrets → Add → Secret. Pak nové nasazení (export a push, nebo Re-run all jobs).
+4. Celý obsah souboru klíče do tajné proměnné `GOOGLE_SEARCH_CONSOLE_KEY`: Settings → Variables and Secrets → Add →
+   Secret (vložit obsah souboru, ne jeho název ani ID klíče), nebo wrangler s hodnotou ze stdin – v Git Bash
+   `npx wrangler@4.177.0 pages secret put GOOGLE_SEARCH_CONSOLE_KEY --project-name <projekt> < klic.json`, v PowerShellu
+   `Get-Content -Raw klic.json | npx wrangler@4.177.0 pages secret put GOOGLE_SEARCH_CONSOLE_KEY --project-name <projekt>`.
+   [2026-12-22] **Ne vložením do výzvy „Enter a secret value“** – ta vezme jen první řádek souboru („{“). Funkce
+   přijme i soubor zakódovaný do base64 (jeden řádek). Pak nové nasazení (export a push, nebo Re-run all jobs).
 5. Ve WordPressu v Nastavení Cloudflare **Opravit přesměrování** – cesta je v `ADMIN_API_PATHS`
    (`functions/_lib/zone-settings.js`), jinak by ji pravidlo přesměrování `*.pages.dev` poslalo na vlastní doménu.
 
@@ -351,6 +385,375 @@ a protože se `_redirects` na požadavky obsloužené Pages Functions nepoužije
 `.github/cloudflare-routes.json` (→ `_routes.json`, Content-Security-Policy s nonce) vlastní `exclude`. Po nasazení:
 `curl -sI https://<doména>/google….html` = `200` bez `Location`. Kontroluje to i `check-site.php`
 (`overovaci-soubory-google`). GitHub Pages `_redirects` nedostane (workflow ho jako `_headers` nezveřejní).
+
+## Rychlost webu (PageSpeed Insights a CrUX) – [2026-12-22]
+
+`/api/dashboard/pagespeed` (`functions/api/dashboard/pagespeed.js`, logika `functions/_lib/dashboard-pagespeed.js`) měří
+rychlost statického webu pro WordPress: nástroj Nástroje → Rychlost webu, automatické měření na nástěnce a část
+Rychlost webu stránky Analytická data (README šablony, sekce „Rychlost webu (PageSpeed Insights a CrUX)“). Google volá
+s **API key** z tajné proměnné `GOOGLE_API_KEY` – do stránky ani do databáze WordPressu (jde do gitu) se nedostane.
+Co měřit, posílá WordPress jen v podepsaném tokenu: údaj `pageSpeed` = `{ origin, urls (nejvýš 10 stránek téhož webu),
+formFactors }`.
+
+- `GET` s tokenem WordPressu (scope `ddt-dashboard`, jako ostatní `/api/dashboard…`): **Core Web Vitals návštěvníků**
+  z [Chrome UX Report API](https://developer.chrome.com/docs/crux/api) – celý web za posledních 28 dní a vývoj po
+  týdnech ([History API](https://developer.chrome.com/docs/crux/history-api), 40 týdnů), měřené stránky za 28 dní;
+  mobil i počítač, 75. percentil a podíly pásem dobré / zlepšit / špatné u LCP, INP, CLS, FCP a TTFB. Nejvýš 24 dotazů
+  na API Googlu (4 za web + 2 za stránku), 6 najednou; odpověď si instance pamatuje hodinu (`cachedAt`). Stránka bez dost
+  návštěv z Chromu má `{ error: { code: 'crux-no-data' } }`, ostatní části se načtou. Odpověď má i `settings.key`
+  (je tajná proměnná nastavená).
+- `POST` jen s tokenem pro jedno měření (scope `ddt-pagespeed`, platí nejvýš 2 minuty, vydává ho WordPress
+  `admin-ajax.php?action=ddtPageSpeedToken`): [PageSpeed Insights](https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed)
+  (Lighthouse v laboratoři Googlu) jedné stránky na jednom zařízení. Stránka, zařízení, kategorie a jazyk jsou v údaji
+  `run` tokenu, tělo požadavku se nečte. Měření trvá 10–60 s (limit funkce 90 s). Vrátí jen pár kB: skóre kategorií
+  0–100, FCP, LCP, TBT, Speed Index, CLS, doporučení s odhadem úspory, nesplněné audity, upozornění Lighthouse
+  a hodnocení návštěvníků z odpovědi PSI. Výběr polí (`fields`) odpověď Googlu zmenší (bez snímků stránky); když ho
+  Google odmítne, funkce to zkusí bez něj.
+- Kódy chyb (`PAGESPEED_ERRORS`): `pagespeed-key-missing` (bez klíče jde jen PageSpeed Insights se sdíleným limitem
+  Googlu, CrUX ne), `pagespeed-key-invalid`, `pagespeed-key-blocked` (klíč má omezení na jiná API),
+  `pagespeed-key-restricted` (omezení na weby nebo IP adresy), `pagespeed-api-disabled`, `pagespeed-quota`,
+  `crux-no-data`, `lighthouse` (stránku se nepodařilo načíst, HTTP 422), `pagespeed-api`, `pagespeed-no-target`,
+  `pagespeed-no-run`. Chyba klíče nebo API zastaví celé načtení CrUX, další dotazy už nejdou.
+
+**Nastavení (jednou):**
+
+1. [Google Cloud](https://console.cloud.google.com/projectcreate): projekt (může být stejný jako pro Search Console,
+   bez platebního účtu), v něm **Enable** u [PageSpeed Insights API](https://console.cloud.google.com/apis/library/pagespeedonline.googleapis.com)
+   a [Chrome UX Report API](https://console.cloud.google.com/apis/library/chromeuxreport.googleapis.com).
+2. APIs & Services → [Credentials](https://console.cloud.google.com/apis/credentials) → Create credentials → API key.
+   **API restrictions:** Restrict key → jen tato dvě API. **Application restrictions: None** – funkce na Cloudflare
+   neposílá Referer a nemá stálou IP adresu, s omezením na weby nebo IP adresy by Google každý dotaz odmítl
+   (`pagespeed-key-restricted`).
+3. Klíč (`AIza…`) do tajné proměnné `GOOGLE_API_KEY`: Settings → Variables and Secrets → Add → Secret, nebo
+   `npx wrangler@4.177.0 pages secret put GOOGLE_API_KEY --project-name <projekt>` (klíč je jeden řádek, výzva ho vezme
+   celý). Pak nové nasazení (export a push, nebo Re-run all jobs) – tajné proměnné dostanou jen nová nasazení.
+4. Ve WordPressu v Nastavení Cloudflare **Opravit přesměrování** – cesta je v `ADMIN_API_PATHS`
+   (`functions/_lib/zone-settings.js`), jinak by ji pravidlo přesměrování `*.pages.dev` poslalo na vlastní doménu.
+
+Limity dotazů projektu ukáže Google Cloud → APIs & Services → u každého API záložka Quotas (bezplatné; automatické
+měření i plné „Změřit vše“ jsou hluboko pod nimi). Testy: `.site-checks/dashboard-pagespeed.test.mjs`.
+
+## Internet Archive – [2026-12-23]
+
+Dvě trasy nástroje Nástroje → Internet Archive ve WordPressu (README šablony, sekce „Internet Archive (archivace
+a mrtvé odkazy)“), obě v `functions/_lib/internet-archive.js`:
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/internet-archive` | **archivace po nasazení**, volá ji workflow `.github/workflows/internet-archive.yml` (skript `.site-checks/internet-archive-save.mjs`) na vlastní doméně, bez tokenu. Jedno kolo: porovná seznam `internet-archive/pages.json` nasazeného webu (`env.ASSETS`, vytváří ho export se zapnutou volbou) s D1, zeptá se na stav rozběhnutých archivací a do [Save Page Now](https://docs.google.com/document/d/1Nsv52MvSjbLb2PCpHlat0gkzw0EvtSgpKHu4mk0MnrA/edit) pošle nejvýš jednu novou nebo upravenou stránku → `{ version, origin, outlinks, sync, syncError, checked, submitted, failure, stop, detail, wait, counts }`; `wait` = za kolik sekund volat znovu, `stop` = konec běhu (chyba účtu, odložení). Bez seznamu na webu 404 `not-configured`, na jiné adrese než ze seznamu (i `.pages.dev`) 403 `wrong-host`, bez klíčů 503 |
+| `GET /api/dashboard/internet-archive` | stav pro WordPress (token se scope `ddt-internet-archive`, údaj `internetArchive.action` = `status`, platnost nejvýš 2 minuty): klíče (nastavené, tvar), účet archive.org (`/save/status/user` – volné a rozběhnuté archivace), nasazený seznam, počty stránek v D1, posledních 30 výsledků a stránky, které archiv nezachytil |
+| `POST /api/dashboard/internet-archive` | kontrola nejvýš 6 odkazů na jiné weby (token s akcí `check` a otiskem SHA-256 těla – tělo skládá WordPress, token nejde použít pro jiné adresy): stáhne každý odkaz (nejvýš 3 přesměrování jen na veřejné adresy, 10 s) a k nefunkčním najde kopii přes [Availability API](https://archive.org/help/wayback_api.php) → `{ version, results: [ { url, state (ok / dead / uncertain / skipped), code, status, finalUrl, archive: { url, timestamp } \| null, archiveError } ] }`. Klíče nepotřebuje |
+
+**Tabulky** (`migrations/0014_ddt_internet_archive.sql`): `ia_pages` (stránka, verze ze seznamu, stav `queued` /
+`pending` / `done` / `failed` / `skipped`, úloha Save Page Now, pokusy, kdy znovu, archivovaná verze a čas kopie),
+`ia_log` (posledních 500 výsledků), `ia_state` (otisk zpracovaného seznamu, čas posledního odeslání, odložení).
+
+**Tempo a chyby:** mezi odesláními aspoň 10 s – rezervace v `ia_state` jedním příkazem `INSERT … ON CONFLICT … WHERE`,
+takže ani souběžná volání nepošlou víc (nejvýš 6 za minutu, účet smí 7 a 30 000 denně). Stránku, kterou archiv
+nezachytil, zkusí znovu za 1, 2, 4… hodin (nejvýš 24 h, 4 pokusy); konečné chyby (`error:not-found`,
+`error:blocked-url`… – `FINAL_ERRORS`) hned. Chyby účtu vrátí stránku do fronty bez započtení pokusu a odloží
+odesílání: `error:user-session-limit` 2 min, 429 10 min, nedostupný archiv 10 min, denní limit 6 h; neplatné klíče
+(`internet-archive-keys-invalid`) běh zastaví. Úloha bez výsledku po hodině se zkusí znovu. Limity Workers Free
+(50 podrequestů, ~10 ms CPU) drží jedno odeslání a jeden dotaz na stav nejvýš 5 úloh za volání.
+
+**Nastavení (jednou):**
+
+1. Účet na [archive.org](https://archive.org/account/signup) (zdarma) → [S3 API keys](https://archive.org/account/s3.php)
+   → Generate New Keys, když tam nejsou. Stránka ukáže „Your S3 access key“ a „Your S3 secret key“.
+2. Dvě tajné proměnné projektu Pages (Settings → Variables and Secrets → Add → Secret, Production):
+   `INTERNET_ARCHIVE_ACCESS_KEY` = access key, `INTERNET_ARCHIVE_SECRET_KEY` = secret key. Nebo
+   `npx wrangler@4.177.0 pages secret put INTERNET_ARCHIVE_ACCESS_KEY --project-name <projekt>` (a totéž pro secret
+   key). Funkce pozná vloženou dvojici „access:secret“ do jedné proměnné, mezery i prohozené stejné hodnoty
+   (`internet-archive-keys-format`).
+3. Ve WordPressu Nástroje → Internet Archive → **Archivovat po nasazení: Zapnout**, pak export a push (seznam, workflow,
+   migrace 0014 – aplikuje ji „Kontroly a zveřejnění statického webu“). Tajné proměnné dostanou jen nová nasazení.
+4. V Nastavení Cloudflare **Opravit přesměrování** – `/api/dashboard/internet-archive` je v `ADMIN_API_PATHS`
+   (`functions/_lib/zone-settings.js`). `/api/internet-archive` tam není: volá ji workflow na vlastní doméně.
+
+Klíče dovolují i nahrávat do archive.org pod účtem – nikomu je nedávat. Kontrola odkazů funguje i bez nich.
+
+Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, klíče do `.dev.vars`, `npx wrangler@4.177.0 pages dev .`
+a `curl -X POST http://localhost:8788/api/internet-archive` (adresu `localhost` funkce povolí; skript workflow volá jen
+`https://` adresu ze seznamu). Testy: `cd .site-checks && node --test internet-archive.test.mjs` (archiv i cizí weby
+jsou podvržené).
+
+## Google Safe Browsing – [2026-12-23]
+
+Kontrola adres proti seznamům nebezpečných stránek Googlu (phishing, malware, nežádoucí software) pro nástroj Nástroje →
+Safe Browsing ve WordPressu a denní workflow Kontrola certifikátů a TLS (README šablony, sekce „Google Safe Browsing“).
+Obě trasy jsou v `functions/_lib/safe-browsing.js`:
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/dashboard/safe-browsing` | pro WordPress: token se scope `ddt-safe-browsing` (platnost nejvýš 2 minuty), údaj `safeBrowsing` = `{ action: 'check', sha256, count }`. Tělo `{ urls: [ … ] }` (nejvýš 100 adres) skládá WordPress a do tokenu dá jeho otisk SHA-256 – token nejde použít pro jiné adresy → `{ version, checked, invalid, expressions, prefixes, requests, cached, matches: [ { url, threats } ] }`. Je v `ADMIN_API_PATHS` |
+| `GET /api/safe-browsing?part=N` | veřejná, jediný vstup je číslo části: úvodní stránka a adresy ze sitemapy nasazeného webu (`/wp-sitemap.xml` a dílčí sitemapy z `env.ASSETS`, nejvýš 2 000 adres, origin podle sitemapy – i na `.pages.dev`), část N po 200 adresách → `{ version, origin, sitemap, part, parts, total, checked, invalid, matches, checkedAt }`. Odpověď drží Cache API hodinu (s nálezem nejvýš `cacheDuration` od Googlu), častá volání tedy nezvýší počet dotazů na Google. Volá ji `.site-checks/tls-check.mjs` pro všechny části (nejvýš 10) |
+
+**Jak se adresa kontroluje:** podle [URLs and Hashing](https://developers.google.com/safe-browsing/v4/urls-hashing)
+(`canonicalize()` – všech 33 příkladů z dokumentace je v testech; `expressionsOf()` – přípony domény × předpony cesty,
+nejvýš 30 výrazů). Z výrazů otisky SHA-256 a jejich **4bajtové začátky** jdou do
+[`GET v5/hashes:search`](https://developers.google.com/safe-browsing/reference/rest/v5/hashes/search) (klíč v hlavičce
+`X-Goog-Api-Key`, nejvýš 250 začátků v jednom dotazu, 30 dotazů na požadavek). **Adresy Google nedostane.** Google
+vrátí celé otisky hrozeb se stejným začátkem a funkce je porovná s otisky výrazů. Odpověď i bez shody platí jen
+po `cacheDuration` – tak dlouho si ji instance pamatuje (`prefixCache`). Podrobnosti s atributem `CANARY` (ne
+k vymáhání) a `FRAME_ONLY` (jen ve vložených rámcích) se nepočítají; neznámé typy a atributy se zahodí. Lookup API v4
+Google označil jako zastaralé, proto v5.
+
+**Limity Workers Free** (~10 ms CPU, 50 podrequestů): normalizace 200 adres a otisky (`crypto.subtle.digest`
+souběžně) se do jednoho požadavku vejdou, proto části po 200. Mezipaměť dotazů snižuje podrequesty na Google.
+
+**Chyby** (`ERRORS`, HTTP 503 pro klíč a API, 413 moc adres, jinak 502): `safe-browsing-key-missing`,
+`safe-browsing-key-invalid`, `safe-browsing-key-blocked` (klíč má omezení na jiná API),
+`safe-browsing-key-restricted` (omezení na weby nebo IP adresy), `safe-browsing-api-disabled`, `safe-browsing-quota`,
+`safe-browsing-api`, `safe-browsing-too-many`, `safe-browsing-part` (neplatné číslo části nebo část za koncem webu),
+`timeout`.
+
+**Nastavení (jednou):**
+
+1. Klíč je `GOOGLE_API_KEY` z Rychlosti webu (sekce „Rychlost webu (PageSpeed Insights a CrUX)“ výše). V jeho projektu
+   Google Cloud **Enable** u [Safe Browsing API](https://console.cloud.google.com/apis/library/safebrowsing.googleapis.com).
+2. [Credentials](https://console.cloud.google.com/apis/credentials) → klíč → **API restrictions**: přidat Safe Browsing
+   API ke stávajícím. Application restrictions zůstanou **None**.
+3. Export a push (nové funkce) a v Nastavení Cloudflare **Opravit přesměrování** (`/api/dashboard/safe-browsing` je
+   v `ADMIN_API_PATHS`; `/api/safe-browsing` tam není – volá ji workflow na vlastní doméně).
+
+Safe Browsing API je **jen pro nekomerční použití**; komerční web potřebuje placené
+[Web Risk API](https://cloud.google.com/web-risk) (jiné adresy a podmínky – funkce ho nepoužívá).
+
+Lokálně: klíč do `.dev.vars`, `npx wrangler@4.177.0 pages dev .` a `curl http://localhost:8788/api/safe-browsing?part=0`.
+Testy: `cd .site-checks && node --test safe-browsing.test.mjs` (Google je podvržený).
+
+## Hlášení prohlížečů (Reporting API) – [2026-12-23]
+
+Prohlížeče návštěvníků hlásí, co na stránkách zablokovala Content-Security-Policy, chyby sítě (Network Error Logging),
+zastaralé funkce a zásahy prohlížeče (deprecation, intervention), pády stránky a porušení dalších politik. Ve WordPressu
+nástroj Nástroje → Hlášení prohlížečů (README šablony, sekce „Hlášení prohlížečů (Reporting API)“). Obě trasy jsou
+ve `functions/_lib/browser-reports.js`:
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/browser-reports` | **příjem**, bez tokenu – posílají ho prohlížeče. Tělo `application/reports+json` (Reporting API: pole `{ type, url, age, user_agent, body }`) nebo `application/csp-report` (`report-uri`: `{ "csp-report": { … } }`, Firefox); `application/json` se přijme v obou tvarech. Nejvýš 64 KiB a 30 hlášení (další se jen spočítají). Odpověď 204 bez těla, CORS `*` (stránky na `*.pages.dev` posílají na hlavní adresu). Chyby: 404 `not-configured` (bez `BROWSER_REPORTS_ORIGIN`), 405, 413 `too-large`, 415 `content-type`, 400 `invalid-reports`, 503 bez vazby `DB`, `not-migrated` nebo `database` |
+| `GET /api/dashboard/browser-reports` | pro WordPress: token se scope `ddt-browser-reports` (platnost nejvýš 2 minuty), údaj `browserReports` = `{ action: 'overview', days }` (1–90) → `{ version, action, origin, days, since, limits, perDay, totals, items, truncated }` (počty po dnech, součty podle druhu a zablokováno / jen nahlášeno, nejvýš 300 nejčastějších hlášení), nebo `{ action: 'check', since }` (unixový čas) → `{ version, action, origin, since, groups: [ { type, disposition, kinds, count, lastAt } ], newest }` pro upozornění na nástěnce. Je v `ADMIN_API_PATHS` |
+
+**Hlavičky** (píše je export do `_headers` pro `/*`, jen se zapnutým příjmem):
+
+```
+Reporting-Endpoints: default="https://<doména>/api/browser-reports"
+Report-To: {"group":"default","max_age":604800,"endpoints":[{"url":"https://<doména>/api/browser-reports"}]}
+NEL: {"report_to":"default","max_age":604800,"failure_fraction":1.0}
+```
+
+`Reporting-Endpoints` (Reporting API v1) je pro CSP `report-to`, deprecation, intervention, crash a další. NEL zůstal na
+starší hlavičce `Report-To` (v0) – [Chrome](https://developer.chrome.com/blog/reporting-api-migration). S NEL vypnutým ve
+WordPressu export dá `NEL: {"max_age":0}` (prohlížeč uloženou politiku smaže) a `Report-To` vynechá.
+`failure_fraction` = 1 % / 10 % / všechny chyby, úspěšná načtení se nehlásí (`success_fraction` chybí = 0).
+Middleware Content-Security-Policy dá `Reporting-Endpoints` stránce i sám, NEL a `Report-To` jen `_headers` – po nasazení
+zkontrolovat `curl -sI https://<doména>/` (sekce „Content-Security-Policy s nonce“, `_headers`).
+
+**Co se uloží** (`normalizeReport()`): druh (`type`), cesta stránky bez parametrů (u NEL cesta požadavku), co prohlížeč
+zablokoval (`inline` / `eval` / `data`… nebo cesta na webu, u cizích adres jen původ), podrobnost (direktiva CSP, druh
+chyby sítě se stavem HTTP, id upozornění, funkce Permissions-Policy…), odkud (cesta skriptu s řádkem, nebo původ),
+zablokováno / jen nahlášeno, rodina prohlížeče z User-Agent bez verze a u deprecation / intervention text prohlížeče.
+**Neuloží se:** IP adresa, celý User-Agent, parametry a fragmenty adres, `sample`, `referrer`, `age`. Nepočítají se
+hlášení ze stránek jiného originu než `BROWSER_REPORTS_ORIGIN`, z rozšíření prohlížeče a NEL `ok`.
+
+**Tabulky** (`migrations/0015_ddt_browser_reports.sql`): `br_reports` (den UTC + klíč → `count`, `first_at`, `last_at`,
+`note`) a `br_days` (přijato, započteno, nepočítáno, řádků za den). **Limity:** za den nejvýš 10 000 přijatých hlášení
+(pak funkce nic nezapisuje) a 1 000 řádků (další hlášení se jen připočtou k existujícím), drží se 90 dní – starší smaže
+první hlášení nového dne. Jeden požadavek = nejvýš 35 dotazů D1 (čtení dne, `batch` s nejvýš 30 hlášeními a u prvního
+hlášení dne 3 příkazy úklidu, zápis počtů dne) – limit Workers Free je 50 na volání.
+
+**Nastavení (jednou):** ve WordPressu Nástroje → Hlášení prohlížečů → Přijímat hlášení: zapnuto, export a push (migraci
+0015 aplikuje workflow „Kontroly a zveřejnění statického webu“), v Nastavení Cloudflare **Opravit přesměrování**
+(`/api/dashboard/browser-reports` je v `ADMIN_API_PATHS`; `/api/browser-reports` tam není – posílají na ni prohlížeče
+na vlastní doméně). Hlášení CSP přijdou jen s Content-Security-Policy s nonce (sekce níže).
+
+Lokálně: `BROWSER_REPORTS_ORIGIN = "http://localhost:8788"` do `.dev.vars` neprojde (funkce chce `https://`) – zkoušet
+přes testy. Testy: `cd .site-checks && node --test browser-reports.test.mjs` (D1 v paměti přes `node:sqlite` – bez něj
+se testy nad D1 přeskočí).
+
+## Ankety – [2026-12-23]
+
+Hlasování v anketách z WordPressu (README šablony, sekce „Ankety“) – stejně na statickém webu i na webu WordPressu.
+Obě trasy jsou ve `functions/_lib/polls.js`:
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/polls` | **stav a hlas**, bez tokenu – volá ho modul `js/modules/poll.mjs` ze stránky. Tělo JSON (nejvýš 8 KiB): `{ action: 'status' \| 'vote', definition, answers?, fingerprint?, voter? }`. `definition` = JWT EdDSA podepsaný WordPressem (scope `ddt-poll`, bez `exp`; UUID ankety, revize, ID odpovědí, jedna / víc, nejvýše, ověření, ukládání, ukončení, `iss`). Odpověď `{ version, poll, revision, closed, ballots, votes: { ID: počet }, voted, loggedIn, canVote, user? }`. Chyby `{ error, message, results? }` – 409 `already-voted` a `closed` vrací i výsledky; dále 400 `invalid-definition`, `invalid-answers`, `too-many-answers`, `fingerprint-required`, `no-ip`, 401 `login-required` a chyby tokenu, 403 `forbidden-origin` a `wrong-host` (hlas jen z hlavní adresy, ne z `*.pages.dev`), 503 `not-migrated` / `database`. CORS: čtení pro každou stránku, cookies jen pro adresu API, `CANONICAL_ORIGINS` a `ALLOWED_ORIGINS`; hlasovat smí i WordPress z `iss` definice |
+| `GET` / `POST /api/dashboard/polls` | pro WordPress: token se scope `ddt-polls` (výsledky) nebo `ddt-polls-reset` (vynulování), údaj `poll` = UUID ankety. GET → `{ version, generatedAt, recordsLimit, polls: [ { poll, revision, storage, verification, multiple, max, closed, answers, ballots, votes, createdAt, updatedAt, records, recordsTotal } ] }` (nejnovějších 1 000 jednotlivých hlasů: `{ id, answers, verification, user, userName, createdAt }`); POST `{ action: 'reset', poll }` smaže součty, jednotlivé hlasy a záznamy „už hlasoval“ (definice zůstane). CORS `*`, je v `ADMIN_API_PATHS` |
+
+**Definice a revize:** API definici ověří veřejným klíčem `WORDPRESS_PUBLIC_KEY` a uloží (`poll_definitions`). Novější
+revize nahradí uloženou (přechod na „jen součty“ smaže jednotlivé hlasy, změna ověření smaže záznamy „už hlasoval“),
+starší revize (stará stránka) se nepoužije – platí uložená. Odpovědi mimo uloženou definici se nepočítají.
+
+**Ověření hlasu:** `ip` = `CF-Connecting-IP` (IPv4, u IPv6 síť /64), `fingerprint` = 64 znaků hex z prohlížeče,
+`login` = relace přihlášení přístupovým klíčem (cookie `__Host-ddt-session` → `d1:<účet>`), nebo token WordPressu
+v `voter` (scope `ddt-poll-voter`, `aud` = adresa API, nejvýš 10 minut, údaje `poll`, `voter` = `d1:<účet>` u propojeného
+uživatele, jinak `wp:<ID>`, `name`). Uloží se jen HMAC-SHA256 hodnoty s tajným klíčem z `poll_state` (vytvoří ho první
+hlas), ne IP, otisk ani účet – ten jen u jednotlivých hlasů s ověřením `login`.
+
+**Tabulky** (`migrations/0016_ddt_polls.sql`): `poll_definitions`, `poll_totals` (anketa + odpověď → počet),
+`poll_voters` (anketa + HMAC), `poll_votes` (jednotlivé hlasy, jen s ukládáním `records`), `poll_state`. Hlas = jeden
+`INSERT … ON CONFLICT DO NOTHING` do `poll_voters` (souběžné hlasy téhož hlasujícího projde jen jeden) a `batch` se součty.
+
+**Nastavení (jednou):** export a push (migraci 0016 aplikuje workflow), v Nastavení Cloudflare **Opravit přesměrování**
+(`/api/dashboard/polls` je v `ADMIN_API_PATHS`; `/api/polls` tam není – hlasuje se jen na vlastní doméně).
+Testy: `cd .site-checks && node --test polls.test.mjs` (D1 v paměti přes `node:sqlite`).
+
+## Objednávky e-shopu – [2026-12-23]
+
+Košík a objednávka bez registrace na statickém webu (README šablony, sekce „E-shop: prodej“). Zboží, ceny, doprava, platby
+a texty jsou v `shop-catalog.json` v kořeni webu – vytváří ho export a Function ho čte z téhož nasazení (`env.ASSETS`).
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/orders` | **pro zákazníka**, bez tokenu, jen z hlavní adresy webu (`CANONICAL_ORIGINS`) a jejích stránek (`Origin`). Tělo JSON, nejvýš 32 KiB, `action`: `create` (nová objednávka), `status` (stav podle tajného tokenu), `withdraw` (odstoupení od smlouvy) |
+| `POST /api/dashboard/orders` | **pro WordPress**: token se scope `ddt-shop-orders`, platnost 5 minut. `action`: `overview`, `detail`, `update`, `resend`, `anonymize`, `delete`, `status`, `settings`, `test-email`. Všechno je POST, aby hledané jméno nebo e-mail nebyly v adrese a v logách |
+
+**`create`:** `{ action, key, items: [ { id, quantity } ], delivery, payment, customer: { name, email, phone, street, city,
+postcode, country, billing }, note, terms: true, total, website: '' }` → 201 `{ version, token, number, order, bank }`.
+`key` = UUID odeslání: se stejným klíčem podruhé vrátí 200 a tutéž objednávku. `total` = částka v haléřích / centech,
+kterou zákazník viděl; ceny z prohlížeče se nepoužijí. `website` je pole skryté lidem, vyplněné = robot (400).
+
+**`status`:** `{ action, token }` → `{ version, order, bank, mailed }`; `mailed` = potvrzení odešlo, nebo (do 2 minut od
+objednávky, s nastavenou službou i klíčem) ještě může odejít. **`withdraw`:** `{ action, token, name, email, scope }`.
+
+| Kód chyby | HTTP | Kdy |
+|---|---|---|
+| `price-changed` | 409 | zákazník viděl jinou částku; nová je v `total` |
+| `unavailable` | 409 | zboží už není v prodeji, ID v `products` |
+| `invalid-delivery`, `invalid-payment` | 409 | není v nabídce, nevozí do země nebo k sobě nepatří |
+| `empty-cart`, `invalid-request`, `terms-required` | 400 | prázdný košík, neplatné tělo, chybí souhlas s podmínkami |
+| `invalid-customer` | 400 | chybná pole jsou ve `fields` |
+| `too-many-orders` | 429 | víc než 5 objednávek za 10 minut nebo 20 za den z jedné IP adresy |
+| `shop-closed` | 503 | nasazený web nemá katalog, nebo je prodej vypnutý (`open: false`) |
+| `order-not-found`, `withdrawal-closed` | 404, 409 | neznámý token; odstoupit už nejde |
+| `wrong-host`, `forbidden-origin` | 403 | jiná než hlavní adresa webu; stránka z jiného webu |
+
+**Tabulky** (`migrations/0017_ddt_orders.sql`): `shop_orders`, `shop_order_items` (název a cena v době objednávky),
+`shop_order_events` (historie bez osobních údajů), `shop_order_series` (poslední číslo řady), `shop_order_attempts`
+(omezení počtu; místo IP adresy jen HMAC-SHA256, po dni se maže) a `shop_state` (nastavení e-mailů bez klíčů, klíč HMAC).
+**Osobní údaje zákazníků jsou jen v `shop_orders`.** `anonymize` jde u vyřízené nebo zrušené objednávky, `delete` jen
+u zrušené; automatické mazání řídí „Smazat osobní údaje“ v Nastavení prodeje. `update` posílá
+`updatedAt` naposledy načtené objednávky; když se mezitím změnila, odpoví 409 `order-changed`. Záloha databáze (`wrangler d1 export`)
+osobní údaje obsahuje – do repozitáře nepatří.
+
+**E-maily** (`functions/_lib/shop-email.js`) odchází po odpovědi (`waitUntil`). Chyba objednávku nezruší, zapíše se do
+historie a potvrzení jde poslat znovu z WordPressu. Služba se vybírá v Nastavení prodeje:
+
+| Služba | Tajná proměnná | Poznámka |
+|---|---|---|
+| `cloudflare` | `EMAIL_SENDING_API_TOKEN` | Workers Free posílá jen na adresy ověřené v účtu, pro zákazníky je potřeba Workers Paid |
+| `resend`, `brevo` | `SHOP_EMAIL_API_KEY` | jeden klíč vybrané služby |
+| `none` | – | bez e-mailů, zákazník má jen stránku objednávky |
+
+Doména odesílatele musí být u služby ověřená (SPF, DKIM). Oznámení vlastníkovi má číslo objednávky a zboží, ne údaje
+zákazníka; jde na e-mail z Nastavení prodeje a volitelně i cestou oznámení o přijatých souborech.
+
+**Nastavení (jednou):** v E-shop → Nastavení prodeje vyplnit, co chybí, a zapnout prodej; přidat tajnou proměnnou; export
+a push (migraci 0017 aplikuje workflow); v Nastavení Cloudflare **Opravit přesměrování** (`/api/dashboard/orders` je
+v `ADMIN_API_PATHS`; `/api/orders` tam není – objednává se jen na vlastní doméně); nakonec **Poslat nastavení na
+Cloudflare** a **Poslat zkušební e-mail**.
+Testy: `cd .site-checks && node --test orders.test.mjs` (D1 v paměti přes `node:sqlite`, podvržené služby e-mailů).
+
+## Expedice objednávek – [2026-12-24]
+
+Předávání objednávek e-shopu skladové službě (README šablony, sekce „E-shop: expedice skladem“). První službou je Shipmall:
+SOAP 1.1 podle [WSDL verze 1.27](https://elogist.shipmall.cz/api/soap?wsdl), přihlášení HTTP Basic. Služba sama nic
+neoznamuje, ptá se jí web.
+
+| Soubor | Co v něm je |
+|---|---|
+| `functions/_lib/shop-fulfilment.js` | nastavení, zásoby a výdejní místa v D1; používá ho objednávka, sám nic neposílá |
+| `functions/_lib/shop-fulfilment-run.js` | fronta předání, zrušení, synchronizace |
+| `functions/_lib/shop-shipmall.js` | jediné místo, které zná API Shipmallu. Další služba = soubor se stejnými operacemi a zápis do `SERVICES` |
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/orders` | navíc `action`: `stock` `{ items: [ ID ] }` → `{ stock: { ID: počet nebo null } }` (nejvýš 50, `null` = neomezeně nebo se nepočítá) a `branches` `{ delivery, search }` → `{ branches, more }` (od dvou znaků, nejvýš 20 míst). `create` přijímá `branch` = ID výdejního místa |
+| `POST /api/dashboard/orders` | navíc `action`: `fulfil`, `fulfil-cancel`, `fulfilment-check`, `fulfilment-statuses`, `fulfilment-sync`, `fulfilment-stock`, `fulfilment-products` (parametry v hlavičce `orders-admin.js`) |
+| `POST /api/shop-fulfilment` | jeden kousek synchronizace, **bez tokenu**, jen na hlavní adrese webu. Neříká nic o objednávkách; volá ji workflow, dokud odpověď má `more` |
+
+**Kdy se objednávka předá:** doprava má dopravce, je zaplacená nebo na dobírku, není zrušená a vznikla po zapnutí
+automatického předávání. Hned po objednávce nebo po označení platby, jinak tlačítkem. Neúspěch se zkouší znovu po 5, 15
+a 60 minutách a pak po 2, 4 a 6 hodinách, nejvýš třicetkrát. Když odpověď nepřišla, Function se nejdřív zeptá, jestli
+objednávku služba už nemá. Odmítnuté přihlášení zastaví volání na 30 minut, aby se účet nezablokoval; úspěšná kontrola spojení
+nebo nové nastavení je hned uvolní.
+
+**Synchronizace** po kouscích, aby se vešla do limitů Cloudflare:
+
+| Co | Jak často |
+|---|---|
+| předání z fronty | při každém volání, nejvýš 3 objednávky |
+| zásoby (jen s volbou „Expedice i sklad“) | změny po 10 minutách, celý sklad jednou za den |
+| stavy zásilek | po 15 minutách |
+| vybrané dobírky | po 6 hodinách |
+| výdejní místa (jen dopravy na výdejní místo) | po 3 dnech |
+
+Spouští ji provoz webu, workflow `.github/workflows/shop-fulfilment.yml` každé dvě hodiny
+(`.site-checks/shop-fulfilment-sync.mjs`) a tlačítko ve WordPressu. Naráz běží jen jedna.
+
+**Tabulky** (`migrations/0018_ddt_shop_fulfilment.sql`): `shop_fulfilments` (předání a stav ve skladu), `shop_stock`,
+`shop_branches`, `shop_fulfilment_statuses`; stav synchronizace je v `shop_state`. Osobní údaje v nich nejsou.
+
+| Kód chyby | HTTP | Kdy |
+|---|---|---|
+| `out-of-stock` | 409 | tolik kusů není; volné počty jsou ve `stock` |
+| `invalid-branch` | 409 | výdejní místo chybí, zmizelo nebo je v jiné zemi |
+
+**Co popis API neříká** a jak se s tím počítá: kód úspěchu (přijetí = odpověď obsahuje `deliveryOrderStatus`), názvy stavů
+(ukládají se, jak přijdou, význam se nastaví ve WordPressu) a hodnota, která objednávku zruší (nastavení „Stav pro zrušení“).
+
+**Nastavení (jednou):** tajné proměnné `SHIPMALL_LOGIN` a `SHIPMALL_PASSWORD`, export a push (migraci 0018 aplikuje workflow),
+pak v Nastavení prodeje **Poslat nastavení na Cloudflare** a **Zkontrolovat spojení**. Přihlašovací údaje jdou jen na domény
+`shipmall.cz`, `shipmall.eu` a `comgate.cz`.
+Testy: `cd .site-checks && node --test fulfilment.test.mjs` (D1 v paměti, napodobenina Shipmallu `shipmall-fixture.mjs`; skutečnou
+službu nevolají).
+
+## Bing Webmaster Tools – [2026-12-23]
+
+`/api/dashboard/bing-webmaster` (`functions/api/dashboard/bing-webmaster.js`, logika `functions/_lib/bing-webmaster.js`)
+čte a ovládá Bing Webmaster Tools pro WordPress: nástroj Nástroje → Bing Webmaster Tools a část Vyhledávání Bing stránky
+Analytická data (README šablony, sekce „Bing Webmaster Tools“). API Bingu
+(`https://ssl.bing.com/webmaster/api.svc/json/<Metoda>?apikey=…`, [metody](https://learn.microsoft.com/en-us/dotnet/api/microsoft.bing.webmaster.api.interfaces.iwebmasterapi))
+chce jen API klíč – je v tajné proměnné `BING_WEBMASTER_API_KEY`, WordPress ani prohlížeč ho nemají. API nemá CORS,
+proto Pages Function. Index Bingu používají i DuckDuckGo, Ecosia a Yahoo.
+
+- `GET` s tokenem WordPressu (scope `ddt-dashboard`, jako ostatní `/api/dashboard…`; web v údaji `bingWebmaster`,
+  adresa tak, jak je v Bing Webmaster Tools): weby účtu (`GetUserSites` – i ověřovací kód `AuthenticationCode`),
+  u ověřeného webu prokliky a zobrazení po dnech (`GetRankAndTrafficStats`), procházení a index po dnech
+  (`GetCrawlStats`, 6 měsíců), nejčastější dotazy a stránky za 7, 30, 90 a 365 dní (`GetQueryStats`, `GetPageStats` –
+  Bing je počítá po týdnech; 50 položek), sitemapy (`GetFeeds`) a adresy s chybami procházení (`GetCrawlIssues`, 200).
+  **7 dotazů na API Bingu** (weby + 6 částí souběžně). Chyba jedné části nezastaví ostatní (`{ error }` v části); web,
+  který v účtu není nebo není ověřený, vrátí jen `bing.error` (`bing-site-missing` / `bing-site-unverified`), weby
+  účtu a stav webu. Data `/Date(ms-0700)/` převádí na dny tak, jak je počítá Bing.
+- `POST` jen s tokenem pro akci (scope `ddt-bing-webmaster`, platí nejvýš 2 minuty, vydává ho WordPress
+  `admin-ajax.php?action=ddtBingWebmasterToken`): co udělat, je v údaji `bingAction` tokenu (`{ kind, url }`), tělo
+  požadavku se nečte. `add-site` a `verify-site` (jen web z tokenu; vrátí weby účtu, u ověření `verified`),
+  `submit-feed` a `remove-feed` (adresa musí patřit webu, vrátí nový seznam sitemap), `url-info` (`GetUrlInfo`;
+  adresu, kterou Bing nezná, vrátí jako `{ found: false }`). Nejvýš 2 dotazy na Bing. Chyba Bingu = 502 s kódem.
+- Kódy chyb (`ERRORS` v `functions/_lib/bing-webmaster.js`, podle `ErrorCode` Bingu): `bing-key-missing`,
+  `bing-key-invalid` (tvar hodnoty – uvozovky, mezery, adresa, jiné znaky, krátká; nebo ErrorCode 3), `bing-throttled`
+  (4, 5), `bing-user-blocked` (6), `bing-invalid-url` (7, 8), `bing-site-missing`, `bing-site-unverified`,
+  `bing-site-access` (11, 13, 14), `bing-deprecated` (16), `bing-api`, `bing-no-site`, `no-action`. Popis chybně vloženého
+  klíče neobsahuje nic z hodnoty (jde s odpovědí do databáze WordPressu a do gitu), jen délku.
+
+**Nastavení (jednou):**
+
+1. [Bing Webmaster Tools](https://www.bing.com/webmasters/) → Settings → API Access → **API Key** → Generate
+   ([návod Microsoftu](https://learn.microsoft.com/en-us/bingwebmaster/getting-access)).
+2. Klíč do tajné proměnné `BING_WEBMASTER_API_KEY`: Settings → Variables and Secrets → Add → Secret (jen klíč, bez
+   uvozovek), nebo `npx wrangler@4.177.0 pages secret put BING_WEBMASTER_API_KEY --project-name <projekt>` (klíč je jeden
+   řádek, výzva ho vezme celý). Pak nové nasazení (export a push, nebo Re-run all jobs).
+3. Ve WordPressu v Nastavení Cloudflare **Opravit přesměrování** – cesta je v `ADMIN_API_PATHS`
+   (`functions/_lib/zone-settings.js`), jinak by ji pravidlo přesměrování `*.pages.dev` poslalo na vlastní doménu.
+4. Web do Bingu: import z Google Search Console (Bing ho ověří sám), nebo v nástroji WordPressu **Přidat web do Bingu**
+   → **Uložit kód pro BingSiteAuth.xml** → export a push → **Ověřit**.
+
+**Ověřovací soubor `BingSiteAuth.xml`**: export ho dá do kořene webu s kódem z WordPressu (`<?xml version="1.0"?>`,
+`<users>`, `<user>KÓD</user>`, `</users>`). Na rozdíl od `google….html` ho Cloudflare Pages nepřesměrovává, takže
+`_redirects` nepotřebuje. Soubor musí zůstat i po ověření. `check-site.php` ho kontroluje jako ostatní XML v kořeni.
+
+Testy: `cd .site-checks && node --test bing-webmaster.test.mjs` (API Bingu podvržené přes `fetch`).
 
 ## Nastavení zóny z WordPressu – [2026-11-27]
 
@@ -452,7 +855,7 @@ Nastavení (jednou):
    Read** (poslední zprávy; zapnutí, subaddressing a záznamy DNS stačí Zone Settings); [2026-12-18] pro bezpečnostní
    přehled **Zone → Security Center Insights → Edit** (Read stačí jen na čtení nálezů). Account Resources = váš účet,
    Zone Resources = jen zóna domény webu.
-2. `npx wrangler@4.168.0 pages secret put ZONE_SETTINGS_API_TOKEN --project-name <projekt>` a nové nasazení.
+2. `npx wrangler@4.177.0 pages secret put ZONE_SETTINGS_API_TOKEN --project-name <projekt>` a nové nasazení.
 3. Ve WordPressu vyplněné ID účtu a projekt (jako pro nástěnku).
 
 Chybějící oprávnění se ukáže jen u voleb, kterých se týká. Podrobně: WordPress → Vzhled → About template → návod „Údaje
@@ -484,7 +887,7 @@ z Cloudflare D1** ve WordPressu: seznam účtů z D1 s přístupovými klíči, 
   do D1 z této trasy.
 
 Nastavení: nic navíc – stačí export a nasazení (`WORDPRESS_PUBLIC_KEY` zapisuje export, vazbu `DB` má projekt pro
-přihlašování). Lokálně `npx wrangler@4.168.0 pages dev .` – token s `aud` = lokální adresa.
+přihlašování). Lokálně `npx wrangler@4.177.0 pages dev .` – token s `aud` = lokální adresa.
 
 ## Content-Security-Policy s nonce – [2026-12-04]
 
@@ -502,7 +905,7 @@ Se zapnutou volbou export vytvoří:
   běží jen pro stránky a API: složky a soubory bez stránek (`/wp-content/*`, `/css/*`, `/js/*`, `sitemap…`, `robots.txt`…)
   jsou vynechané, takže se nepočítají do limitu Pages Functions (na tarifu Free 100 000 požadavků denně – každé
   zobrazení stránky je jeden). Nejvýš 100 pravidel (limit Cloudflare). V repozitáři `_routes.json` není, protože
-  `wrangler pages dev` 4.168.0 s vlastním `_routes.json` nefunguje,
+  `wrangler pages dev` 4.168.0 s vlastním `_routes.json` nefungoval ([2026-12-25] 4.177.0 už ano),
 - ve `wrangler.toml` proměnné `CSP_NONCE` a `CSP_SCRIPT_ATTRIBUTE_HASHES` (tabulka výše).
 
 Bez volby (nebo s jiným hostingem) export middleware ani pravidla nevytvoří a ty z minulého exportu smaže.
@@ -522,16 +925,23 @@ style-src 'self' 'nonce-…'; style-src-attr 'unsafe-inline'; object-src 'none';
 - Styly: z vlastního webu, cizí a bloky `<style>` jen s nonce. Atributy `style="…"` v obsahu zůstávají povolené.
   [2026-12-18] Cizí styly šablona už nemá, odkaz na Google Fonts (Rubik) je pryč.
 - Bez pluginů (`<object>`, `<embed>`) a bez cizího `<base>`.
+- [2026-12-23] S proměnnou `BROWSER_REPORTS_ORIGIN` navíc `report-uri https://<doména>/api/browser-reports; report-to
+  default` a hlavička `Reporting-Endpoints: default="…"` u stránky (dá ji middleware sám, nečeká na `_headers`) –
+  porušení hlásí prohlížeče na `/api/browser-reports` (sekce „Hlášení prohlížečů (Reporting API)“).
 
 **Mezipaměť:** u stránek Function odebere podmínky požadavku (`If-None-Match`, `If-Modified-Since`, `Range`) a z odpovědi
 `ETag` a `Last-Modified` – stránka přijde vždy celá s novým nonce (jinak by se po odpovědi 304 potkalo staré tělo
 s novou hlavičkou). Obrázky, styly a skripty se dál ověřují přes `ETag` (304).
 
-**`_headers`** (Nástroje → Cache statického webu): Function stránku nevytváří, jen upraví soubor, který vrátí `next()`.
-Lokálně (`wrangler pages dev` 4.168.0) pravidla z `_headers` u stránek platí – **na Cloudflare neověřeno**. Dokumentace
-Cloudflare říká jen, že `_headers` neplatí pro odpovědi, které Function vytvoří sama. Po prvním nasazení proto zkontrolovat
-hlavičky stránky (`curl -sI https://<doména>/`): `Cache-Control` a další hlavičky z `_headers` vedle
-`Content-Security-Policy`.
+**`_headers`** (Nástroje → Cache statického webu): Function stránku nevytváří, jen upraví soubor, který vrátí `next()`,
+takže pravidla z `_headers` u stránek platí. [2026-12-26] Ověřeno i na Cloudflare (iiic.dev), po každém nasazení je
+kontroluje `.site-checks/live-check.mjs`. Dokumentace Cloudflare říká jen, že `_headers` neplatí pro odpovědi, které Function
+vytvoří sama.
+
+[2026-12-26] Z hlavičky `Content-Security-Policy` v `_headers` zůstane stránce jen `frame-ancestors` – kdo ji smí vložit do
+rámu. Pošle se jako samostatná politika vedle té s nonce a platí i s „Jen hlásit“. Export ji s hodnotou `'none'` dává
+stránkám `/povoleni-aplikace/` a `/prihlaseni-k-odpovedi/` (clickjacking). Ostatní direktivy se zahodí: `script-src` nebo
+`default-src` bez nonce by zablokovaly skripty a styly stránky.
 
 **Co politika zablokuje** (s „Vynucovat“; s „Jen hlásit“ prohlížeč jen vypíše porušení do konzole):
 
@@ -544,7 +954,7 @@ hlavičky stránky (`curl -sI https://<doména>/`): `Cache-Control` a další hl
 Doporučený postup: nejdřív **Jen hlásit**, pár dní projít stránky s otevřenou konzolí prohlížeče (hlášení
 „Content-Security-Policy-Report-Only“), potom **Vynucovat**.
 
-Lokálně: `npx wrangler@4.168.0 pages dev .` (bez `_routes.json` běží Function pro všechny požadavky, soubory projdou
+Lokálně: `npx wrangler@4.177.0 pages dev .` (bez `_routes.json` běží Function pro všechny požadavky, soubory projdou
 beze změny). Testy: `cd .site-checks && node --test csp-nonce.test.mjs`.
 
 ## Přijímání souborů do R2 – [2026-12-04]
@@ -598,7 +1008,7 @@ Bez volby nic z toho ve `wrangler.toml` není a `/api/upload` odpoví 404 `uploa
    třídy B ([ceník R2](https://developers.cloudflare.com/r2/pricing/)).
 2. Bucket založí workflow při nasazení (krok „Bucket R2 pro přijímané soubory“), když ještě neexistuje. API token
    `CLOUDFLARE_API_TOKEN` k tomu potřebuje navíc oprávnění **Account → Workers R2 Storage → Edit**. Bez něj bucket
-   založte ručně: `npx wrangler@4.168.0 r2 bucket create ddt-uploads`.
+   založte ručně: `npx wrangler@4.177.0 r2 bucket create ddt-uploads`.
    [2026-12-04] Token bez jakéhokoli oprávnění k R2 neumí bucket ani přečíst – krok pak jen varuje a nasazení pokračuje
    (`wrangler pages deploy` oprávnění k R2 nepotřebuje), existenci bucketu ověřte v dashboardu.
 3. S volbou **Kdokoli**: pravidlo Rate limiting pro cestu `/api/upload` – jinak může kdokoli zaplnit bucket. [2026-12-04]
@@ -643,7 +1053,7 @@ zahlcení s volbou „Kdokoli“ (nahrávání a mazání dokola uložená data 
   (`uploadQuota` v `/api/dashboard`).
 
 **Kde jsou přijaté soubory:** bucket není veřejný a žádná adresa API soubory nevydává. Najdete je v dashboardu (R2 →
-bucket → Objects), nebo `npx wrangler@4.168.0 r2 object get ddt-uploads/<klíč> --remote --file <soubor>`. Klíč objektu je
+bucket → Objects), nebo `npx wrangler@4.177.0 r2 object get ddt-uploads/<klíč> --remote --file <soubor>`. Klíč objektu je
 `uploads/<RRRR-MM-DD>/<náhodné ID>/<název souboru>` (datum v UTC) – stejně pojmenované soubory se nepřepíšou. Metadata
 objektu: typ obsahu (z prohlížeče, neplatný = `application/octet-stream`), `originalName`, `uploadedAt` a u přihlášeného
 `userId` a `userName` (účet z D1). IP adresa ani nic dalšího o návštěvníkovi se neukládá. Staré soubory může mazat
@@ -671,8 +1081,8 @@ bez teček na začátku, nejvýš 200 znaků s příponou).
 | `quota-unavailable` | 503 | [2026-12-08] kvótu nejde ověřit (D1, migrace, přepočet bucketu; `Retry-After: 60`) |
 | `server-error` | 500 | jiná nečekaná chyba |
 
-Lokálně: `npx wrangler@4.168.0 pages dev .` (R2 je pak lokální ve složce `.wrangler/`, soubory: `npx wrangler@4.168.0 r2
-object get ddt-uploads/<klíč> --local --file <soubor>`; [2026-12-08] lokální D1 pro kvótu: `npx wrangler@4.168.0 d1
+Lokálně: `npx wrangler@4.177.0 pages dev .` (R2 je pak lokální ve složce `.wrangler/`, soubory: `npx wrangler@4.177.0 r2
+object get ddt-uploads/<klíč> --local --file <soubor>`; [2026-12-08] lokální D1 pro kvótu: `npx wrangler@4.177.0 d1
 migrations apply DB --local`). Testy: `cd .site-checks && node --test file-upload.test.mjs upload-quota.test.mjs`.
 
 ## Oznámení o nových souborech – [2026-12-08]
@@ -756,8 +1166,8 @@ e-mailem.
 | `too-many-subscriptions` | 409 | víc než 20 prohlížečů s notifikacemi |
 
 Zkušební oznámení (`POST { action: 'test' }`) jde uloženým způsobem, s ID prohlížeče vždy jen notifikací do něj; do
-počítadel ani `last_error` se nezapisuje. Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, pak
-`npx wrangler@4.168.0 pages dev .`. Testy: `cd .site-checks && node --test upload-notify.test.mjs` (šifrování push ověřené
+počítadel ani `last_error` se nezapisuje. Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, pak
+`npx wrangler@4.177.0 pages dev .`. Testy: `cd .site-checks && node --test upload-notify.test.mjs` (šifrování push ověřené
 příkladem z RFC 8291, D1 jako SQLite v paměti).
 
 ## Fediverzum (ActivityPub) – [2026-12-10]
@@ -794,7 +1204,7 @@ proměnnou `ACTIVITYPUB_ACTOR`. Jen s hostingem „web i API na Cloudflare Pages
    ve fediverzu** a uložit. Stav pod volbou řekne, co chybí (hosting, adresa webu, klíč). Soukromý klíč ani token do
    WordPressu nepatří – jeho databáze jde do gitu.
 3. Cloudflare Pages: tajné proměnné `ACTIVITYPUB_PRIVATE_KEY` a `ACTIVITYPUB_DELIVERY_TOKEN` (Workers & Pages → projekt →
-   Settings → Variables and Secrets → Add, typ Secret, prostředí Production – nebo `npx wrangler@4.168.0 pages secret put …`,
+   Settings → Variables and Secrets → Add, typ Secret, prostředí Production – nebo `npx wrangler@4.177.0 pages secret put …`,
    na výzvu vložit soukromý klíč jako jeden řádek, který keygen vypíše). Tajná proměnná platí až pro další nasazení.
 4. GitHub: tajemství repozitáře `ACTIVITYPUB_DELIVERY_TOKEN` se stejnou hodnotou (Settings → Secrets and variables →
    Actions).
@@ -829,8 +1239,8 @@ zkusí doručit znovu, s fediverzem je ale lepší volba „přijímání soubor
   Update / Delete / Undo. Ukládá se viditelnost (`public` / `unlisted` / `private` – neveřejné na web nepatří) a obsah tak,
   jak přišel (HTML nevyčištěné). [2026-12-10] Do WordPressu je vydává `/api/activitypub-comments` (část „Pro WordPress“
   níže), HTML čistí WordPress.
-- Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, tajné hodnoty do `.dev.vars`, pak
-  `npx wrangler@4.168.0 pages dev .` – schránka a rozesílání odpovídají jen na doméně účtu nebo na `localhost`. Testy:
+- Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, tajné hodnoty do `.dev.vars`, pak
+  `npx wrangler@4.177.0 pages dev .` – schránka a rozesílání odpovídají jen na doméně účtu nebo na `localhost`. Testy:
   `cd .site-checks && node --test activitypub.test.mjs`.
 
 **Omezení:** změna domény = nový účet (sledující nepřejdou; web umí `Move` jen přijmout – [2026-12-17] za přestěhovaným účtem přejde a sledující
@@ -941,7 +1351,7 @@ k účtům, seznamy, filtry a push [2026-12-17] `0012_ddt_mastodon_more.sql`, sl
 - Trasy odpovídají jen na doméně účtu nebo na `localhost` (na `*.pages.dev` 403).
 - **Ochrana zóny:** platí totéž co pro fediverzum výš – výzvy aplikace nevyřeší; pro `/api/v1/`, `/api/v2/` a `/oauth/` je
   potřeba je vynechat a omezení počtu požadavků nenastavovat na celé API.
-- Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, `.dev.vars` se soukromým klíčem, `npx wrangler@4.168.0 pages
+- Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, `.dev.vars` se soukromým klíčem, `npx wrangler@4.177.0 pages
   dev .` Testy: `cd .site-checks && node --test mastodon-api.test.mjs mastodon-more.test.mjs mastodon-quotes.test.mjs`. **Pozor:** workerd odmítne globální `fetch` volaný jako
   metoda objektu (`context.fetch = fetch`), Node ne – proto obal v `createContext()`.
 
@@ -980,8 +1390,8 @@ až příště. Odpověď `{ version, generatedAt, origin, items: [ { id, kind, 
 next: { since, after }, more }`. Zmínky v D1 zůstávají (WordPress si pamatuje kurzor). **S přesměrováním `.pages.dev`
 založeným před 11. 12. 2026 kliknout v nástroji Nastavení Cloudflare na „Opravit přesměrování“.**
 
-Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, `MENTIONS_ORIGIN=http://localhost:8788` do `.dev.vars`,
-pak `npx wrangler@4.168.0 pages dev .` a `curl -i -d source=https://example.org/x -d target=http://localhost:8788/<článek>/
+Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, `MENTIONS_ORIGIN=http://localhost:8788` do `.dev.vars`,
+pak `npx wrangler@4.177.0 pages dev .` a `curl -i -d source=https://example.org/x -d target=http://localhost:8788/<článek>/
 http://localhost:8788/api/webmention`. Testy: `cd .site-checks && node --test mentions.test.mjs`.
 
 ## Publikování z aplikací (Micropub a IndieAuth) – [2026-12-11]
@@ -1103,15 +1513,44 @@ CPU na volání) drží malé dávky a hromadné příkazy D1 přes `json_each()
 stejný `webmention/outbox.json` jako v repozitáři, pak volá trasu (nejvýš 40 kol), dokud `remaining` není 0; souhrn
 v běhu workflow. Každých 6 hodin a ručně bez čekání (opakování odložených zmínek). Tajemství nepotřebuje.
 
-Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, `npx wrangler@4.168.0 pages dev .` a `curl -X POST
+Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, `npx wrangler@4.177.0 pages dev .` a `curl -X POST
 http://localhost:8788/api/webmention-send` (skript bere adresu webu ze seznamu a jen `https://`). Testy: `cd .site-checks
 && node --test webmention-send.test.mjs`.
 
-Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, do `.dev.vars` `MICROPUB_ORIGIN=http://localhost:8788`
-a `MICROPUB_AUTHORS=<ID účtu z tabulky users>`, pak `npx wrangler@4.168.0 pages dev .` a `curl
+Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, do `.dev.vars` `MICROPUB_ORIGIN=http://localhost:8788`
+a `MICROPUB_AUTHORS=<ID účtu z tabulky users>`, pak `npx wrangler@4.177.0 pages dev .` a `curl
 http://localhost:8788/api/indieauth/metadata`. Aplikace na `127.0.0.1` / `localhost` Function nestahuje (údaje aplikace
 na počítači uživatele z Cloudflare nejsou vidět) – adresa pro návrat pak musí být na stejné adrese jako aplikace.
 Testy: `cd .site-checks && node --test micropub.test.mjs`.
+
+## IndexNow – [2026-12-22]
+
+Tlačítko **IndexNow** v akcích řádku výpisu příspěvků WordPressu ohlásí adresu příspěvku vyhledávačům a ukáže v oznámení
+(Notific), jestli to byl úspěch, a konkrétní stavový kód HTTP, který API IndexNow vrátilo. API IndexNow (api.indexnow.org,
+Bing, Naver, Seznam, Yandex) neposílají hlavičky CORS, takže prohlížeč stavový kód sám nepřečte. Adresu proto odešle tahle
+Function a vrátí odpověď. Kód: `functions/_lib/indexnow.js`, trasa `functions/api/indexnow.js`. Podrobně README šablony,
+„IndexNow s odpovědí v Notific“.
+
+| Trasa | Co dělá |
+|---|---|
+| `POST /api/indexnow` | token WordPressu (`Authorization: Bearer`, scope `ddt-indexnow`, platnost nejvýš 120 s) s údajem `indexNow` = `{ url, key, keyLocation }` → `GET <API>?url=…&key=…&keyLocation=…` → `{ version, ok, status, statusText, endpoint, location, detail, url, attempts }`. Tělo požadavku se nečte. Chyba tokenu nebo nastavení: 4xx/5xx `{ error, message }`, IndexNow se nevolá |
+
+- **Co odeslat, je jen v tokenu.** WordPress ho vydá jen pro zveřejněný příspěvek veřejného typu, který uživatel smí
+  upravovat, a s jeho adresou (na statickém webu, když je vyplněná „Adresa statického webu“). Ukradený token neodešle nic
+  jiného než tu jednu adresu po dobu platnosti. Adresy API bere Function jen ze svého seznamu `ENDPOINTS` (stejný jako
+  `\POSSIBILITIES\INDEXNOW_ENDPOINTS` ve WordPressu). `keyLocation` musí být na stejném serveru jako adresa.
+- **Odpověď:** `ok` = 2xx (200 = přijato, 202 = přijato, klíč se ověří později). `status` je kód posledního API, které
+  odpovědělo, `detail` zkrácené `message` (a `details[].message`) z JSON odpovědi nebo prostý text. `status: 0` = žádné API
+  neodpovědělo. Neúspěch IndexNow (400, 403, 422, 429…) je pořád odpověď 200 – Function udělala, co měla.
+- **Pořadí a opakování:** API v náhodném pořadí. Další se zkusí jen po chybě sítě, vypršení času (8 s), přesměrování
+  (nesleduje se, `redirect: manual`) nebo 5xx, nejvýš 3. Odpověď 2xx a 4xx je konečná.
+- Trasa je v `ADMIN_API_PATHS` (`functions/_lib/zone-settings.js`): WordPress ji volá na `<projekt>.pages.dev`
+  a přesměrování `.pages.dev` z nástroje „Nastavení Cloudflare“ ji vynechává. Pravidlo vytvořené dřív, než trasa
+  přibyla, ji nevynechává – nástroj to ukáže a opraví.
+- Bez nasazené Function (nebo s hostingem „Jen GitHub“) pošle tlačítko adresu přímo z prohlížeče v režimu `no-cors`
+  jako dřív a oznámení řekne, že výsledek není známý a proč.
+
+Testy: `cd .site-checks && node --test indexnow.test.mjs` (API IndexNow je podvržené přes `fetch`).
 
 ## Novinky zpřátelených webů (WebSub) – [2026-12-16]
 
@@ -1152,8 +1591,8 @@ potvrzení v dalším volání – přerušené vyzvednutí o nic nepřijde.
 Bot Fight Mode nebo režim „Pod útokem“ po něm chtějí ověření prohlížeče, které stroj nesplní (Security → Events, cesta
 `/api/websub/`), nebo omezení počtu požadavků na API.
 
-Lokálně: `npx wrangler@4.168.0 d1 migrations apply DB --local`, do `.dev.vars` `WEBSUB_ORIGIN=http://localhost:8788`,
-`npx wrangler@4.168.0 pages dev .` (skutečný hub se na `localhost` nedostane, `http://localhost` je ale povolený i pro hub
+Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, do `.dev.vars` `WEBSUB_ORIGIN=http://localhost:8788`,
+`npx wrangler@4.177.0 pages dev .` (skutečný hub se na `localhost` nedostane, `http://localhost` je ale povolený i pro hub
 – dá se zkoušet s vlastním). Testy: `cd .site-checks && node --test websub.test.mjs`.
 
 ## Jak to funguje

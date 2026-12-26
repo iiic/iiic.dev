@@ -6,34 +6,59 @@
 * @see https://iiic.dev/epub-from-element
 * @license https://creativecommons.org/licenses/by-sa/4.0/legalcode.cs CC BY-SA 4.0
 * @since Q3 2021
-* @version 0.3.1
+* @version 0.5
 * @readonly
 *
-* [2026-11-22] v0.3: ePub se umí vytvořit přímo v prohlížeči (createEPubInBrowser()) – výchozí chování, pokud nejsou
-* zadané ePubServerSideEndpoints. Dříve ho vždy skládal server (PHP + TPEpubCreator + rozšíření zip) a obrázky si
-* stahoval přes HTTP, takže jediný proces php-cgi čekal na síť (případně sám na sebe). Teď se obsah převede na platné
-* XHTML (XMLSerializer), obrázky se vezmou z prohlížeče (většinou z cache) a vše se zabalí do ZIPu (EPUB 3 + toc.ncx
-* pro starší čtečky). Funguje i na statickém webu bez PHP.
+* [2026-11-22] v0.3: ePub se umí vytvořit přímo v prohlížeči (createEPubInBrowser()). Dříve ho vždy skládal server
+* (PHP + TPEpubCreator + rozšíření zip) a obrázky si stahoval přes HTTP, takže jediný proces php-cgi čekal na síť
+* (případně sám na sebe). Teď se obsah převede na platné XHTML (XMLSerializer), obrázky se vezmou z prohlížeče (většinou
+* z cache) a vše se zabalí do ZIPu (EPUB 3 + toc.ncx pro starší čtečky). Funguje i na statickém webu bez PHP.
+*
+* [2026-12-22] v0.4:
+* - Okno s hotovým ePubem je z knihovny Dialogic (pravidlo 19 v README.md šablony domdocument-template, sekce „Okno ePubu
+*   v knihovně Dialogic“). Dříve vlastní <dialog> ze stránky (resultsElementId) se styly css/epub-from-element.css, které
+*   pravidly dialog {} měnily i ostatní okna na stránce. Bez Dialogicu (neprošel kontrolou SRI) se ePub stáhne rovnou.
+* - Hotový ePub si modul pamatuje: další kliknutí na tlačítko okno jen znovu otevře (obrázky se znovu nestahují).
+* - Odstraněna tvorba ePubu na serveru (ePubServerSideEndpoints, serverSideHeaders, prepareFetches()) a sdílení odkazu na
+*   soubor na serveru (ePubTempPathPrefix, tlačítko share) – server ePub od v0.3 netvoří a žádný soubor na něm není.
 */
+const DIALOGIC_MODULES=['./dialogic/0.2.1/modules/string/hashCode.mjs','./dialogic/0.2.1/dialogic.mjs'];
+const LOADED_ATTRIBUTE='data-module-loaded';
+const FAILED_ATTRIBUTE='data-module-failed';
+const importVerified=(path)=>new Promise((resolve,reject)=>
+{
+const url=new URL(path,import.meta.url).href;
+const element=[...document.querySelectorAll('script[type="module"][integrity]')].find((script)=>script.src===url);
+const settle=()=>
+{
+if(element.hasAttribute(FAILED_ATTRIBUTE)){
+reject(new Error('Modul neprošel kontrolou integrity (SRI) nebo se nenačetl: '+url));
+}else if(element.hasAttribute(LOADED_ATTRIBUTE)){
+resolve(import(url));
+}else{
+return false;
+}
+return true;
+};
+if(!element){
+reject(new Error('Ve stránce chybí <script type="module" integrity> pro '+url));
+}else if(!settle()){
+element.addEventListener('load',settle,{once:true});
+element.addEventListener('error',settle,{once:true});
+}
+});
 const EPubFromElementPrivate=class
 {
 static ANCHOR_NODE_NAME='A';
-static LINK_NODE_NAME='LINK';
 static B_NODE_NAME='B';
-static BR_NODE_NAME='BR';
 static BUTTON_NODE_NAME='BUTTON';
-static DIALOG_NODE_NAME='DIALOG';
-static DIV_NODE_NAME='DIV';
 static P_NODE_NAME='P';
-static STRONG_NODE_NAME='STRONG';
 static H1_NODE_NAME='H1';
 static MINUS='-';
-static NBSP=' ';
 static DOT='.';
-static KEYCODE_ESC=27;
 static CLICK_EVENT_NAME='click';
-static KEYUP_EVENT_NAME='keyup';
-static CONTENT_TYPE='application/json; charset=utf-8';
+static KEYDOWN_EVENT_NAME='keydown';
+static ESCAPE_KEY='Escape';
 static EPUB_MIME_TYPE='application/epub+zip';
 static XHTML_NAMESPACE='http://www.w3.org/1999/xhtml';
 static SVG_NAMESPACE='http://www.w3.org/2000/svg';
@@ -65,33 +90,6 @@ table[n]=c>>>0;
 }
 return table;
 })();
-static ATTRIBUTES={
-DIALOG_ROLE:{
-NAME:'role',
-VALUE:'alertdialog',
-},
-ARIA_LABELLEDBY:{
-NAME:'aria-labelledby',
-VALUE_SUFFIX:'-label',
-},
-ARIA_DESCRIBEDBY:{
-NAME:'aria-describedby',
-VALUE_SUFFIX:'-description',
-},
-CONTENT_ROLE:{
-NAME:'role',
-VALUE:'document',
-},
-CONTENT_TABINDEX:{
-NAME:'tabindex',
-VALUE:0,
-},
-TOGGLER_ATTRIBUTE:{
-NAME:'data-on',
-VALUE_PREFIX:'tap:',
-CLOSE_SUFFIX:'close',
-}
-};
 static CONSOLE={
 CLASS_NAME:'color: gray',
 METHOD_NAME:'font-weight: normal; color: green',
@@ -103,9 +101,6 @@ settings={
 exportElementQuerySelectors:['[itemtype="https://schema.org/Article"]'],
 toggleEPubElementId:'epub',
 togglePrintElementId:'print',
-resultsElementId:'epub-response',
-ePubServerSideEndpoints:[],
-ePubTempPathPrefix:'',
 ePubStyleSheet:{href:'',integrity:''},
 removeFromExportQuerySelectors:[],
 ePub:{
@@ -116,30 +111,9 @@ language:'',
 license:'',
 publisher:'',
 },
-structure:[
-'title',
-'br',
-'fileName',
-'fileSize',
-'br',
-'download',
-'nbsp',
-'share',
-'nbsp',
-'inlineCloseButton',
-'closeButton',
-],
-resultSnippetBehaviour:{
-allowLineBreak:true,
-makeResultElementSemantic:true,
-},
-serverSideHeaders:{
-fileName:'X-Article-File-Name',
-title:'X-Article-Title',
-author:'X-Article-Author',
-language:'X-Article-Language',
-license:'X-Article-License',
-publisher:'X-Article-Publisher',
+dialogicSettingsId:'dialogic-settings',
+classes:{
+buttons:'',
 },
 texts:{
 title:'Your article in ePub format is ready',
@@ -147,30 +121,17 @@ fileName:'File name',
 fileSize:'File size',
 download:'Download ePub',
 downloadTitle:'Download ePub file into this device',
-share:'Share link to ePub file',
-shareTitle:'Share link to ePub file for another device',
-closeButton:'x',
-closeButtonTitle:'Close popup',
-inlineCloseButton:'Close',
+close:'Close',
+closeTitle:'Close popup',
 textValueDelimiter:': ',
-ePubAvailableOnUrl:'Your article in ePub forma is available on: '
 },
-resultSnippetElements:{
-title:EPubFromElementPrivate.STRONG_NODE_NAME,
-fileName:EPubFromElementPrivate.P_NODE_NAME,
-fileSize:EPubFromElementPrivate.P_NODE_NAME,
-download:EPubFromElementPrivate.ANCHOR_NODE_NAME,
-share:EPubFromElementPrivate.BUTTON_NODE_NAME,
-inlineCloseButton:EPubFromElementPrivate.BUTTON_NODE_NAME,
-closeButton:EPubFromElementPrivate.BUTTON_NODE_NAME,
-},
-CSSStyleSheets:[
-{href:'/epub-from-element.css',integrity:'sha256-coSnNQ3/xFZBEzPNB8/zEoAnGu86KvR6WoQkaaOfRKs='}
-],
 modulesImportPath:'https://iiic.dev/js/modules',
 autoRun:true,
 };
-resultsElement=HTMLElement;
+ePubFile=null;
+ePubUrl='';
+Dialogic=null;
+dialog=null;
 importWithIntegrity;
 async initImportWithIntegrity(settings=null)
 {
@@ -256,94 +217,6 @@ Object.assign(this.settings,inObject);
 resolve(true);
 });
 });
-}
-static async addCSSStyleSheets(CSSStyleSheets)
-{
-console.groupCollapsed('%c EPubFromElementPrivate %c addCSSStyleSheets',
-EPubFromElement.CONSOLE.CLASS_NAME,
-EPubFromElement.CONSOLE.METHOD_NAME
-);
-console.debug({arguments});
-console.groupEnd();
-return new Promise((resolve)=>
-{
-const usedStyleSheets=new Set();
-[...document.styleSheets].forEach((css)=>
-{
-if(css.disabled===false){
-usedStyleSheets.add(css.href);
-}
-});
-CSSStyleSheets.forEach((assignment)=>
-{
-let url=URL;
-if(assignment.href.startsWith('https://',0)||assignment.href.startsWith('http://',0)){
-url=new URL(assignment.href);
-}else{
-url=new URL(assignment.href,window.location.protocol+'//'+window.location.hostname);
-}
-if(!usedStyleSheets.has(url.href)){
-fetch(url.href,{
-method:'HEAD',
-credentials:'omit',
-cache:'force-cache',
-referrerPolicy:'no-referrer',
-redirect:'manual',
-mode:'cors'
-}).then((response)=>
-{
-if(response.ok){
-return true;
-}else{
-throw'error';
-}
-}).then(()=>
-{
-const link=document.createElement(EPubFromElementPrivate.LINK_NODE_NAME);
-link.href=url.href;
-link.rel='stylesheet';
-link.setAttribute('crossorigin','anonymous');
-if(assignment.integrity){
-link.integrity=assignment.integrity;
-}
-document.head.appendChild(link);
-}).catch(()=>
-{
-resolve(false);
-});
-}
-});
-resolve(true);
-});
-}
-async prepareFetches(jsonToSend)
-{
-const promises=[];
-this.settings.ePubServerSideEndpoints.forEach((endpoint)=>
-{
-promises.push(
-fetch(endpoint,{
-method:'POST',
-headers:new Headers({
-'Content-Type':this.CONTENT_TYPE,
-[this.settings.serverSideHeaders.title]:escape(this.settings.ePub.title),
-[this.settings.serverSideHeaders.fileName]:escape(this.settings.ePub.fileName),
-[this.settings.serverSideHeaders.author]:escape(this.settings.ePub.author),
-[this.settings.serverSideHeaders.language]:escape(this.settings.ePub.language),
-[this.settings.serverSideHeaders.license]:escape(this.settings.ePub.license),
-[this.settings.serverSideHeaders.publisher]:escape(this.settings.ePub.publisher),
-}),
-body:jsonToSend,
-cache:'no-cache',
-referrer:'no-referrer',
-mode:'cors',
-}).then((response)=>
-{
-return response.blob();
-})
-);
-});
-return promises;
 }
 static crc32(bytes)
 {
@@ -680,223 +553,131 @@ return{name:'OEBPS/'+image.path,data:image.data,compress:image.type==='image/svg
 }),
 ],EPubFromElementPrivate.EPUB_MIME_TYPE);
 }
-initOpenClosePopupFunctionality()
+async getDialogic()
 {
-console.debug('%c EPubFromElementPrivate %c initOpenClosePopupFunctionality',
+if(!this.Dialogic){
+try{
+this.Dialogic=(await Promise.all(DIALOGIC_MODULES.map(importVerified)))[1].Dialogic;
+}catch(error){
+console.error('%c EPubFromElementPrivate %c getDialogic %cokno Dialogic není k dispozici, ePub se stáhne bez okna',
+EPubFromElement.CONSOLE.CLASS_NAME,
+EPubFromElement.CONSOLE.METHOD_NAME,
+EPubFromElement.CONSOLE.WARNING,
+error
+);
+return null;
+}
+}
+return this.Dialogic;
+}
+createDownloadLink()
+{
+if(!this.ePubUrl){
+this.ePubUrl=URL.createObjectURL(this.ePubFile);
+}
+const link=document.createElement(EPubFromElementPrivate.ANCHOR_NODE_NAME);
+const content=document.createElement(EPubFromElementPrivate.B_NODE_NAME);
+link.href=this.ePubUrl;
+link.rel='alternate';
+link.type=this.ePubFile.type;
+link.download=this.settings.ePub.fileName;
+link.title=this.settings.texts.downloadTitle;
+if(this.settings.ePub.language){
+link.hreflang=this.settings.ePub.language;
+}
+content.appendChild(document.createTextNode(this.settings.texts.download));
+link.appendChild(content);
+return link;
+}
+downloadWithoutDialog()
+{
+const link=this.createDownloadLink();
+link.hidden=true;
+document.body.appendChild(link);
+link.click();
+link.remove();
+}
+closeDialog()
+{
+const dialog=this.dialog;
+if(!dialog){
+return;
+}
+if(dialog.open){
+dialog.close();
+}else if(dialog.isConnected){
+this.Dialogic.removeDialogFromList(dialog);
+dialog.remove();
+}
+this.dialog=null;
+}
+async showResult(opener)
+{
+console.debug('%c EPubFromElementPrivate %c showResult',
 EPubFromElement.CONSOLE.CLASS_NAME,
 EPubFromElement.CONSOLE.METHOD_NAME
 );
-if(this.resultsElement.nodeName===EPubFromElement.DIALOG_NODE_NAME){
-document.querySelectorAll('['+EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.NAME+']').forEach((element)=>
-{
-if(element.getAttribute(EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.NAME).substr(0,EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.VALUE_PREFIX.length)===EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.VALUE_PREFIX){
-const tapAction=element.getAttribute(EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.NAME).substr(EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.VALUE_PREFIX.length).split(EPubFromElementPrivate.DOT);
-let dialog=(document.getElementById(tapAction[0]));
-if(!dialog){
-dialog=(element.parentElement);
+const Dialogic=await this.getDialogic();
+if(!Dialogic){
+this.downloadWithoutDialog();
+return;
 }
-if(tapAction[1]&&tapAction[1]===EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.CLOSE_SUFFIX){
-element.addEventListener(EPubFromElementPrivate.CLICK_EVENT_NAME,()=>
-{
-dialog.close();
-},{
-capture:false,
-once:false,
-passive:true,
-});
-}else{
-element.addEventListener(EPubFromElementPrivate.CLICK_EVENT_NAME,()=>
-{
-dialog.show();
-},{
-capture:false,
-once:false,
-passive:true,
-});
-}
-}
-});
-document.querySelectorAll(EPubFromElementPrivate.DIALOG_NODE_NAME).forEach((dialog)=>
-{
-dialog.addEventListener(EPubFromElementPrivate.KEYUP_EVENT_NAME,(event)=>
-{
-if(event.keyCode===EPubFromElementPrivate.KEYCODE_ESC){
-dialog.close();
-}
-},{
-capture:false,
-once:false,
-passive:true,
-});
-});
-}
-}
-elCreator={
-br:(name)=>
-{
-return new Promise((resolve)=>
-{
-if(this.settings.resultSnippetBehaviour.allowLineBreak){
-this.resultsElement.lastElementChild.appendChild(document.createElement(EPubFromElementPrivate.BR_NODE_NAME));
-}
-resolve(true);
-});
-},
-nbsp:(name)=>
-{
-return new Promise((resolve)=>
-{
-this.resultsElement.lastElementChild.appendChild(document.createTextNode(EPubFromElementPrivate.NBSP));
-resolve(true);
-});
-},
-title:(name)=>
-{
-return new Promise((resolve)=>
-{
-const tag=this.settings.resultSnippetElements[name];
-if(tag){
-const el=document.createElement(tag);
-el.appendChild(document.createTextNode(this.settings.texts.title));
-el.id=this.resultsElement.id+EPubFromElementPrivate.ATTRIBUTES.ARIA_LABELLEDBY.VALUE_SUFFIX;
-this.resultsElement.lastElementChild.appendChild(el);
-}
-resolve(true);
-});
-},
-fileName:(name)=>
-{
-return new Promise((resolve)=>
-{
-const tag=this.settings.resultSnippetElements[name];
-if(tag){
-const el=document.createElement(tag);
-el.appendChild(document.createTextNode(
-this.settings.texts.fileName
-+this.settings.texts.textValueDelimiter
-+this.settings.ePub.fileName
-));
-this.resultsElement.lastElementChild.appendChild(el);
-}
-resolve(true);
-});
-},
-fileSize:(name,{size:size})=>
-{
-return new Promise((resolve)=>
-{
-const tag=this.settings.resultSnippetElements[name];
-if(tag){
-const el=document.createElement(tag);
+this.closeDialog();
+const texts=this.settings.texts;
+const{scrollX,scrollY}=window;
+const dialog=new Dialogic(texts.title,{requireInteraction:true,vibrate:0},this.settings.dialogicSettingsId);
+window.scrollTo({left:scrollX,top:scrollY,behavior:'instant'});
+this.dialog=dialog;
+const fileName=document.createElement(EPubFromElementPrivate.P_NODE_NAME);
+const fileSize=document.createElement(EPubFromElementPrivate.P_NODE_NAME);
+const buttons=document.createElement(EPubFromElementPrivate.P_NODE_NAME);
+const download=this.createDownloadLink();
+const close=document.createElement(EPubFromElementPrivate.BUTTON_NODE_NAME);
+fileName.appendChild(document.createTextNode(texts.fileName+texts.textValueDelimiter+this.settings.ePub.fileName));
 this.initBytesToSize().then(()=>
 {
-el.appendChild(document.createTextNode(
-this.settings.texts.fileSize
-+this.settings.texts.textValueDelimiter
-+Number(size).bytesToSize()
-));
+fileSize.appendChild(document.createTextNode(texts.fileSize+texts.textValueDelimiter+Number(this.ePubFile.size).bytesToSize()));
+}).catch(()=>
+{
+fileSize.appendChild(document.createTextNode(texts.fileSize+texts.textValueDelimiter+this.ePubFile.size+' B'));
 });
-this.resultsElement.lastElementChild.appendChild(el);
+if(this.settings.classes.buttons){
+buttons.className=this.settings.classes.buttons;
 }
-resolve(true);
-});
-},
-download:(name,ePubFile)=>
+close.type='button';
+close.title=texts.closeTitle;
+close.appendChild(document.createTextNode(texts.close));
+close.addEventListener(EPubFromElementPrivate.CLICK_EVENT_NAME,()=>
 {
-return new Promise((resolve)=>
-{
-const tag=this.settings.resultSnippetElements[name];
-if(tag){
-const el=document.createElement(tag);
-if(el.nodeName===EPubFromElementPrivate.ANCHOR_NODE_NAME){
-el.href=window.URL.createObjectURL(ePubFile);
-el.rel='alternate';
-el.type=ePubFile.type;
-el.download=this.settings.ePub.fileName;
-el.title=this.settings.texts.downloadTitle;
-if(this.settings.ePub.language){
-el.hreflang=this.settings.ePub.language;
-}
-const content=document.createElement(EPubFromElementPrivate.B_NODE_NAME);
-content.appendChild(document.createTextNode(this.settings.texts.download));
-el.appendChild(content);
-this.resultsElement.lastElementChild.appendChild(el);
-}else{
-}
-}
-resolve(true);
-});
-},
-share:(name,ePubFile)=>
-{
-return new Promise((resolve)=>
-{
-const tag=this.settings.resultSnippetElements[name];
-if(tag){
-const el=document.createElement(tag);
-if(el.nodeName===EPubFromElementPrivate.BUTTON_NODE_NAME){
-if(navigator.canShare&&this.settings.ePubTempPathPrefix){
-el.appendChild(document.createTextNode(this.settings.texts.share));
-el.title=this.settings.texts.shareTitle;
-el.addEventListener(EPubFromElementPrivate.CLICK_EVENT_NAME,(event)=>
-{
-const path=this.settings.ePubTempPathPrefix+this.settings.ePub.fileName;
-navigator.share({
-title:this.settings.ePub.title,
-text:this.settings.texts.ePubAvailableOnUrl+path,
-url:path,
-});
+this.closeDialog();
 },{
 capture:false,
 once:false,
 passive:true,
 });
-this.resultsElement.lastElementChild.appendChild(el);
+buttons.append(download,' ',close);
+const description=document.getElementById(dialog.getAttribute('aria-describedby')??'');
+(description??dialog).append(fileName,fileSize,buttons);
+dialog.addEventListener(EPubFromElementPrivate.KEYDOWN_EVENT_NAME,(event)=>
+{
+if(event.key===EPubFromElementPrivate.ESCAPE_KEY&&this.dialog===dialog){
+this.closeDialog();
 }
-}else{
-}
-}
-resolve(true);
 });
-},
-inlineCloseButton:(name)=>
+let closed=false;
+dialog.addEventListener('close',()=>
 {
-return new Promise((resolve)=>
-{
-const tag=this.settings.resultSnippetElements[name];
-if(tag){
-const el=document.createElement(tag);
-el.appendChild(document.createTextNode(this.settings.texts.inlineCloseButton));
-el.title=this.settings.texts.closeButtonTitle;
-el.setAttribute(EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.NAME,EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.VALUE_PREFIX
-+this.resultsElement.id
-+EPubFromElementPrivate.DOT
-+EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.CLOSE_SUFFIX
-);
-this.resultsElement.lastElementChild.appendChild(el);
+if(!closed){
+closed=true;
+if(this.dialog===dialog){
+this.dialog=null;
 }
-resolve(true);
-});
-},
-closeButton:(name)=>
-{
-return new Promise((resolve)=>
-{
-const tag=this.settings.resultSnippetElements[name];
-if(tag){
-const el=document.createElement(tag);
-el.appendChild(document.createTextNode(this.settings.texts.closeButton));
-el.title=this.settings.texts.closeButtonTitle;
-el.setAttribute(EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.NAME,EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.VALUE_PREFIX
-+this.resultsElement.id
-+EPubFromElementPrivate.DOT
-+EPubFromElementPrivate.ATTRIBUTES.TOGGLER_ATTRIBUTE.CLOSE_SUFFIX
-);
-this.resultsElement.appendChild(el);
+if(opener.isConnected){
+opener.focus({preventScroll:true});
 }
-resolve(true);
+}
 });
-},
+download.focus({preventScroll:true});
 }
 };
 /**
@@ -907,7 +688,7 @@ resolve(true);
 * @see https://iiic.dev/epub-from-element
 * @license https://creativecommons.org/licenses/by-sa/4.0/legalcode.cs CC BY-SA 4.0
 * @since Q3 2021
-* @version 0.3.1
+* @version 0.5
 */
 export class EPubFromElement extends EPubFromElementPrivate
 {
@@ -941,22 +722,10 @@ console.groupEnd();
 }
 async getEPub()
 {
-if(!this.settings.ePubServerSideEndpoints||!this.settings.ePubServerSideEndpoints.length){
-return this.createEPubInBrowser();
+if(!this.ePubFile){
+this.ePubFile=await this.createEPubInBrowser();
 }
-let htmlForPrint='';
-this.settings.exportElementQuerySelectors.forEach(function(selector)
-{
-const element=document.querySelector(selector);
-if(element){
-htmlForPrint+=element.innerHTML;
-}
-});
-const promises=await this.prepareFetches(JSON.stringify(htmlForPrint));
-return Promise.any(promises).then((firstFile)=>
-{
-return firstFile;
-});
+return this.ePubFile;
 }
 checkRequirements()
 {
@@ -964,80 +733,9 @@ console.debug('%c EPubFromElement %c checkRequirements',
 EPubFromElement.CONSOLE.CLASS_NAME,
 EPubFromElement.CONSOLE.METHOD_NAME
 );
-if(!this.settings.resultsElementId){
-throw new Error('Result\'s element id is missing');
-}
 if(!this.settings.exportElementQuerySelectors||!this.settings.exportElementQuerySelectors.length){
 throw new Error('Element(s) for export into epub is missing');
 }
-}
-async makeResultsElementSemantic()
-{
-console.debug('%c EPubFromElement %c makeResultsElementSemantic',
-EPubFromElement.CONSOLE.CLASS_NAME,
-EPubFromElement.CONSOLE.METHOD_NAME
-);
-return new Promise((resolve)=>
-{
-if(this.settings.resultSnippetBehaviour.makeResultElementSemantic){
-this.resultsElement.setAttribute(
-EPubFromElement.ATTRIBUTES.DIALOG_ROLE.NAME,
-EPubFromElement.ATTRIBUTES.DIALOG_ROLE.VALUE
-);
-this.resultsElement.setAttribute(
-EPubFromElement.ATTRIBUTES.ARIA_LABELLEDBY.NAME,
-this.resultsElement.id+EPubFromElement.ATTRIBUTES.ARIA_LABELLEDBY.VALUE_SUFFIX
-);
-this.resultsElement.setAttribute(
-EPubFromElement.ATTRIBUTES.ARIA_DESCRIBEDBY.NAME,
-this.resultsElement.id+EPubFromElement.ATTRIBUTES.ARIA_DESCRIBEDBY.VALUE_SUFFIX
-);
-}
-resolve(true);
-});
-}
-async preparePopupWith(epub)
-{
-console.debug('%c EPubFromElement %c preparePopupWith',
-EPubFromElement.CONSOLE.CLASS_NAME,
-EPubFromElement.CONSOLE.METHOD_NAME
-);
-return new Promise((resolve)=>
-{
-this.settings.structure.forEach((method)=>
-{
-if(method in this.elCreator){
-this.elCreator[method](method,epub);
-}
-});
-resolve(true);
-});
-}
-initResultsElement()
-{
-console.debug('%c EPubFromElement %c initresultsElement',
-EPubFromElement.CONSOLE.CLASS_NAME,
-EPubFromElement.CONSOLE.METHOD_NAME
-);
-this.resultsElement=document.getElementById(this.settings.resultsElementId);
-const contentElement=document.createElement(EPubFromElement.DIV_NODE_NAME);
-if(this.settings.resultSnippetBehaviour.makeResultElementSemantic){
-contentElement.setAttribute(EPubFromElement.ATTRIBUTES.CONTENT_ROLE.NAME,EPubFromElement.ATTRIBUTES.CONTENT_ROLE.VALUE);
-contentElement.setAttribute(EPubFromElement.ATTRIBUTES.CONTENT_TABINDEX.NAME,EPubFromElement.ATTRIBUTES.CONTENT_TABINDEX.VALUE);
-}
-this.resultsElement.appendChild(contentElement);
-}
-showResult()
-{
-console.debug('%c EPubFromElement %c showResult',
-EPubFromElement.CONSOLE.CLASS_NAME,
-EPubFromElement.CONSOLE.METHOD_NAME,
-);
-if(this.resultsElement.nodeName===EPubFromElement.DIALOG_NODE_NAME){
-this.resultsElement.show();
-return;
-}
-this.resultsElement.hidden=false;
 }
 setEPubMetadata()
 {
@@ -1130,16 +828,10 @@ const getEPubAction=document.getElementById(this.settings.toggleEPubElementId);
 if(getEPubAction){
 getEPubAction.addEventListener(EPubFromElement.CLICK_EVENT_NAME,()=>
 {
-getEPubAction.setAttribute(
-EPubFromElement.ATTRIBUTES.TOGGLER_ATTRIBUTE.NAME,
-EPubFromElement.ATTRIBUTES.TOGGLER_ATTRIBUTE.VALUE_PREFIX+this.resultsElement.id
-);
 getEPubAction.disabled=true;
-this.getEPub().then((epub)=>
+this.getEPub().then(()=>
 {
-this.preparePopupWith(epub);
-this.showResult();
-this.initOpenClosePopupFunctionality();
+return this.showResult(getEPubAction);
 }).catch((error)=>
 {
 console.error('%c EPubFromElement %c getEPub',
@@ -1153,7 +845,7 @@ getEPubAction.disabled=false;
 });
 },{
 capture:false,
-once:true,
+once:false,
 passive:true,
 });
 getEPubAction.disabled=false;
@@ -1170,10 +862,7 @@ EPubFromElement.CONSOLE.METHOD_NAME
 this.checkRequirements();
 this.setEPubMetadata();
 this.initPrint();
-this.initResultsElement();
 this.initGetEPub();
-this.makeResultsElementSemantic();
-EPubFromElement.addCSSStyleSheets(this.settings.CSSStyleSheets);
 console.groupEnd();
 return this;
 }

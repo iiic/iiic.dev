@@ -1,4 +1,4 @@
-const DIALOGIC_MODULES=['./dialogic/0.2.0/modules/string/hashCode.mjs','./dialogic/0.2.0/dialogic.mjs'];
+const DIALOGIC_MODULES=['./dialogic/0.2.1/modules/string/hashCode.mjs','./dialogic/0.2.1/dialogic.mjs'];
 const SETTINGS_ELEMENT_ID='ddt-externi-clanek-nastaveni';
 const LOADED_ATTRIBUTE='data-module-loaded';
 const FAILED_ATTRIBUTE='data-module-failed';
@@ -46,8 +46,12 @@ const url=link?.getAttribute(attributes.url)??'';
 if(!link||!/^https?:\/\//i.test(url)){
 return;
 }
-event.preventDefault();
+try{
 this.#open(url,link.getAttribute(attributes.site)??'',link.getAttribute(attributes.host)??'',link);
+event.preventDefault();
+}catch(error){
+console.warn('Okno s upozorněním se neotevřelo, odkaz vede na stránku s upozorněním:',error);
+}
 }
 #open(url,site,host,opener)
 {

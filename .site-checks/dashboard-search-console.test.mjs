@@ -34,6 +34,7 @@ import {
 	searchWindow,
 } from '../functions/_lib/dashboard-search-console.js';
 import { fromBase64Url, toBase64Url } from '../functions/_lib/webauthn.js';
+import { KEY_PROBLEMS, PEM_LABEL, checkServiceAccountKey, inspectServiceAccountKey } from '../functions/_lib/google-service-account.js'; // [2026-12-22]
 
 const ORIGIN = 'https://projekt.pages.dev';
 const PROPERTY = 'sc-domain:web.cz';
@@ -159,6 +160,87 @@ test( 'klíč servisního účtu: JSON i base64, cizí typ a token_uri odmítne'
 	}
 } );
 
+test( '[2026-12-22] klíč servisního účtu: soubor od Googlu ve všech podobách vložení projde', () => {
+	const pretty = JSON.stringify( serviceAccount, null, 2 ) + '\n'; // tak ho stáhne Google Cloud
+	for ( const value of [
+		pretty,
+		pretty.replaceAll( '\n', '\r\n' ), // Windows
+		'\uFEFF' + pretty, // BOM
+		pretty.replaceAll( '\n', ' ' ), // pole input ve Firefoxu (řádky → mezery)
+		pretty.replaceAll( '\n', '' ), // pole input v Chrome (řádky pryč)
+		Buffer.from( pretty ).toString( 'base64' ),
+		Buffer.from( pretty ).toString( 'base64' ).match( /.{1,76}/g ).join( '\n' ), // base64 po řádcích
+	] ) {
+		const result = inspectServiceAccountKey( value );
+		assert.equal( result.problem, null );
+		assert.equal( result.key.email, EMAIL );
+	}
+	assert.deepEqual( inspectServiceAccountKey( '' ), { present: false, key: null, problem: null, message: null } );
+} );
+
+test( '[2026-12-22] klíč servisního účtu: co je vložené místo souboru, bez kousku hodnoty v popisu', () => {
+	const pretty = JSON.stringify( serviceAccount, null, 2 ) + '\n';
+	const pemBody = serviceAccount.private_key.split( '\n' )[ 1 ].slice( 0, 24 );
+	const keyId = '0123456789abcdef0123456789abcdef01234567';
+	const typographic = pretty.replace( '"type"', '“type”' );
+	const cases = [
+		// [ hodnota, problem, co popis říká (regulární výraz), co v popisu být nesmí ]
+		[ '{', KEY_PROBLEMS.FIRST_LINE, /jen „\{“ – první řádek/ ],
+		[ pretty.split( '\n' )[ 0 ] + '\r\n', KEY_PROBLEMS.FIRST_LINE, /wrangler pages secret put/ ],
+		[ keyId, KEY_PROBLEMS.KEY_ID, /ID klíče/, [ keyId, keyId.slice( 0, 12 ) ] ],
+		[ '112233445566778899001', KEY_PROBLEMS.ACCOUNT_ID, /21 číslic/, [ '112233445566' ] ],
+		[ EMAIL, KEY_PROBLEMS.EMAIL_ONLY, /jen e-mail servisního účtu/, [ EMAIL, 'ddt-search-console@' ] ],
+		[ 'AIza' + 'Q'.repeat( 35 ), KEY_PROBLEMS.API_KEY, /klíč API Google/, [ 'QQQQQQ' ] ],
+		[ 'GOCSPX-' + 'W'.repeat( 28 ), KEY_PROBLEMS.OAUTH_CLIENT, /klienta OAuth/, [ 'WWWWWW' ] ],
+		[ JSON.stringify( { installed: { client_id: 'klient.apps.googleusercontent.com', client_secret: 'GOCSPX-' + 'W'.repeat( 28 ) } } ), KEY_PROBLEMS.OAUTH_CLIENT, /client_secret_….json/, [ 'WWWWWW', 'klient.apps' ] ],
+		[ serviceAccount.private_key, KEY_PROBLEMS.PRIVATE_KEY_ONLY, /jen soukromý klíč/, [ pemBody ] ],
+		[ 'C:\\Users\\nekdo\\Downloads\\projekt-123-abc123.json', KEY_PROBLEMS.FILE_NAME, /název nebo cesta k souboru/, [ 'nekdo', 'abc123' ] ],
+		[ '\'' + pretty + '\'', KEY_PROBLEMS.QUOTED, /v uvozovkách/, [ pemBody ] ],
+		[ JSON.stringify( JSON.stringify( serviceAccount ) ), KEY_PROBLEMS.QUOTED, /v uvozovkách/, [ pemBody ] ], // JSON zakódovaný jako text
+		[ typographic, KEY_PROBLEMS.TYPOGRAPHIC_QUOTES, /typografické uvozovky/, [ pemBody ] ],
+		[ pretty.slice( 0, 900 ), KEY_PROBLEMS.TRUNCATED, /useknutý.*hodnota má 900 znaků na \d+ řádcích/, [ pemBody ] ],
+		[ pretty + pretty, KEY_PROBLEMS.INVALID_JSON, /není platný JSON \(chyba na 9\. řádku, 1\. znaku\)/, [ pemBody ] ], // vložený dvakrát (testovací soubor má 8 řádků, druhá kopie začíná na 9.)
+		[ 'nesmysl-hodnota-123', KEY_PROBLEMS.NOT_JSON, /hodnota má 19 znaků/, [ 'nesmysl' ] ],
+		[ Buffer.from( 'ahoj světe, tajný text' ).toString( 'base64' ), KEY_PROBLEMS.BASE64_NOT_JSON, /po dekódování to není soubor JSON/, [ 'ahoj', 'tajný' ] ],
+		[ Buffer.from( '{"type": "service_account", "x' ).toString( 'base64' ), KEY_PROBLEMS.TRUNCATED, /po dekódování z base64 hodnota má 30 znaků/ ],
+		[ JSON.stringify( { client_email: EMAIL } ), KEY_PROBLEMS.NO_TYPE, /bez údaje "type"/, [ EMAIL ] ],
+		[ JSON.stringify( { ...serviceAccount, type: 'authorized_user' } ), KEY_PROBLEMS.WRONG_TYPE, /"type": "authorized_user" – přihlašovací údaje uživatele/, [ pemBody, EMAIL ] ],
+		[ JSON.stringify( { ...serviceAccount, type: 'Tajné heslo 123' } ), KEY_PROBLEMS.WRONG_TYPE, /neznámý "type"/, [ 'Tajné heslo' ] ], // libovolný text do popisu nejde
+		[ JSON.stringify( { ...serviceAccount, client_email: 'bez-zavinace' } ), KEY_PROBLEMS.NO_EMAIL, /client_email/, [ 'bez-zavinace' ] ],
+		[ JSON.stringify( { ...serviceAccount, private_key: undefined } ), KEY_PROBLEMS.NO_PRIVATE_KEY, /nemá private_key/ ],
+		[ JSON.stringify( { ...serviceAccount, private_key: 'neni-to-pem' } ), KEY_PROBLEMS.NO_PRIVATE_KEY, /není soukromý klíč PEM/, [ 'neni-to-pem' ] ],
+		[ JSON.stringify( { ...serviceAccount, private_key: serviceAccount.private_key.replaceAll( PEM_LABEL, 'RSA ' + PEM_LABEL ) } ), KEY_PROBLEMS.PKCS1, /PKCS #1/, [ pemBody ] ],
+		[ JSON.stringify( { ...serviceAccount, token_uri: 'https://utocnik.example/token' } ), KEY_PROBLEMS.TOKEN_URI, /token_uri/, [ 'utocnik' ] ],
+	];
+	for ( const [ value, problem, says, hidden = [] ] of cases ) {
+		const result = inspectServiceAccountKey( value );
+		assert.equal( result.problem, problem, `${ problem }: ${ result.message }` );
+		assert.equal( result.present, true );
+		assert.equal( result.key, null );
+		assert.match( result.message, says );
+		assert.ok( result.message.startsWith( KEY_SECRET ) || result.message.startsWith( 'private_key v ' + KEY_SECRET ), result.message );
+		for ( const part of [ ...hidden, pemBody ] ) {
+			assert.ok( !result.message.includes( part ), `${ problem }: popis obsahuje „${ part }“` );
+		}
+		assert.throws( () => parseServiceAccountKey( value ), ( error ) => error.code === ERRORS.GOOGLE_KEY_INVALID && error.details.problem === problem && error.message === result.message );
+	}
+	assert.deepEqual( Object.values( KEY_PROBLEMS ).filter( ( problem ) => problem !== KEY_PROBLEMS.UNREADABLE_KEY && !cases.some( ( item ) => item[ 1 ] === problem ) ), [] ); // každý problém má případ
+} );
+
+test( '[2026-12-22] klíč servisního účtu: kontrola pro widget načte i soukromý klíč a nic tajného nevrátí', async () => {
+	assert.equal( await checkServiceAccountKey( undefined ), null );
+	assert.equal( await checkServiceAccountKey( ' ' ), null );
+	const valid = await checkServiceAccountKey( JSON.stringify( serviceAccount ) );
+	assert.deepEqual( valid, { valid: true, serviceAccount: EMAIL, projectId: 'projekt-123' } );
+	assert.deepEqual( await checkServiceAccountKey( 'abc' ), { valid: false, problem: KEY_PROBLEMS.NOT_JSON, message: inspectServiceAccountKey( 'abc' ).message } );
+	const broken = { ...serviceAccount, private_key: pemBoundary( 'BEGIN' ) + '\nQUJDREVGR0hJSktMTU5PUA==\n' + pemBoundary( 'END' ) + '\n' }; // tvar sedí, obsah ne
+	const unreadable = await checkServiceAccountKey( JSON.stringify( broken ) );
+	assert.equal( unreadable.valid, false );
+	assert.equal( unreadable.problem, KEY_PROBLEMS.UNREADABLE_KEY );
+	assert.match( unreadable.message, /nejde načíst \(DataError\)/ );
+	assert.ok( !unreadable.message.includes( 'QUJDREVG' ) );
+} );
+
 test( 'dny: tichomořský čas, dny bez řádku do posledního dne s údaji = 0', () => {
 	assert.equal( pacificDate( TIME ), '2026-12-18' );
 	assert.equal( pacificDate( Date.UTC( 2026, 6, 1, 12 ) / 1000 ), '2026-07-01' );
@@ -192,7 +274,15 @@ test( 'bez klíče a bez vlastnosti: chyba části, Google se nevolá', async ()
 	const invalid = await buildSearchConsoleReport( { [ KEY_SECRET ]: '{"type":"x"}' }, CLAIMS, TIME );
 	assert.equal( invalid.settings.key, true );
 	assert.equal( invalid.settings.keyError.code, ERRORS.GOOGLE_KEY_INVALID );
+	assert.equal( invalid.settings.keyError.problem, KEY_PROBLEMS.WRONG_TYPE ); // [2026-12-22]
 	assert.equal( invalid.searchConsole.error.code, ERRORS.GOOGLE_KEY_INVALID );
+	const keyId = await buildSearchConsoleReport( { [ KEY_SECRET ]: 'ab'.repeat( 20 ) }, CLAIMS, TIME ); // [2026-12-22] ID klíče místo souboru
+	assert.equal( keyId.settings.keyError.problem, KEY_PROBLEMS.KEY_ID );
+	assert.ok( !JSON.stringify( keyId ).includes( 'abababab' ) );
+	const broken = await buildSearchConsoleReport( { [ KEY_SECRET ]: JSON.stringify( { ...serviceAccount, private_key: pemBoundary( 'BEGIN' ) + '\nQUJDREVGR0hJSktMTU5PUA==\n' + pemBoundary( 'END' ) } ) }, CLAIMS, TIME ); // [2026-12-22] soukromý klíč nejde načíst → řádek klíče, ne vlastnosti
+	assert.equal( broken.settings.serviceAccount, EMAIL );
+	assert.equal( broken.settings.keyError.problem, KEY_PROBLEMS.UNREADABLE_KEY );
+	assert.equal( broken.searchConsole.error.code, ERRORS.GOOGLE_KEY_INVALID );
 	const noProperty = await buildSearchConsoleReport( { [ KEY_SECRET ]: JSON.stringify( serviceAccount ) }, { ...CLAIMS, property: '' }, TIME );
 	assert.equal( noProperty.settings.serviceAccount, EMAIL );
 	assert.equal( noProperty.searchConsole.error.code, ERRORS.NO_PROPERTY );

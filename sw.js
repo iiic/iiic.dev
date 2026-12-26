@@ -14,8 +14,11 @@ const DDT_SERVICE_WORKER = {
                 "https://dobrevedet.cz/*",
                 "https://i*.wp.com/*",
                 "https://i*.ytimg.com/*",
+                "https://php.vrana.cz/*",
                 "https://vedator.org/*",
                 "https://vedator.space/*",
+                "https://www.michalspacek.cz/*",
+                "https://www.patecnici.net/*",
                 "https://www.youtube.com/*"
             ],
             "destinations": [
@@ -44,8 +47,9 @@ const DDT_SERVICE_WORKER = {
 * Co dělá:
 * - Obsluhuje jen požadavky, na které pasuje některé pravidlo (vzor adresy + druh požadavku). Platí POSLEDNÍ pasující
 *   pravidlo (jako u souboru _headers v Nástroje → Cache statického webu). Ostatní požadavky nechá prohlížeči.
-* - Stránky (navigace) neobsluhuje nikdy: HTML statického webu může nést nonce Content-Security-Policy a uložená kopie
-*   by ho zopakovala. Neobsluhuje ani POST a jiné metody, požadavky s hlavičkou Range (audio, video) nebo Authorization,
+* - Stránky (navigace) pravidla neobsluhují nikdy: HTML statického webu může nést nonce Content-Security-Policy a uložená
+*   kopie by ho zopakovala (výjimkou je offline provoz níže – kopii uloženou návštěvníkem vrátí jen místo chyby sítě).
+*   Neobsluhuje ani POST a jiné metody, požadavky s hlavičkou Range (audio, video) nebo Authorization,
 *   požadavky s cache: 'no-store' a cesty Pages Functions (API) na vlastní doméně (DDT_SERVICE_WORKER.bypass).
 * - Strategie pravidla: cache-first (uložená kopie, dokud nevyprší, a pak teprve síť), stale-while-revalidate (uložená
 *   kopie hned a na pozadí nová ze sítě), network-first (síť, při výpadku uložená kopie), network-only (jen síť – pravidlo
@@ -68,6 +72,25 @@ const DDT_SERVICE_WORKER = {
 * - Při aktivaci smaže mezipaměti s prefixem, které žádné pravidlo nepoužívá (smazané nebo změněné vzory).
 * - Režim „uninstall“ (Nástroje → Service worker statického webu → Odinstalovat): worker smaže své mezipaměti a odregistruje
 *   se. Prohlížeč worker sám nesmaže, ani když soubor sw.js ze serveru zmizí (aktualizace s chybou 404 nechá starý).
+*
+* [2026-12-22] Offline provoz stránek (config.offline – volba „Offline provoz článků a stránek“ v Nástroje → Service worker
+* statického webu, README „Offline provoz stránek“). Kopii stránky ukládá sama stránka: přepínač ve widgetu „Offline provoz
+* stránky“ (js/modules/offline-mode.mjs) stáhne HTML stránky a všechny její soubory (styly, skripty, písma, obrázky) do
+* vlastní mezipaměti <index>-<čas>-<náhodné> a zapíše záznam do mezipaměti index (klíč = adresa stránky bez ? a # + ?<název
+* mezipaměti kopie>, hledá se s ignoreSearch; každé uložení má nový klíč – Chrome 159 nedovolí znovu zapsat jednou použitý
+* klíč mezipaměti, ani po jeho smazání). Worker kopie jen vrací:
+* - Navigace: se zapnutým offline provozem jdou přes worker (s navigation preload, takže se kvůli spouštění workeru
+*   nečeká). Ze sítě vždy, uložená kopie jen místo chyby sítě nebo odpovědi 5xx – a jen u uložené stránky. Okno, kterému
+*   worker kopii vrátil, si pamatuje (offlineClients; po restartu workeru se mu okno připomene zprávou).
+* - Soubory: oknu s uloženou kopií stránky a prohlížeči bez připojení (navigator.onLine) nejdřív z kopie té stránky, pak
+*   z ostatních kopií (u obrázků i jiná velikost ze srcset) a teprve pak ze sítě. Kopie stránky a jejích souborů vznikají
+*   naráz, takže styly a skripty v nich odpovídají hashům SRI v uloženém HTML (na rozdíl od pravidel, která je neukládají).
+*   Online stránka ze sítě kopie nikdy nedostane. Selže-li strategie pravidla, zkusí se kopie taky.
+* - Statické směrování: s offline provozem jdou rovnou do sítě jen cesty Pages Functions (API), všechno ostatní musí
+*   projít workerem (bez připojení by jinak stránka z kopie zůstala bez stylů).
+* - Zpráva { type: OFFLINE_MESSAGE } od stránky: odpověď { offline: zapnuto?, served: čas uložení kopie, kterou worker
+*   tomuto oknu vrátil, nebo null } přes MessagePort; action 'served' = okno se připomíná po restartu workeru.
+* Bez offline provozu worker mezipaměti kopií při aktivaci smaže (bez workeru by je nikdo nepoužil).
 */
 ( ( config ) => {
 	'use strict';
@@ -85,11 +108,17 @@ const DDT_SERVICE_WORKER = {
 	// nepředá (viz úvod); stejný seznam je v \VARS\SERVICE_WORKER::UNCACHEABLE_DESTINATIONS
 	const UNCACHEABLE_DESTINATIONS = [ 'style', 'script', 'worker', 'sharedworker', 'audioworklet', 'paintworklet', 'json' ];
 	const INTEGRITY_ALGORITHMS = { sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512' }; // od nejslabšího (SRI použije jen nejsilnější uvedený)
+	// [2026-12-22] offline provoz stránek: { index: název mezipaměti se záznamy uložených stránek } nebo null (vypnuto)
+	const OFFLINE = config.offline && typeof config.offline.index === 'string' ? config.offline : null;
+	const OFFLINE_INDEX = OFFLINE ? OFFLINE.index : '';
+	const OFFLINE_PREFIX = OFFLINE_INDEX + '-'; // mezipaměti uložených stránek: <index>-<čas base36>-<náhodné> (zakládá je modul stránky)
+	const OFFLINE_MESSAGE = 'ddt-offline'; // typ zpráv mezi stránkou a workerem (stejný řetězec je v js/modules/offline-mode.mjs)
+	const isOfflineCache = ( /** @type {String} */ name ) => Boolean( OFFLINE ) && ( name === OFFLINE_INDEX || name.startsWith( OFFLINE_PREFIX ) );
 
 	const deleteOwnCaches = async ( /** @type {Set.<String>} */ keep = new Set() ) =>
 	{
 		const names = await caches.keys();
-		await Promise.all( names.filter( ( name ) => name.startsWith( PREFIX ) && !keep.has( name ) ).map( ( name ) => caches.delete( name ) ) );
+		await Promise.all( names.filter( ( name ) => name.startsWith( PREFIX ) && !keep.has( name ) && !isOfflineCache( name ) ).map( ( name ) => caches.delete( name ) ) );
 	};
 
 	// -------------------------------------------------------------------------------------------------------------------------
@@ -362,6 +391,152 @@ const DDT_SERVICE_WORKER = {
 	};
 
 	// -------------------------------------------------------------------------------------------------------------------------
+	// [2026-12-22] Offline provoz stránek: kopie stránek a jejich souborů, které uložil modul stránky (js/modules/offline-mode.mjs)
+
+	const offlineClients = new Map(); // Client.id okna → čas uložení kopie (ms), kterou mu worker vrátil místo stránky ze sítě
+
+	/** @returns {Array.<String>} klíče, pod kterými může být stránka v indexu: adresa bez ? a #, i s lomítkem na konci a bez index.html */
+	const pageKeysOf = ( /** @type {String} */ address ) =>
+	{
+		const url = new URL( address );
+		const key = url.origin + url.pathname;
+		const keys = [ key ];
+		if ( url.pathname.endsWith( '/index.html' ) ) {
+			keys.push( key.slice( 0, -'index.html'.length ) );
+		} else if ( !url.pathname.endsWith( '/' ) && !/\.[^/]*$/.test( url.pathname ) ) {
+			keys.push( key + '/' );
+		}
+		return keys;
+	};
+
+	/** @returns {Boolean} vypadá záznam indexu použitelně? */
+	const validEntry = ( entry ) => Boolean( entry ) && typeof entry.url === 'string' && typeof entry.cache === 'string' && entry.cache.startsWith( OFFLINE_PREFIX );
+
+	/**
+	* Záznamy z indexu: u každé stránky jen nejnovější, nejnovější stránky první. Klíč záznamu je adresa stránky
+	* + ?<mezipaměť kopie> (každé uložení má nový klíč – Chrome 159 nedovolí znovu zapsat jednou použitý klíč mezipaměti,
+	* ani po jeho smazání), proto hledání s ignoreSearch.
+	* @returns {Promise.<Array.<Object>>}
+	*/
+	const readOfflineIndex = async ( /** @type {?String} */ key = null ) =>
+	{
+		if ( !( await caches.has( OFFLINE_INDEX ) ) ) { // caches.open() by chybějící mezipaměť založil
+			return [];
+		}
+		const index = await caches.open( OFFLINE_INDEX );
+		const responses = key === null ? await index.matchAll() : await index.matchAll( key, { ignoreSearch: true } );
+		const newest = new Map();
+		for ( const response of responses ) {
+			const entry = await response.json().catch( () => null );
+			if ( validEntry( entry ) && ( entry.savedAt || 0 ) >= ( newest.get( entry.url )?.savedAt || 0 ) ) {
+				newest.set( entry.url, entry );
+			}
+		}
+		return [ ...newest.values() ].sort( ( a, b ) => ( b.savedAt || 0 ) - ( a.savedAt || 0 ) );
+	};
+
+	/** @returns {Promise.<?Object>} záznam uložené stránky z indexu, nebo null */
+	const offlineEntry = async ( /** @type {String} */ address ) =>
+	{
+		for ( const key of pageKeysOf( address ) ) {
+			const [ entry ] = await readOfflineIndex( key );
+			if ( entry ) {
+				return entry;
+			}
+		}
+		return null;
+	};
+
+	/** @returns {Promise.<Array.<Object>>} záznamy všech uložených stránek */
+	const offlineEntries = () => readOfflineIndex();
+
+	/** @returns {Promise.<?{entry: Object, response: Response}>} uložená kopie stránky (navigace), nebo null */
+	const offlinePage = async ( /** @type {String} */ address ) =>
+	{
+		const entry = await offlineEntry( address );
+		const response = entry ? await caches.match( entry.url, { cacheName: entry.cache } ) : null;
+		return response ? { entry, response } : null;
+	};
+
+	/**
+	* Soubor z uložených kopií stránek: nejdřív z kopie stránky, která o něj žádá (okno event.clientId), pak z ostatních
+	* (novější dřív). U obrázku, který v kopiích není, i jiná velikost téhož obrázku (srcset – prohlížeč bez připojení může
+	* mít jinou šířku okna než při ukládání; skupiny adres jsou v záznamu, entry.images).
+	* @returns {Promise.<?Response>}
+	*/
+	const offlineResource = async ( /** @type {FetchEvent} */ event, /** @type {Request} */ request ) =>
+	{
+		const entries = await offlineEntries();
+		if ( !entries.length ) {
+			return null;
+		}
+		const client = event.clientId ? await self.clients.get( event.clientId ) : null;
+		const ownKeys = client ? pageKeysOf( client.url ) : [];
+		entries.sort( ( a, b ) => Number( ownKeys.includes( b.url ) ) - Number( ownKeys.includes( a.url ) ) || ( b.savedAt || 0 ) - ( a.savedAt || 0 ) );
+		const key = keyOf( request );
+		const candidates = [ key ];
+		if ( request.destination === 'image' ) {
+			for ( const entry of entries ) {
+				for ( const group of Array.isArray( entry.images ) ? entry.images : [] ) {
+					if ( Array.isArray( group ) && group.includes( key ) ) {
+						candidates.push( ...group.filter( ( candidate ) => typeof candidate === 'string' && !candidates.includes( candidate ) ) );
+					}
+				}
+			}
+		}
+		for ( const candidate of candidates ) {
+			for ( const entry of entries ) {
+				const response = await caches.match( candidate, { cacheName: entry.cache, ignoreVary: true } );
+				if ( response && ( !request.integrity || ( response.type !== 'opaque' && await matchesIntegrity( response, request.integrity ) ) ) ) {
+					return response;
+				}
+			}
+		}
+		return null;
+	};
+
+	/** @returns {Boolean} brát soubory nejdřív z uložených kopií? (okno s kopií stránky, nebo prohlížeč bez připojení) */
+	const offlineFirst = ( /** @type {FetchEvent} */ event ) => Boolean( OFFLINE ) && ( offlineClients.has( event.clientId ) || self.navigator.onLine === false );
+
+	/**
+	* [2026-12-24] Přednačítá prohlížeč stránku jen dopředu (Speculation Rules, prefetch)? Okno ještě neexistuje, takže
+	* resultingClientId je prázdné a worker by si nezapamatoval, že v něm bude uložená kopie – stránka by neukázala její datum.
+	* @returns {Boolean}
+	*/
+	const isPrefetch = ( /** @type {FetchEvent} */ event ) => !event.resultingClientId && ( event.request.headers.get( 'Sec-Purpose' ) || '' ).startsWith( 'prefetch' );
+
+	/**
+	* Stránka ze sítě; uložená kopie jen místo chyby sítě nebo serveru (5xx). Přednačtení kopii nedostane nikdy: skončí
+	* neúspěchem a po kliknutí prohlížeč stránku otevře běžnou navigací, která už kopii dostane i s datem.
+	* @returns {Promise.<Response>}
+	*/
+	const navigationResponse = async ( /** @type {FetchEvent} */ event ) =>
+	{
+		const request = event.request;
+		let response = null;
+		let failure = null;
+		try {
+			response = ( await event.preloadResponse ) || await fetch( request );
+		} catch ( error ) {
+			failure = error;
+		}
+		if ( response && response.status < 500 ) {
+			return response;
+		}
+		const saved = isPrefetch( event ) ? null : await offlinePage( request.url ).catch( () => null ); // [2026-12-24]
+		if ( saved ) {
+			if ( event.resultingClientId ) {
+				offlineClients.set( event.resultingClientId, Number( saved.entry.savedAt ) || 0 );
+			}
+			return saved.response;
+		}
+		if ( response ) {
+			return response;
+		}
+		throw failure;
+	};
+
+	// -------------------------------------------------------------------------------------------------------------------------
 	// Statické směrování (Chrome, Edge): co nepasuje na žádný vzor, jde do sítě bez spuštění workeru
 
 	const escapeUrlPattern = ( /** @type {String} */ text ) => text.replace( /[\\:{}()+?]/g, '\\$&' ); // „*“ zůstává zástupným znakem
@@ -384,6 +559,12 @@ const DDT_SERVICE_WORKER = {
 	};
 	const routes = () => // pravidla směrování; když některý vzor nejde převést, jen navigace (jinak by jeho požadavky worker nedostal)
 	{
+		if ( OFFLINE ) { // [2026-12-22] navigace i soubory musí jít přes worker (uložené kopie při výpadku) – rovnou do sítě jen API
+			if ( typeof URLPattern !== 'function' ) {
+				return [];
+			}
+			return bypass.map( ( prefix ) => urlPatternOf( prefix + '*' ) ).filter( Boolean ).map( ( pattern ) => ( { condition: { urlPattern: pattern }, source: 'network' } ) );
+		}
 		const navigation = [ { condition: { requestMode: 'navigate' }, source: 'network' } ];
 		if ( typeof URLPattern !== 'function' ) {
 			return navigation;
@@ -404,9 +585,10 @@ const DDT_SERVICE_WORKER = {
 
 	self.addEventListener( 'install', ( /** @type {InstallEvent} */ event ) =>
 	{
-		if ( typeof event.addRoutes === 'function' ) {
-			event.waitUntil( Promise.resolve().then( () => event.addRoutes( routes() ) ).catch( () => // neznámá podmínka nebo vzor – aspoň navigace
-				Promise.resolve().then( () => event.addRoutes( { condition: { requestMode: 'navigate' }, source: 'network' } ) ).catch( () => null )
+		const routeList = typeof event.addRoutes === 'function' ? routes() : [];
+		if ( routeList.length ) {
+			event.waitUntil( Promise.resolve().then( () => event.addRoutes( routeList ) ).catch( () => // neznámá podmínka nebo vzor – aspoň navigace (s offline provozem nic: navigace musí jít přes worker)
+				OFFLINE ? null : Promise.resolve().then( () => event.addRoutes( { condition: { requestMode: 'navigate' }, source: 'network' } ) ).catch( () => null )
 			) );
 		}
 		self.skipWaiting(); // nový worker hned (staré kopie s jiným obsahem odhalí kontrola SRI a čas uložení)
@@ -416,18 +598,43 @@ const DDT_SERVICE_WORKER = {
 	{
 		event.waitUntil( ( async () =>
 		{
-			await deleteOwnCaches( new Set( [ NO_CORS_CACHE, ...rules.flatMap( ( rule ) => [ rule.cache, rule.timeCache ] ) ] ) );
+			await deleteOwnCaches( new Set( [ NO_CORS_CACHE, ...rules.flatMap( ( rule ) => [ rule.cache, rule.timeCache ] ) ] ) ); // kopie stránek smaže jen bez offline provozu (isOfflineCache())
+			if ( self.registration.navigationPreload ) { // [2026-12-22] s offline provozem jdou navigace přes worker – síť se nemusí dívat, až se worker spustí
+				await ( OFFLINE ? self.registration.navigationPreload.enable() : self.registration.navigationPreload.disable() ).catch( () => null );
+			}
 			await self.clients.claim();
 		} )() );
+	} );
+
+	self.addEventListener( 'message', ( /** @type {ExtendableMessageEvent} */ event ) => // [2026-12-22] dotaz stránky na offline provoz (js/modules/offline-mode.mjs)
+	{
+		const data = event.data;
+		if ( !data || data.type !== OFFLINE_MESSAGE ) {
+			return;
+		}
+		const id = event.source && typeof event.source.id === 'string' ? event.source.id : '';
+		if ( OFFLINE && id && data.action === 'served' && Number.isFinite( data.savedAt ) ) {
+			offlineClients.set( id, data.savedAt ); // okno s uloženou kopií se připomíná (worker mezitím mohl skončit a mapu ztratit)
+		}
+		const port = event.ports && event.ports[ 0 ];
+		if ( port ) {
+			port.postMessage( { type: OFFLINE_MESSAGE, offline: Boolean( OFFLINE ), served: id && offlineClients.has( id ) ? offlineClients.get( id ) : null } );
+		}
 	} );
 
 	self.addEventListener( 'fetch', ( /** @type {FetchEvent} */ event ) =>
 	{
 		const request = event.request;
-		if ( request.method !== 'GET' || request.mode === 'navigate' || request.cache === 'no-store' || request.headers.has( 'range' ) || request.headers.has( 'authorization' ) ) {
+		if ( request.method !== 'GET' || request.headers.has( 'range' ) || request.headers.has( 'authorization' ) ) {
 			return;
 		}
-		if ( request.cache === 'only-if-cached' && request.mode !== 'same-origin' ) {
+		if ( request.mode === 'navigate' ) {
+			if ( OFFLINE ) { // [2026-12-22] stránka ze sítě, při výpadku uložená kopie (jen uložené stránky, jinak chyba jako bez workeru)
+				event.respondWith( navigationResponse( event ) );
+			}
+			return;
+		}
+		if ( request.cache === 'no-store' || ( request.cache === 'only-if-cached' && request.mode !== 'same-origin' ) ) {
 			return;
 		}
 		let url;
@@ -440,15 +647,20 @@ const DDT_SERVICE_WORKER = {
 			return;
 		}
 		const rule = ruleFor( request, url );
-		if ( !rule || !STRATEGIES[ rule.strategy ] ) {
+		const strategy = rule && STRATEGIES[ rule.strategy ] ? ( UNCACHEABLE_DESTINATIONS.includes( request.destination ) ? STRATEGY_NETWORK_ONLY : rule.strategy ) : null; // styly a skripty jen ze sítě (SRI)
+		const handle = strategy && !( strategy === STRATEGY_NETWORK_ONLY && rule.credentials !== CREDENTIALS_OMIT ) // network-only bez vynechání cookies = není co změnit
+			? () => STRATEGIES[ strategy ]( event, request, url, rule )
+			: null;
+		if ( offlineFirst( event ) ) { // [2026-12-22] okno s uloženou kopií stránky nebo bez připojení: soubor z kopie (odpovídá SRI v uloženém HTML), pak pravidlo nebo síť
+			event.respondWith( offlineResource( event, request ).catch( () => null ).then( ( saved ) => saved || ( handle ? handle() : fetch( request ) ) ).catch( () => fetch( request ) ) );
 			return;
 		}
-		const strategy = UNCACHEABLE_DESTINATIONS.includes( request.destination ) ? STRATEGY_NETWORK_ONLY : rule.strategy; // styly a skripty jen ze sítě (SRI)
-		if ( strategy === STRATEGY_NETWORK_ONLY && rule.credentials !== CREDENTIALS_OMIT ) {
-			return; // není co změnit – požadavek nechat prohlížeči
+		if ( !handle ) {
+			return; // požadavek nechat prohlížeči
 		}
-		// Chyba strategie (síť nedostupná a kopie není, mezipaměť nedostupná – Firefox v soukromém okně…): ještě jednou požadavek
-		// beze změny, jako by worker nebyl. Bez připojení selže hned a stránka dostane stejnou chybu jako bez workeru.
-		event.respondWith( STRATEGIES[ strategy ]( event, request, url, rule ).catch( () => fetch( request ) ) );
+		// Chyba strategie (síť nedostupná a kopie není, mezipaměť nedostupná – Firefox v soukromém okně…): uložená kopie
+		// stránky, je-li offline provoz [2026-12-22], jinak ještě jednou požadavek beze změny, jako by worker nebyl. Bez
+		// připojení selže hned a stránka dostane stejnou chybu jako bez workeru.
+		event.respondWith( handle().catch( async () => ( OFFLINE ? await offlineResource( event, request ).catch( () => null ) : null ) || fetch( request ) ) );
 	} );
 } )( DDT_SERVICE_WORKER );

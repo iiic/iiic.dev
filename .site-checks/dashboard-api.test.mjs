@@ -42,6 +42,7 @@ import {
 	verifyWordpressToken,
 } from '../functions/_lib/dashboard.js';
 import { toBase64Url } from '../functions/_lib/webauthn.js';
+import { KEY_PROBLEMS as GOOGLE_KEY_PROBLEMS, KEY_SECRET as GOOGLE_KEY_SECRET, pemBoundary as googlePemBoundary } from '../functions/_lib/google-service-account.js'; // [2026-12-22]
 import { STORAGE_VARIABLE, MONTHLY_OPERATIONS_VARIABLE } from '../functions/_lib/upload-quota.js';
 import { createD1, sqlite } from './d1-memory.mjs';
 
@@ -596,6 +597,30 @@ test( 'proměnné: token bez oprávnění k projektu – přehled jen z běžíc
 	assert.equal( dashboard.configured, null );
 	assert.deepEqual( dashboard.check.permissions, { pagesRead: false, accountAnalyticsRead: false } );
 	assert.equal( report.variables.items.find( ( item ) => item.name === 'DB' ).check.configuredId, null );
+} );
+
+test( '[2026-12-22] proměnné: obsah GOOGLE_SEARCH_CONSOLE_KEY – čemu hodnota odpovídá, platný klíč; nic z hodnoty v odpovědi', async () => {
+	globalThis.fetch = async () => new Response( JSON.stringify( { success: false, errors: [ { code: 10000, message: 'Authentication error' } ] } ), { status: 403 } );
+	const keyOf = ( report ) => report.variables.items.find( ( item ) => item.name === GOOGLE_KEY_SECRET );
+	const claims = { account: ACCOUNT, project: PROJECT, database: DATABASE };
+	const keyId = 'c0ffee'.repeat( 6 ) + 'abcd'; // 40 šestnáctkových znaků – ID klíče místo souboru
+	const wrong = await buildReport( { DB: fakeDatabase(), [ GOOGLE_KEY_SECRET ]: keyId }, claims );
+	assert.equal( keyOf( wrong ).runtime.length, 40 );
+	assert.equal( keyOf( wrong ).check.valid, false );
+	assert.equal( keyOf( wrong ).check.problem, GOOGLE_KEY_PROBLEMS.KEY_ID );
+	assert.match( keyOf( wrong ).check.message, /ID klíče/ );
+	assert.ok( !JSON.stringify( wrong ).includes( 'c0ffeec0ffee' ) );
+	clearCaches();
+	const rsa = await crypto.subtle.generateKey( { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array( [ 1, 0, 1 ] ), hash: 'SHA-256' }, true, [ 'sign', 'verify' ] );
+	const pkcs8 = Buffer.from( await crypto.subtle.exportKey( 'pkcs8', rsa.privateKey ) ).toString( 'base64' );
+	const file = JSON.stringify( { type: 'service_account', project_id: 'projekt-123', private_key_id: 'abc', private_key: googlePemBoundary( 'BEGIN' ) + '\n' + pkcs8.match( /.{1,64}/g ).join( '\n' ) + '\n' + googlePemBoundary( 'END' ) + '\n', client_email: 'sc@projekt-123.iam.gserviceaccount.com', token_uri: 'https://oauth2.googleapis.com/token' }, null, 2 );
+	const valid = await buildReport( { DB: fakeDatabase(), [ GOOGLE_KEY_SECRET ]: file }, claims );
+	assert.deepEqual( keyOf( valid ).check, { valid: true, serviceAccount: 'sc@projekt-123.iam.gserviceaccount.com', projectId: 'projekt-123' } );
+	assert.equal( keyOf( valid ).runtime.preview, null ); // začátek JSON se neukazuje
+	assert.ok( !JSON.stringify( valid ).includes( pkcs8.slice( 0, 24 ) ) );
+	clearCaches();
+	const missing = await buildReport( { DB: fakeDatabase() }, claims );
+	assert.equal( keyOf( missing ).check, null );
 } );
 
 // -----------------------------------------------------------------------------------------------------------------------------

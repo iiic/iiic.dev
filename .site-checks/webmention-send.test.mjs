@@ -137,6 +137,16 @@ test( 'HTML: první <link> nebo <a> s rel webmention a href v pořadí dokumentu
 	assert.equal( webmentionHrefOf( '<abbr rel="webmention" href="/ne"></abbr><linkx rel="webmention" href="/ne">' ), null );
 	assert.equal( webmentionHrefOf( '<link rel="webmentions" href="/ne"><link rel="not-webmention" href="/ne">' ), null );
 	assert.equal( webmentionHrefOf( '<link rel="webmention" href="/k" href="/ne">' ), '/k', 'první atribut platí' );
+	assert.equal( webmentionHrefOf( '<a href="/nedokonceny" rel="webmention"' ), null, 'neuzavřená značka' );
+	assert.equal( webmentionHrefOf( '<p>don\'t</p><a title=it\'s><link rel="webmention" href="/l">' ), '/l', 'značka s neuzavřeným apostrofem se přeskočí' );
+} );
+
+test( 'HTML: rozbor úmyslně připravené stránky trvá úměrně její délce', () => {
+	for ( const text of [ '<a ', '<a "', '<a x="', '<link ', '<script ', '<script x=\'', '<script></script ', '<!--', '<a a=a a' ] ) {
+		const start = performance.now();
+		assert.equal( webmentionHrefOf( text.repeat( 128 * 1024 / text.length ) ), null );
+		assert.ok( performance.now() - start < 1000, `„${ text }“ dokola: ${ Math.round( performance.now() - start ) } ms` );
+	}
 } );
 
 test( 'adresy v privátních sítích a bez tečky se odmítají', () => {
