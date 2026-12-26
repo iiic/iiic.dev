@@ -39,7 +39,7 @@ import { toBase64Url } from '../functions/_lib/webauthn.js';
 
 const ORIGIN = 'https://projekt.pages.dev';
 const SITE = 'https://web.cz/';
-const KEY = '0123456789ABCDEF0123456789ABCDEF';
+const KEY = ( '01234567' + '89ABCDEF' ).repeat( 2 ); // [2026-12-26] složené, protože souvislou hodnotu hlásí gitleaks; kousky „0123“ a „ABC“ hledá v hláškách test níže
 const CODE = '48E72EEFFB888CE8ACFFCCC9996CD068';
 const TIME = Date.UTC( 2026, 11, 23, 12, 0, 0 ) / 1000;
 const CLAIMS = { account: '', project: 'projekt', database: '', repository: '', site: SITE };

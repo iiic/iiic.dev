@@ -31,7 +31,7 @@ import { toBase64Url } from '../functions/_lib/webauthn.js';
 
 const API = 'https://projekt.pages.dev';
 const T0 = Date.UTC( 2026, 11, 22, 12, 0, 0 ) / 1000;
-const KEY = '7d491dbb72c966e0fb0a5f7550acf34ac44b0458c9878e21eb6fcff76c503dfe';
+const KEY = 'c0ffee42'.repeat( 8 ); // [2026-12-26] 64 šestnáctkových znaků jako skutečný klíč; složené, protože souvislou hodnotu hlásí gitleaks
 const SUBMISSION = { url: 'https://web.cz/ahoj-vsichni/', key: KEY, keyLocation: 'https://web.cz/' + KEY + '.txt' };
 const encoder = new TextEncoder();
 

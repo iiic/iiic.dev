@@ -8,3 +8,10 @@
 # nález nemají – výjimka platí jen pro tento commit.
 68e173d4c6125f4e491b879aa2b762ce21cbf079:functions/_lib/dashboard-search-console.js:private-key:275
 68e173d4c6125f4e491b879aa2b762ce21cbf079:.site-checks/dashboard-search-console.test.mjs:private-key:58
+
+# [2026-12-26] Commit d17f583 (testy IndexNow a Bing Webmaster Tools): pravidlo generic-api-key hlásilo zkušební hodnoty
+# konstanty KEY, ne tajné klíče – klíč IndexNow, který je veřejný (web ho sám zveřejňuje jako soubor <klíč>.txt v kořeni),
+# a vymyšlenou řadu číslic a písmen. Od dalšího exportu se hodnoty v testech skládají, takže nové commity nález nemají –
+# výjimka platí jen pro tento commit.
+d17f58392868fec4e51f2fa0b6564e5d4a14fc99:.site-checks/indexnow.test.mjs:generic-api-key:34
+d17f58392868fec4e51f2fa0b6564e5d4a14fc99:.site-checks/bing-webmaster.test.mjs:generic-api-key:42
