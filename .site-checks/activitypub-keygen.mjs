@@ -1,6 +1,6 @@
 /**
 * [2026-12-10] Klíče a token pro účet webu ve fediverzu (ActivityPub, functions/_lib/activitypub*.js). Vypíše:
-* - veřejný klíč RSA 2048 (PEM, SubjectPublicKeyInfo) – do WordPressu: Nastavení → Standalone template parts & options →
+* - veřejný klíč RSA 2048 (PEM, SubjectPublicKeyInfo) – do WordPressu: Nastavení → Samostatné části a volby šablony →
 *   „Fediverzum: veřejný klíč (PEM)“; export ho dá do profilu účtu (activitypub/actor.json),
 * - soukromý klíč (PEM, PKCS#8) – tajná proměnná ACTIVITYPUB_PRIVATE_KEY projektu Cloudflare Pages (podpisy HTTP),
 * - náhodný token rozesílání – tajná proměnná ACTIVITYPUB_DELIVERY_TOKEN projektu Pages a stejná hodnota jako tajemství
@@ -31,7 +31,7 @@ if ( !process.argv.includes( '--token' ) ) {
 		publicKeyEncoding: { type: 'spki', format: 'pem' },
 		privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 	} );
-	console.log( 'Veřejný klíč – WordPress, Nastavení → Standalone template parts & options → „Fediverzum: veřejný klíč (PEM)“ (vložit celý blok):' );
+	console.log( 'Veřejný klíč – WordPress, Nastavení → Samostatné části a volby šablony → „Fediverzum: veřejný klíč (PEM)“ (vložit celý blok):' );
 	console.log( publicKey );
 
 	/** @type {String} soukromý klíč na jednom řádku s \n místo konců řádků – výzva wrangleru čte jen jeden řádek (functions/_lib/http-signature.js \n zpět převede) */

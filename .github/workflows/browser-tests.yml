@@ -10,6 +10,7 @@
 # - ovládání: přepínač vzhledu, „číst více“, cestu z dlaždice do článku a zpátky, okno převzatého článku, odpověď
 #   z fediverza, tlačítko nahoru, service worker a účet s přístupovým klíčem (ten jen v Chromiu),
 # - přístupnost podle WCAG 2.2 AA (axe-core) ve světlém i tmavém vzhledu, stačí v Chromiu.
+# [2026-12-31] Stránky s výjimkou ze všech kontrol v .site-checks/ignore.txt (`*  soubor`) vynechá a v souhrnu je vypíše.
 #
 # Nic nezveřejňuje a zveřejnění webu neblokuje. Živý web ani cizí servery nenavštěvuje, tajné hodnoty ani nastavení
 # nepotřebuje. Chyba ukončí běh chybou a GitHub pošle e-mail. Souhrn je v Actions → běh → Summary, podrobná zpráva se záznamem

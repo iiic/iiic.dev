@@ -8,7 +8,7 @@
 *   MONTHLY_OPERATIONS_VARIABLE   operace R2 třídy A za měsíc, které udělají funkce webu – zápis souboru je jedna, stránka
 *                                 výpisu bucketu (přepočet, nástěnka) taky jedna (výchozí 1 000 000 = bezplatný objem R2)
 *
-* Proměnné zapisuje export z WordPressu do wrangler.toml (Nastavení → Standalone template parts & options, sekce „Statický web
+* Proměnné zapisuje export z WordPressu do wrangler.toml (Nastavení → Samostatné části a volby šablony, sekce „Statický web
 * – přijímání souborů“); chybějící nebo neplatná hodnota = výchozí, 0 = bez limitu. Ceník R2: developers.cloudflare.com/r2/
 * pricing/ (ověřeno 8. 12. 2026). Bezplatný objem je na celý účet – když má účet další buckety, je potřeba limity snížit
 * (widget „Cloudflare“ na nástěnce WordPressu to ukazuje).

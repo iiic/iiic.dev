@@ -1,0 +1,6 @@
+# Nálezy, které kontroly statického webu přeskočí. Zápis pravidel popisuje .site-checks/README.md, „Přeskočení známých nálezů“.
+# Soubor patří jen do tohoto repozitáře, export ho nevytváří ani nepřepisuje.
+
+# [2026-12-31] Nástroj SLIP39 je hotová stránka z jiného projektu (ve šabloně static-export/site-files/slip39/), pravidla webu
+# na ni neplatí. Vynechají ji i testy v prohlížečích.
+*  slip39/index.html

@@ -532,7 +532,7 @@ export const buildMessage = function ( /** @type {Object} */ settings, /** @type
 	const outro = settings.filesUrl ? `Soubory najdete v administraci Cloudflare (R2 → bucket → Objects): ${ settings.filesUrl }` : 'Soubory najdete v administraci Cloudflare (R2 → bucket → Objects).';
 
 	/** @type {String} */
-	const footer = `Oznámení poslal web ${ settings.siteUrl || site } – nastavení ve WordPressu: Nastavení → Standalone template parts & options → Statický web – přijímání souborů.`;
+	const footer = `Oznámení poslal web ${ settings.siteUrl || site } – nastavení ve WordPressu: Nastavení → Samostatné části a volby šablony → Statický web – přijímání souborů.`;
 
 	/** @type {Function} */
 	const escape = ( /** @type {String} */ value ) => value.replace( /&/g, '&amp;' ).replace( /</g, '&lt;' ).replace( />/g, '&gt;' ).replace( /"/g, '&quot;' );

@@ -1,6 +1,6 @@
 /**
 * [2026-12-04] Content-Security-Policy s nonce pro statický web na Cloudflare Pages (šablona domdocument-template, volba
-* „Content-Security-Policy s nonce“ v Nastavení → Standalone template parts & options → Statický export – hosting,
+* „Content-Security-Policy s nonce“ v Nastavení → Samostatné části a volby šablony → Statický export – hosting,
 * \FUNCTIONS\STATIC_EXPORT\getCspNonceMode()). Middleware functions/_middleware.js (export ho do repozitáře dá jen se
 * zapnutou volbou a s hostingem „web i API na Cloudflare Pages“) volá handleRequest() pro každý požadavek, který podle
 * _routes.json v kořeni webu spouští Pages Functions.

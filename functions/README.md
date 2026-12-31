@@ -89,7 +89,7 @@ Potřeba je účet na Cloudflare (stačí bezplatný tarif) a Node.js 22.19+. P�
    (Pages Functions pak běží u každého požadavku) a se soubory nástrojů na webu (`wrangler.toml`, `.github/`,
    `.site-checks/`). V projektu Pages → Settings → Build → Branch control vypněte automatické nasazení produkční větve
    a náhledy nastavte na None – nasazovat bude jen workflow po kontrolách.
-4. Ve WordPressu: Nastavení → Standalone template parts & options → sekce „Statický export – hosting“:
+4. Ve WordPressu: Nastavení → Samostatné části a volby šablony → sekce „Statický export – hosting“:
    **Hosting statického webu** = jedna z možností „GitHub + Cloudflare“ ([2026-11-25]; s „Jen GitHub“ export složky
    `functions/` a `migrations/` do repozitáře vůbec nedá), **Cloudflare Pages: název projektu** a **Cloudflare D1: ID
    databáze**, uložit a spustit export („Vygenerovat statické soubory“). Export vytvoří `wrangler.toml`
@@ -140,7 +140,7 @@ Nastavení (jednou):
    vypsaný řádek `{"kty":"OKP",…,"d":…}`. Nikam jinam ho neukládat.
 3. Adresu WordPressu povolit v proměnné `ALLOWED_ORIGINS` projektu Pages (Settings → Variables and Secrets), např.
    `http://localhost` – jen z těchto adres smí API vydat token.
-4. Ve WordPressu (Nastavení → Standalone template parts & options):
+4. Ve WordPressu (Nastavení → Samostatné části a volby šablony):
    - **Přihlášení přístupovým klíčem: veřejný klíč API (JWK)** – vypsaný veřejný klíč, nebo obsah adresy
      `<statický web>/api/auth/sso/public-key`,
    - **Přihlášení přístupovým klíčem: web pro přihlášení do WordPressu** – prázdné = Adresa statického webu.
@@ -301,7 +301,7 @@ nástěnky je berou od ní) jsou ještě tyto trasy se stejným tokenem WordPres
 
 **Nastavení (jednou):**
 
-1. ID účtu do WordPressu: Nastavení → Standalone template parts & options → „Cloudflare: ID účtu“ (`npx
+1. ID účtu do WordPressu: Nastavení → Samostatné části a volby šablony → „Cloudflare: ID účtu“ (`npx
    wrangler@4.177.0 whoami` ho vypíše).
 2. API token: My Profile → API Tokens → Create Token → Create Custom Token, oprávnění **Account → Account Analytics →
    Read** a **Account → Cloudflare Pages → Read**, Account Resources = tento účet. (Ne token z GitHubu – ten smí měnit.)
@@ -320,7 +320,7 @@ nástěnky je berou od ní) jsou ještě tyto trasy se stejným tokenem WordPres
    (provoz repozitáře; Metadata: Read-only se přidá samo). Pak
    `npx wrangler@4.177.0 pages secret put DASHBOARD_GITHUB_TOKEN --project-name <projekt>` a nové nasazení.
 
-Podrobně pro začátečníky: WordPress → Vzhled → About template → návod „Údaje z Cloudflare na nástěnce“.
+Podrobně pro začátečníky: WordPress → Vzhled → O šabloně → návod „Údaje z Cloudflare na nástěnce“.
 
 Lokálně: `npx wrangler@4.177.0 pages dev .` – `/api/dashboard` přijme jen token s `aud` = lokální adresa, bez
 `DASHBOARD_API_TOKEN` v `.dev.vars` vrátí jen nastavení a lokální databázi.
@@ -858,7 +858,7 @@ Nastavení (jednou):
 2. `npx wrangler@4.177.0 pages secret put ZONE_SETTINGS_API_TOKEN --project-name <projekt>` a nové nasazení.
 3. Ve WordPressu vyplněné ID účtu a projekt (jako pro nástěnku).
 
-Chybějící oprávnění se ukáže jen u voleb, kterých se týká. Podrobně: WordPress → Vzhled → About template → návod „Údaje
+Chybějící oprávnění se ukáže jen u voleb, kterých se týká. Podrobně: WordPress → Vzhled → O šabloně → návod „Údaje
 z Cloudflare na nástěnce“, krok „Nastavení Cloudflare z WordPressu“.
 
 ## Účty z D1 ve WordPressu – [2026-12-02]
@@ -891,7 +891,7 @@ přihlašování). Lokálně `npx wrangler@4.177.0 pages dev .` – token s `aud
 
 ## Content-Security-Policy s nonce – [2026-12-04]
 
-Volba ve WordPressu: **Nastavení → Standalone template parts & options → Statický export – hosting → „Content-Security-Policy
+Volba ve WordPressu: **Nastavení → Samostatné části a volby šablony → Statický export – hosting → „Content-Security-Policy
 s nonce“** (Vypnuto / Jen hlásit / Vynucovat). Funguje jen s hostingem „GitHub + Cloudflare, web i API na Cloudflare
 Pages“ – stránky musí posílat Cloudflare Pages, GitHub Pages hlavičky nastavit neumí.
 
@@ -959,7 +959,7 @@ beze změny). Testy: `cd .site-checks && node --test csp-nonce.test.mjs`.
 
 ## Přijímání souborů do R2 – [2026-12-04]
 
-Volba ve WordPressu: **Nastavení → Standalone template parts & options → Statický web – přijímání souborů (Cloudflare
+Volba ve WordPressu: **Nastavení → Samostatné části a volby šablony → Statický web – přijímání souborů (Cloudflare
 R2)**: **Přijímat soubory přetažením na stránku** (Vypnuto / Jen přihlášení přístupovým klíčem / Kdokoli),
 **Cloudflare R2: název bucketu** (prázdné = `ddt-uploads`) a **Největší přijímaný soubor (MB)** (1–100, výchozí 100).
 Funguje jen s hostingem „GitHub + Cloudflare, web i API na Cloudflare Pages“ – stránky a API musí být na stejné adrese
@@ -1172,7 +1172,7 @@ příkladem z RFC 8291, D1 jako SQLite v paměti).
 
 ## Fediverzum (ActivityPub) – [2026-12-10]
 
-Volby ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – fediverzum (ActivityPub)**
+Volby ve WordPressu: Nastavení → Samostatné části a volby šablony → sekce **Statický web – fediverzum (ActivityPub)**
 (účet zapnout, jméno, typ, nabízet v adresáři, veřejný klíč). Web pak má jeden účet `@jméno@doména` (výchozí jméno `web`),
 který jde sledovat z Mastodonu a dalších serverů fediverza; nové články dostanou sledující do časové osy. Mastodon
 u typu `Article` ukáže titulek, výňatek a odkaz na web (celý text zůstává na webu).
@@ -1279,7 +1279,7 @@ pošle na vlastní doménu a prohlížeč odpověď nedostane.
 
 ## Přihlášení z aplikací pro Mastodon – [2026-12-16]
 
-Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – fediverzum (ActivityPub)** →
+Volba ve WordPressu: Nastavení → Samostatné části a volby šablony → sekce **Statický web – fediverzum (ActivityPub)** →
 **Fediverzum: přihlášení z aplikací pro Mastodon**. Účet webu pak jde používat v běžné aplikaci pro Mastodon: jako server se
 zadá doména webu a Functions odpovídají jako [API Mastodonu](https://docs.joinmastodon.org/methods/) ([2026-12-17] verze 4.5). Postup
 zapnutí, co jde a co ne: README šablony, „Fediverzum (ActivityPub)“ → „Přihlášení z aplikací pro Mastodon“.
@@ -1360,7 +1360,7 @@ aplikací na produkci funguje.
 
 ## Zmínky z jiných webů (Webmention a pingback) – [2026-12-11]
 
-Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – zmínky z jiných webů
+Volba ve WordPressu: Nastavení → Samostatné části a volby šablony → sekce **Statický web – zmínky z jiných webů
 (Webmention a pingback)** → **Přijímat zmínky z jiných webů (Webmention a pingback)**. Export pak zapíše do `wrangler.toml`
 proměnnou `MENTIONS_ORIGIN` (hlavní adresa webu, `https://doména`), do `_headers` pro všechny adresy hlavičky
 `Link: <https://doména/api/webmention>; rel="webmention"` a `X-Pingback: https://doména/api/pingback` a článkům
@@ -1396,7 +1396,7 @@ http://localhost:8788/api/webmention`. Testy: `cd .site-checks && node --test me
 
 ## Publikování z aplikací (Micropub a IndieAuth) – [2026-12-11]
 
-Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – publikování z aplikací
+Volba ve WordPressu: Nastavení → Samostatné části a volby šablony → sekce **Statický web – publikování z aplikací
 (Micropub)** → **Publikovat z aplikací (Micropub a IndieAuth)**. Export pak zapíše do `wrangler.toml` proměnné
 `MICROPUB_ORIGIN` (hlavní adresa webu `https://doména` = identita „me“ i vydavatel IndieAuth), `MICROPUB_AUTHORS` (ID
 účtů D1 oddělená mezerou – jen ty smí aplikaci povolit, kontroluje se i při každém použití tokenu), `MICROPUB_PERMALINK`
@@ -1479,7 +1479,7 @@ WordPress – „Opravit přesměrování“ není potřeba.
 
 ## Odesílání zmínek (Webmention) – [2026-12-15]
 
-Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – zmínky z jiných webů** →
+Volba ve WordPressu: Nastavení → Samostatné části a volby šablony → sekce **Statický web – zmínky z jiných webů** →
 **Odesílat zmínky (Webmention)** (Jen odpovědi / Odpovědi a všechny odkazy na jiné weby v textu článků; [2026-12-16]
 „Jen reakce“ / „Reakce a všechny odkazy…“ – i lajky, sdílení a záložky). Export pak
 zapíše seznam `webmention/outbox.json` – `{ version: 1, origin, mode, sources: [ { url, version, targets: [ … ] } ] }`
@@ -1554,7 +1554,7 @@ Testy: `cd .site-checks && node --test indexnow.test.mjs` (API IndexNow je podvr
 
 ## Novinky zpřátelených webů (WebSub) – [2026-12-16]
 
-Volba ve WordPressu: Nastavení → Standalone template parts & options → sekce **Statický web – novinky zpřátelených webů
+Volba ve WordPressu: Nastavení → Samostatné části a volby šablony → sekce **Statický web – novinky zpřátelených webů
 (WebSub)** → **Přijímat novinky zpřátelených webů (WebSub)**. Hub ([WebSub](https://www.w3.org/TR/websub/), dříve
 PubSubHubbub) novinku feedu rozešle odběratelům hned po zveřejnění, potřebuje k tomu ale veřejnou a stále dostupnou adresu.
 Tou je statický web: Functions novinky uloží do D1 a WordPress na počítači autora si je vyzvedne, až běží. Export zapíše do

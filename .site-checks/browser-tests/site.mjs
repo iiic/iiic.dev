@@ -38,14 +38,28 @@ function redirectOf( html ) // stará adresa článku: stránka jen s přesměro
 	return target ? new URL( target, ORIGIN ).pathname : null;
 }
 
-/** [ { path, html, redirect } ] – všechny stránky webu včetně 404. */
-const allPages = execFileSync( 'git', [ '-C', ROOT, 'ls-files', '-z', '--', '*.html' ], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 } )
+/**
+* [2026-12-31] Stránky, kterých se podle .site-checks/ignore.txt netýká žádná kontrola (pravidlo `*  soubor` bez textu): hotové
+* stránky, které nejsou ze šablony, třeba nástroj ze složky static-export/site-files/. Nemají stavbu stránek webu, testy je
+* proto vynechají a souhrn je vypíše. Pravidla čte stejně check-site.php (loadIgnoreRules()).
+*/
+const IGNORE_FILE = join( ROOT, '.site-checks', 'ignore.txt' ); // vytváří ho uživatel, nemusí existovat
+const exemptions = ( existsSync( IGNORE_FILE ) ? readFileSync( IGNORE_FILE, 'utf8' ).split( '\n' ) : [] )
+	.map( ( line ) => line.trim().split( /\s+/ ) )
+	.filter( ( [ check, file, text ] ) => check === '*' && file && !text )
+	.map( ( [ , file ] ) => new RegExp( `^${ file.replace( /[.+^${}()|[\]\\]/g, '\\$&' ).replaceAll( '*', '.*' ).replaceAll( '?', '.' ) }$`, 'u' ) );
+const isExempt = ( file ) => exemptions.some( ( pattern ) => pattern.test( file ) );
+
+const files = execFileSync( 'git', [ '-C', ROOT, 'ls-files', '-z', '--', '*.html' ], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 } )
 	.split( '\0' )
-	.filter( ( file ) => /(^|\/)index\.html$|^404\.html$/.test( file ) && isPublic( file ) && existsSync( join( ROOT, file ) ) )
-	.map( ( file ) => {
-		const html = readFileSync( join( ROOT, file ), 'utf8' );
-		return { path: file === '404.html' ? NOT_FOUND : pathOf( file ), html, redirect: redirectOf( html ) };
-	} );
+	.filter( ( file ) => /(^|\/)index\.html$|^404\.html$/.test( file ) && isPublic( file ) && existsSync( join( ROOT, file ) ) );
+export const exemptPages = files.filter( isExempt ).map( pathOf ); // [2026-12-31] cesty vynechaných stránek
+
+/** [ { path, html, redirect } ] – všechny stránky webu včetně 404, [2026-12-31] kromě vynechaných. */
+const allPages = files.filter( ( file ) => !isExempt( file ) ).map( ( file ) => {
+	const html = readFileSync( join( ROOT, file ), 'utf8' );
+	return { path: file === '404.html' ? NOT_FOUND : pathOf( file ), html, redirect: redirectOf( html ) };
+} );
 
 const ordinary = allPages.filter( ( page ) => !page.redirect );
 const always = new Set( [ '/', NOT_FOUND, newest && new URL( newest, ORIGIN ).pathname ] );

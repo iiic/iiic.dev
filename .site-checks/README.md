@@ -51,7 +51,7 @@ Testy a lintery výstupu exportu „Vygenerovat statické soubory“ (WordPress,
   bez něj jen upozorní. Popis v README šablony, sekce „Bluesky (AT Protocol)“.
 
 [2026-11-25] **Kam se zveřejňuje** určuje soubor `.github/hosting.env`, který vytváří export z nastavení WordPressu
-**Hosting statického webu** (Nastavení → Standalone template parts & options):
+**Hosting statického webu** (Nastavení → Samostatné části a volby šablony):
 
 | Hosting | `GITHUB_PAGES` | `CLOUDFLARE_PAGES` | Zveřejní |
 |---|---|---|---|
@@ -211,6 +211,11 @@ html-validate  *  <small> element is not permitted as content under <picture>
 - soubor: cesta jako ve výpisu (bez čísla řádku), smí obsahovat `*` a `?`,
 - text (nepovinný, zbytek řádku): přeskočí se jen nález, jehož zpráva text obsahuje. U html-validate to může být
   pravidlo (`[no-implicit-button-type]`), text zprávy nebo selektor (`#dialog-starter`).
+
+[2026-12-31] Stránku s výjimkou ze všech kontrol (`*  slip39/index.html`, bez textu) vynechají i
+[testy v prohlížečích](#testy-v-prohlížečích--2026-12-26). Je to pro hotové stránky, které nejsou ze šablony, třeba nástroj
+ze složky `static-export/site-files/` šablony. Odkazy, které na ni vedou z jiných stránek, se ověřují dál a tajné údaje
+v ní na GitHubu hledá gitleaks.
 
 Pravidlo, které nic nepřeskočilo (chyba je mezitím opravená), se vypíše jako upozornění, aby se dalo smazat. Pravidla
 pro `html-validate` se za nepoužitá nehlásí, když se html-validate nespustil (není nainstalovaný).
@@ -429,7 +434,8 @@ nastavení nepotřebuje.
 | Přístupnost (jen v Chromiu) | pravidla WCAG 2.2 A a AA nástrojem [axe-core](https://github.com/dequelabs/axe-core), ve světlém i tmavém vzhledu |
 
 Na webu s více než 150 stránkami se zkouší rovnoměrný vzorek. Co web nemá (třeba odpověď z fediverza), se vynechá a souhrn
-to uvede.
+to uvede. [2026-12-31] Vynechají se i stránky, které mají v `.site-checks/ignore.txt` výjimku ze všech kontrol
+(`*  soubor`), souhrn je také vypíše.
 
 Místní kopii spouští `server.mjs` ve `wrangler pages dev`, takže má i Pages Functions, hlavičky z `_headers` a databázi D1.
 Prohlížeče ji vidí pod adresou živého webu, protože chodí přes proxy, která nic jiného nepustí. Živý web ani cizí servery

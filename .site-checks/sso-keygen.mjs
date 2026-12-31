@@ -22,5 +22,5 @@ console.log( 'Soukromý klíč – tajná proměnná SSO_PRIVATE_KEY (npx wrangl
 console.log( privateKey );
 console.log( '\nLokálně: řádek do souboru .dev.vars v kořeni repozitáře (git ho ignoruje):' );
 console.log( `SSO_PRIVATE_KEY='${ privateKey }'` );
-console.log( '\nVeřejný klíč – WordPress, Nastavení → Standalone template parts & options → „Přihlášení přístupovým klíčem: veřejný klíč API (JWK)“:' );
+console.log( '\nVeřejný klíč – WordPress, Nastavení → Samostatné části a volby šablony → „Přihlášení přístupovým klíčem: veřejný klíč API (JWK)“:' );
 console.log( JSON.stringify( { kty: privateJwk.kty, crv: privateJwk.crv, x: privateJwk.x } ) );

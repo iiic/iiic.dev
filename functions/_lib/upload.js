@@ -1,6 +1,6 @@
 /**
 * [2026-12-04] Přijímání souborů na statickém webu do Cloudflare R2 (šablona domdocument-template, sekce „Statický web –
-* přijímání souborů (Cloudflare R2)“ v Nastavení → Standalone template parts & options, \FUNCTIONS\FILE_UPLOAD). Návštěvník
+* přijímání souborů (Cloudflare R2)“ v Nastavení → Samostatné části a volby šablony, \FUNCTIONS\FILE_UPLOAD). Návštěvník
 * pustí soubory kamkoli na stránku (drag & drop, modul js/modules/file-drop-upload.mjs) a ten je po potvrzení pošle sem:
 *
 *   GET  /api/upload             → { version, access, maxBytes, signedIn, user, quota } – smí návštěvník posílat soubory

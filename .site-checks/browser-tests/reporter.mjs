@@ -9,7 +9,7 @@
 import { appendFileSync } from 'node:fs';
 import { KNOWN, PROBLEM } from './fixtures.mjs';
 import { KNOWN_ACCESSIBILITY, KNOWN_PROBLEMS } from './known.mjs';
-import { pageCount, testedPages } from './site.mjs';
+import { exemptPages, pageCount, testedPages } from './site.mjs';
 
 const BROWSERS = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit (Safari)' };
 const LEVELS = {
@@ -80,6 +80,7 @@ export default class Reporter
 		if ( process.env.GITHUB_ACTIONS && this.#counts.passed ) { // ručně se spouští i jen část testů
 			known.filter( ( entry ) => !entry.optional && !this.#items.has( `known${ entry.reason }` ) ).forEach( ( entry ) => this.#add( 'note', `známý nález se neobjevil, v known.mjs ho můžete smazat: ${ entry.reason }` ) );
 		}
+		exemptPages.forEach( ( path ) => this.#add( 'skipped', 'stránka má v .site-checks/ignore.txt výjimku ze všech kontrol', '', decodeURI( path ) ) ); // [2026-12-31]
 		this.#print();
 	}
 
