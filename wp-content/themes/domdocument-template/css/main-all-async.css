@@ -463,6 +463,14 @@ text-align:center;
 .file-drop-overlay[hidden]{
 display:none;
 }
+.file-drop-shield{
+position:fixed;
+inset:0;
+z-index:99999;
+}
+.file-drop-shield[hidden]{
+display:none;
+}
 .file-drop-overlay
 *{
 pointer-events:none;

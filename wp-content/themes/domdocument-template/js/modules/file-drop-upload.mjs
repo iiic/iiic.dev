@@ -68,6 +68,7 @@ class FileDropUpload
 #settings;
 #Dialogic;
 #overlay;
+#progress;
 #overlayTimer=null;
 #internalDrag=false;
 #maxBytes;
@@ -84,6 +85,7 @@ this.#settings=settings;
 this.#Dialogic=Dialogic;
 this.#maxBytes=Number(settings.maxBytes)||0;
 this.#language=document.documentElement.lang||undefined;
+this.#progress=settings.progress!==false;
 this.#overlay=this.#createOverlay();
 document.addEventListener('dragstart',()=>
 {
@@ -150,11 +152,15 @@ return{file:item.getAsFile(),folder:entry?.isDirectory===true};
 {
 const s=this.#settings;
 const overlay=this.#create('div');
-overlay.className=s.classes.overlay;
 overlay.hidden=true;
+if(s.visualDrop===false){
+overlay.className=s.classes.overlayInvisible;
+}else{
+overlay.className=s.classes.overlay;
 const hint=this.#create('p');
 this.#fill(hint,s.texts.overlayHint,{size:this.#formatSize(this.#maxBytes)});
 overlay.append(this.#create('p',s.texts.overlay),hint);
+}
 document.body.append(overlay);
 return overlay;
 }
@@ -167,8 +173,10 @@ this.#reset(this.#view);
 const view=this.#view??this.#open();
 const busy=!s.multiple&&this.#running;
 const tooMany=!s.multiple&&files.length>1;
+const added=[];
 for(const{file,folder}of files){
 const entry=this.#createEntry(file);
+added.push(entry);
 view.entries.push(entry);
 view.list.append(entry.item);
 const reason=busy?ERRORS.BUSY:tooMany?ERRORS.TOO_MANY:folder?ERRORS.FOLDER:this.#rejectionOf(file);
@@ -177,15 +185,41 @@ this.#setError(entry,reason);
 }
 }
 if(this.#running){
+if(this.#isHiddenRun()){
+this.#addToHiddenRun(view,added);
+}
 return;
 }
 const waiting=this.#waiting().length>0;
 if(waiting&&s.afterDrop===AFTER_DROP.UPLOAD){
+if(this.#progress){
+this.#show(view);
+}
 this.#send();
 return;
 }
+this.#show(view);
 this.#updateButtons();
 this.#setStatus(waiting?'':(tooMany?s.texts.onlyOne:s.texts.nothingToSend));
+}
+#isHiddenRun()
+{
+return this.#running&&!this.#progress;
+}
+#addToHiddenRun(view,added)
+{
+const s=this.#settings;
+if(s.afterDrop===AFTER_DROP.UPLOAD&&added.some((entry)=>entry.state===STATES.WAITING)){
+return;
+}
+for(const entry of added){
+entry.asking=true;
+}
+const asking=view.entries.filter((entry)=>entry.asking);
+view.list.replaceChildren(...asking.map((entry)=>entry.item));
+this.#show(view);
+this.#updateButtons();
+this.#setStatus(asking.some((entry)=>entry.state===STATES.WAITING)?'':s.texts.nothingToSend);
 }
 #reset(view)
 {
@@ -234,12 +268,7 @@ this.#quota={storage:minus(quota.storage,size),monthlyBytes:minus(quota.monthlyB
 #open()
 {
 const s=this.#settings;
-const{scrollX,scrollY}=window;
-const dialog=new this.#Dialogic(s.texts.title,{requireInteraction:true,vibrate:0},s.dialogicSettingsId);
-window.scrollTo({left:scrollX,top:scrollY,behavior:'instant'});
-dialog.classList.add(s.classes.dialog);
 const intro=this.#create('p');
-this.#fill(intro,s.texts.intro,{site:s.site});
 const parts=[intro];
 if(s.access===ACCESS_SIGNED_IN){
 const hint=this.#create('p',s.texts.signedInOnly);
@@ -254,37 +283,63 @@ status.setAttribute('role','status');
 const buttons=this.#create('p');
 buttons.className=s.classes.buttons;
 parts.push(list,notice,status,buttons);
-const description=document.getElementById(dialog.getAttribute('aria-describedby')??'');
-(description??dialog).append(...parts);
-const view={dialog,list,notice,status,buttons,entries:[]};
+const view={dialog:null,parts,intro,list,notice,status,buttons,entries:[]};
 this.#view=view;
 this.#cancelled=false;
-let closed=false;
-dialog.addEventListener('close',()=>
-{
-if(closed){
-return;
-}
-closed=true;
-if(this.#view===view){
-this.#cancel();
-this.#view=null;
-}
-});
 return view;
 }
-#close()
+#show(view,result=false)
 {
-const dialog=this.#view?.dialog;
-if(!dialog){
+const s=this.#settings;
+view.intro.replaceChildren();
+this.#fill(view.intro,result?s.texts.resultIntro:s.texts.intro,{site:s.site});
+if(view.dialog){
 return;
 }
-if(dialog.open){
+const{scrollX,scrollY}=window;
+const dialog=new this.#Dialogic(result?s.texts.resultTitle:s.texts.title,{requireInteraction:true,vibrate:0},s.dialogicSettingsId);
+window.scrollTo({left:scrollX,top:scrollY,behavior:'instant'});
+dialog.classList.add(s.classes.dialog);
+const description=document.getElementById(dialog.getAttribute('aria-describedby')??'');
+(description??dialog).append(...view.parts);
+view.dialog=dialog;
+dialog.addEventListener('close',()=>
+{
+if(view.dialog===dialog){
+view.dialog=null;
+this.#dismiss(view);
+}
+});
+}
+#hide(view)
+{
+const dialog=view.dialog;
+view.dialog=null;
+if(dialog?.open){
 dialog.close();
-}else if(dialog.isConnected){
+}else if(dialog?.isConnected){
 this.#Dialogic.removeDialogFromList(dialog);
 dialog.remove();
 }
+}
+#close()
+{
+const view=this.#view;
+if(view){
+this.#hide(view);
+this.#dismiss(view);
+}
+}
+#dismiss(view)
+{
+if(this.#view!==view){
+return;
+}
+if(this.#isHiddenRun()){
+view.entries=view.entries.filter((entry)=>!entry.asking);
+return;
+}
+this.#cancel();
 this.#view=null;
 }
 #createEntry(file)
@@ -303,19 +358,20 @@ progress.value=0;
 const state=this.#create('span');
 state.className=c.state;
 item.append(name,' ',size,progress,state);
-const entry={file,item,progress,stateElement:state,state:'',attempted:false};
+const entry={file,item,progress,stateElement:state,state:'',attempted:false,asking:false};
 this.#setState(entry,STATES.WAITING);
 return entry;
 }
 #updateButtons(focus=true)
 {
 const view=this.#view;
-if(!view){
+if(!view?.dialog){
 return;
 }
 const t=this.#settings.texts;
 const buttons=[];
-if(this.#running){
+const hiddenRun=this.#isHiddenRun();
+if(this.#running&&!hiddenRun){
 buttons.push(this.#button(t.cancel,()=>this.#cancel()));
 if(this.#canOfferPermission()){
 buttons.push(' ',this.#button(t.notifyMe,()=>
@@ -324,7 +380,7 @@ this.#askPermission();
 this.#updateButtons(false);
 }));
 }
-}else if(this.#waiting().length){
+}else if(this.#waiting().some((entry)=>!hiddenRun||entry.asking)){
 buttons.push(this.#button(t.send,()=>this.#send()),' ',this.#button(t.cancel,()=>this.#close()));
 }else{
 buttons.push(this.#button(t.close,()=>this.#close()));
@@ -351,13 +407,27 @@ this.#view.status.textContent=text;
 {
 return this.#view?this.#view.entries.filter((entry)=>entry.state===STATES.WAITING):[];
 }
+#queued()
+{
+return this.#waiting().filter((entry)=>!entry.asking);
+}
 async #send()
 {
 const view=this.#view;
 const s=this.#settings;
 this.#askPermission();
+if(this.#isHiddenRun()){
+for(const entry of view.entries){
+entry.asking=false;
+}
+this.#hide(view);
+return;
+}
 this.#cancelled=false;
 this.#running=true;
+if(!this.#progress){
+this.#hide(view);
+}
 this.#updateButtons();
 this.#setStatus(s.texts.checking);
 view.notice.replaceChildren();
@@ -368,7 +438,7 @@ return this.#finish(view);
 }
 if(!status.ok){
 const shown=STATUS_ERRORS.includes(status.error)&&s.texts.errors[status.error];
-for(const entry of this.#waiting()){
+for(const entry of this.#queued()){
 shown?this.#setError(entry,status.error):this.#setState(entry,STATES.NOT_SENT);
 }
 this.#setStatus(shown?'':s.texts.statusFailed);
@@ -396,7 +466,7 @@ view.notice.replaceChildren(signedIn);
 }
 window.addEventListener('beforeunload',this.#beforeUnload);
 while(this.#view===view&&!this.#cancelled){
-const entry=this.#waiting()[0];
+const entry=this.#queued()[0];
 if(!entry){
 break;
 }
@@ -445,7 +515,7 @@ paragraph.append(link);
 parts.push(paragraph);
 }
 view.notice.replaceChildren(...parts);
-for(const entry of this.#waiting()){
+for(const entry of this.#queued()){
 this.#setState(entry,STATES.NOT_SENT);
 }
 }
@@ -511,7 +581,7 @@ return;
 }
 this.#cancelled=true;
 this.#request?.abort();
-for(const entry of this.#waiting()){
+for(const entry of this.#queued()){
 this.#setState(entry,STATES.CANCELLED);
 }
 }
@@ -521,20 +591,49 @@ this.#running=false;
 if(this.#view!==view){
 return;
 }
-if(!summary||!view.entries.some((entry)=>entry.attempted)){
-this.#updateButtons();
+const entries=view.entries.filter((entry)=>!entry.asking);
+if(!summary||!entries.some((entry)=>entry.attempted)){
+this.#showResult(view);
 return;
 }
 const s=this.#settings;
-const sent=view.entries.filter((entry)=>entry.state===STATES.DONE).length;
-const total=view.entries.length;
+const sent=entries.filter((entry)=>entry.state===STATES.DONE).length;
+const total=entries.length;
 const notified=s.afterFinish===AFTER_FINISH.NOTIFICATION&&!this.#cancelled&&this.#notify(view,sent,total);
 if(sent===total&&!this.#cancelled&&(s.afterFinish===AFTER_FINISH.NONE||notified)){
+if(total===view.entries.length){
 this.#close();
 return;
 }
-this.#setStatus(this.#template(s.texts.summary,{done:String(sent),total:String(total)}));
-this.#updateButtons();
+view.entries=view.entries.filter((entry)=>entry.asking);
+for(const entry of view.entries){
+entry.asking=false;
+}
+return;
+}
+this.#showResult(view,this.#template(s.texts.summary,{done:String(sent),total:String(total)}));
+}
+#showResult(view,summary='')
+{
+const focused=document.activeElement;
+const opening=!view.dialog;
+if(!this.#progress){
+for(const entry of view.entries){
+entry.asking=false;
+}
+view.list.replaceChildren(...view.entries.map((entry)=>entry.item));
+if(opening){
+this.#show(view,true);
+}
+}
+if(summary){
+this.#setStatus(summary);
+}
+const typing=opening&&focused instanceof HTMLElement&&(focused.isContentEditable||focused.matches('input, textarea, select, iframe'));
+this.#updateButtons(!typing);
+if(typing){
+focused.focus({preventScroll:true});
+}
 }
 #notificationsWanted()
 {
@@ -554,7 +653,7 @@ request=Promise.resolve();
 this.#permissionRequest=request.catch(()=>null).then(()=>
 {
 this.#permissionRequest=null;
-if(this.#running){
+if(this.#running&&this.#progress){
 this.#updateButtons(false);
 }
 });
@@ -604,7 +703,7 @@ entry.item.classList.add(c.statePrefix+state);
 const states=this.#settings.texts.states;
 const key=state===STATES.NOT_SENT?'notSent':state;
 entry.stateElement.textContent=text||this.#template(states[key]??'',{percent:this.#formatPercent(entry.progress.value)});
-entry.progress.hidden=state!==STATES.UPLOADING&&state!==STATES.DONE;
+entry.progress.hidden=!this.#progress||(state!==STATES.UPLOADING&&state!==STATES.DONE);
 }
 #setError(entry,code,status=0)
 {
