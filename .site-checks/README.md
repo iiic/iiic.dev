@@ -23,6 +23,10 @@ Testy a lintery výstupu exportu „Vygenerovat statické soubory“ (WordPress,
 - [2026-12-26] **kontrola živého webu po nasazení** (`.github/workflows/live-check.yml`, `.site-checks/live-check.mjs`)
   – na GitHubu po každém nasazení a ručně: na webu je opravdu verze z commitu, stránky, styly, skripty, hlavičky a API
   fungují. Podrobnosti v sekci [Kontrola živého webu](#kontrola-živého-webu--2026-12-26).
+- [2026-12-31] **hlídač neporušenosti webu (WAICT)** (`.github/workflows/waict-watch.yml`,
+  `.site-checks/waict-watch.mjs`) – jen se zapnutým WAICT: každé 4 hodiny, po nasazení a ručně ověří, že je na webu
+  pořád to, co se z tohoto repozitáře nasadilo, a otisk manifestu zapíše do veřejného protokolu Sigstore.
+  Podrobnosti v sekci [Hlídač neporušenosti webu (WAICT)](#hlídač-neporušenosti-webu-waict--2026-12-31).
 - [2026-12-26] **testy v prohlížečích** (`.github/workflows/browser-tests.yml`, `.site-checks/browser-tests/`) – na GitHubu
   po pushi do výchozí větve, u pull requestů a ručně: všechny stránky a ovládání webu v Chromiu, Firefoxu a WebKitu (jádro
   Safari) a přístupnost. Zveřejnění neblokuje. Podrobnosti v sekci
@@ -111,6 +115,11 @@ node --test .site-checks/dependency-check.test.mjs
 node .site-checks/live-check.mjs --no-wait
 node .site-checks/live-check.mjs --no-wait --all
 node --test .site-checks/live-check.test.mjs
+# [2026-12-31] hlídač neporušenosti webu (WAICT) proti poslednímu commitu tohoto klonu, celý web místo části, a testy
+# hlídače (bez internetu). Do protokolu Sigstore zapisuje jen workflow na GitHubu:
+node .site-checks/waict-watch.mjs --no-wait
+node .site-checks/waict-watch.mjs --no-wait --all
+node --test .site-checks/waict-watch.test.mjs
 # [2026-12-26] testy v prohlížečích, stejně jako workflow browser-tests.yml (sekce „Testy v prohlížečích“):
 cd .site-checks/browser-tests && npm ci && npx playwright install && npx playwright test
 # [2026-12-26] testy zpracování výsledků CodeQL (samotná analýza je v sekci „CodeQL“):
@@ -134,6 +143,8 @@ node --test .site-checks/internet-archive.test.mjs
 node .site-checks/internet-archive-save.mjs --no-wait
 # [2026-12-23] Google Safe Browsing (functions/README.md, stejnojmenná sekce):
 node --test .site-checks/safe-browsing.test.mjs
+# [2026-12-31] tajné odkazy na přijaté soubory (functions/README.md, sekce „Odkazy na přijaté soubory“):
+node --test .site-checks/upload-links.test.mjs
 # [2026-12-23] hlášení prohlížečů (Reporting API – functions/README.md, sekce „Hlášení prohlížečů (Reporting API)“):
 node --test .site-checks/browser-reports.test.mjs
 # [2026-12-23] ankety (functions/README.md, sekce „Ankety“):
@@ -176,7 +187,7 @@ Chyby zastaví commit i zveřejnění (id kontroly je ve výpisu v hranatých z�
 | `syntaxe-html` | chyby parseru HTML5 (neuzavřené a překřížené značky, `&nbsp` bez středníku…) |
 | `zaklad-stranky` | `<!DOCTYPE html>`, `<html lang>`, `<meta charset="utf-8">`, právě jeden neprázdný `<title>` |
 | `duplicitni-id` | stejné `id` dvakrát na stránce |
-| `neexistujici-cile` | odkazy, obrázky, skripty, styly, `srcset`, `url()` v CSS, adresy v sitemapě, RSS, `robots.txt` a webmanifestu, které ve webu nejsou. GitHub Pages rozlišuje velikost písmen, kontrola také |
+| `neexistujici-cile` | odkazy, obrázky, skripty, styly, `srcset`, `url()` v CSS, adresy v sitemapě, RSS, `robots.txt` a webmanifestu, které ve webu nejsou. GitHub Pages rozlišuje velikost písmen, kontrola také. [2026-12-31] Tajné odkazy na přijaté soubory (`/R2/<token>/<název>`, vydává je `functions/R2/`) nehlásí – jestli ještě platí, nepozná |
 | `neexistujici-kotvy` | `#kotva` (na stejné i jiné stránce), pro kterou na cílové stránce není prvek s tím `id` |
 | `stranka-404` | relativní adresy ve `404.html` – stránka se zobrazuje na libovolné adrese, adresy musí začínat `/` |
 | `integrity` | atribut `integrity` (SRI) u `<script>` a `<link>`, který nesouhlasí se souborem (prohlížeč by soubor zablokoval) |
@@ -185,14 +196,17 @@ Chyby zastaví commit i zveřejnění (id kontroly je ve výpisu v hranatých z�
 | `kanonicka-adresa` | `rel="canonical"` a `og:url` musí být celá adresa na doméně webu, nejvýš jeden canonical |
 | `xml` | platnost XML: sitemapa, RSS, XSL, SVG |
 | `json` | platnost JSON: soubory `.json` a `.webmanifest`, `<script type="application/ld+json">`, `importmap`, `speculationrules` |
-| `testy-api` | [2026-11-25] testy API přihlašování přístupovými klíči ve `functions/` (`node --test` se soubory `.site-checks/*.test.mjs`): ověřování odpovědí WebAuthn, podvržené a poškozené odpovědi, token pro přihlášení do WordPressu (`sso-token.test.mjs`), [2026-12-04] přijímání souborů do R2 (`file-upload.test.mjs`), [2026-12-08] kvóta přijímání (`upload-quota.test.mjs`), [2026-12-08] oznámení vlastníkovi o nových souborech – fronta, e-mail, webhooky, šifrování Web Push podle příkladu z RFC 8291 a `/api/upload-notify` (`upload-notify.test.mjs`; testy nad D1 používají `d1-memory.mjs` – SQLite v paměti se schématem z `migrations/`, Node 22.5+). Jen když repozitář má složku `functions/`; bez Node.js upozornění, na GitHubu chyba |
+| `testy-api` | [2026-11-25] testy API přihlašování přístupovými klíči ve `functions/` (`node --test` se soubory `.site-checks/*.test.mjs`): ověřování odpovědí WebAuthn, podvržené a poškozené odpovědi, token pro přihlášení do WordPressu (`sso-token.test.mjs`), [2026-12-04] přijímání souborů do R2 (`file-upload.test.mjs`), [2026-12-08] kvóta přijímání (`upload-quota.test.mjs`), [2026-12-08] oznámení vlastníkovi o nových souborech – fronta, e-mail, webhooky, šifrování Web Push podle příkladu z RFC 8291 a `/api/upload-notify` (`upload-notify.test.mjs`; testy nad D1 používají `d1-memory.mjs` – SQLite v paměti se schématem z `migrations/`, Node 22.5+), [2026-12-31] tajné odkazy na přijaté soubory (`upload-links.test.mjs`). Jen když repozitář má složku `functions/`; bez Node.js upozornění, na GitHubu chyba |
 | `overovaci-soubory-google` | [2026-12-19] ověřovací soubory Google Search Console (`google….html` v kořeni s obsahem `google-site-verification: …`, vytváří je export z Nástroje → Google Search Console): nekontrolují se jako stránky, jen obsah musí být přesně `google-site-verification: <název souboru>`. S webem na Cloudflare Pages navíc pravidlo `/<název> /<název bez .html> 200` v `_redirects` (jinak Cloudflare adresu s `.html` přesměruje na adresu bez přípony) a s Content-Security-Policy s nonce vynechání souboru v `.github/cloudflare-routes.json` (pravidla `_redirects` se na požadavky obsloužené Pages Functions nepoužijí) |
+| `waict` | [2026-12-31] web, který posílá hlavičku WAICT (`Integrity-Policy-WAICT-v1` v `_headers`, export ji přidá z Nástroje → WAICT): manifest s otisky ve webu je, je platný a na konci názvu má otisk svého obsahu; otisky sedí se soubory; stránky nenačítají skript, styl, rám ani vložený objekt a nemají vložený kód, který v manifestu není (jen druhy, které hlavička zapíná); `.well-known/waict-enroll` patří ke stejnému manifestu nebo má samé nuly (odhláška). Chyba je to, jen když hlavička něco vynucuje (`enforce`) – prohlížeč by to zablokoval. Jinak je to upozornění `waict-upozorneni`. Po ruční úpravě souboru webu spusťte export znovu, otisky počítá on. [2027-01-01] Každá stránka se posuzuje podle hlavičky, kterou z `_headers` dostane ona. Stránka, kterou middleware posílá beze změny (`CSP_NONCE_SKIP` ve `wrangler.toml`), musí mít v `_headers` vlastní Content-Security-Policy a v ní otisky všech svých skriptů a stylů. Stránka bez politiky je chyba vždy |
 | `html-validate` | HTML linter html-validate: obsah prvků, atributy, přístupnost (odkaz bez textu, `<button>` bez `type`…). Pravidla jsou v `htmlvalidate.mjs` – doporučená sada, vypnutý jen styl zápisu, který vytváří DOMDocument, a povolené hodnoty atributů bez uvozovek (volba exportu „Odebrat nepotřebné uvozovky“, [2026-12-09]). Zpráva začíná názvem pravidla v hranatých závorkách a končí selektorem prvku (celé `<body>` je na jednom řádku) |
 
 Upozornění (commit nezastaví): `html-validate-upozorneni` (pravidla html-validate nastavená jako `warn`),
+`waict-upozorneni` ([2026-12-31] totéž co `waict`, když hlavička WAICT jen hlásí),
 `lokalni-adresy-v-textu` (localhost zmíněný v textu článku), `alt-obrazku` (`<img>` bez `alt`), `zbytecne-soubory`
 (`.DS_Store`, `Thumbs.db`), `doporuceni` (chybí `<meta name="viewport">`, `robots.txt` zakazuje celý web, [2026-11-25] s Cloudflare Pages víc než 20 000 souborů – limit bezplatného tarifu, soubor nad
-50 MB, nepoužité pravidlo v `ignore.txt`, html-validate není nainstalovaný).
+50 MB, nepoužité pravidlo v `ignore.txt`, html-validate není nainstalovaný, [2027-01-01] vzor, který je v `_headers` dvakrát –
+Cloudflare použije jen poslední blok a hlavičky z dřívějšího nepošle).
 
 ## Přeskočení známých nálezů – `.site-checks/ignore.txt`
 
@@ -207,7 +221,9 @@ html-validate  nejaky-clanek/index.html  [no-implicit-button-type]
 html-validate  *  <small> element is not permitted as content under <picture>
 ```
 
-- kontrola: id z hranatých závorek za názvem kontroly (`neexistujici-cile`, `html-validate`…), `*` = všechny kontroly,
+- kontrola: id z hranatých závorek za názvem kontroly (`neexistujici-cile`, `html-validate`…), `*` = všechny kontroly
+  [2026-12-31] kromě `waict` a `waict-upozorneni`. Ty nehledají chyby ve stránce, ale jestli se soubor od exportu nezměnil,
+  a vynechat je jde jen jejich vlastním id,
 - soubor: cesta jako ve výpisu (bez čísla řádku), smí obsahovat `*` a `?`,
 - text (nepovinný, zbytek řádku): přeskočí se jen nález, jehož zpráva text obsahuje. U html-validate to může být
   pravidlo (`[no-implicit-button-type]`), text zprávy nebo selektor (`#dialog-starter`).
@@ -238,7 +254,9 @@ přihlašovací cookie WordPressu, adresy webhooků Discordu, Google Chat a toke
 v repozitáři nesmí být ani jednou: `.dev.vars` a `.env`, lokální data wrangleru `.wrangler/` (databáze D1 s účty
 a přístupovými klíči), zálohy databáze (`.sql`, `.sqlite`, `.db`, `.wpress`, složky zálohovacích pluginů – kromě migrací
 D1 v `migrations/`), `wp-config.php`, soubory s klíči (`id_rsa`, `.pem`, `.key`, `.ppk`, `.kdbx`…), `.htpasswd`,
-`.git-credentials`, `.netrc` a `debug.log`. Workflow stahuje gitleaks v pevné verzi a ověřuje ho kontrolním součtem
+`.git-credentials`, `.netrc` a `debug.log`. [2026-12-31] Otisky souborů v manifestech WAICT
+(`.well-known/waict/manifests/`) se jako klíče nehlásí, skutečný token v nich ano.
+Workflow stahuje gitleaks v pevné verzi a ověřuje ho kontrolním součtem
 (`GITLEAKS_VERSION` a `GITLEAKS_SHA256` v `secret-scan.yml`). Hodnoty se nikde nevypisují (`--redact`): ve výpisu,
 v anotacích a v souhrnu běhu je jen pravidlo, soubor, řádek, commit a otisk nálezu.
 
@@ -399,11 +417,14 @@ ani nastavení nepotřebuje.
 | RSS, sitemapa, `robots.txt`, service worker, manifest | stejný obsah jako v commitu |
 | Neexistující adresa | odpověď 404 a stránka 404 webu |
 | `wrangler.toml`, `functions/`, `migrations/`, `.github/`… | na webu nejsou |
-| Hlavičky z `_headers` a Content-Security-Policy s nonce (jen Cloudflare Pages) | hlavičky dorazí, nonce mají všechny skripty a styly a v každé odpovědi je jiný |
+| Hlavičky z `_headers` a Content-Security-Policy s nonce (jen Cloudflare Pages) | hlavičky dorazí ([2027-01-01] chybějící Content-Type nebo Content-Security-Policy je chyba, ostatní varování), nonce mají všechny skripty a styly a v každé odpovědi je jiný |
+| [2026-12-31] WAICT (jen když stránky posílají hlavičku `Integrity-Policy-WAICT-v1`) | manifest je stejný jako v commitu a na stránkách není skript ani styl, který v něm chybí. Stránky s kontrolou HTML (`mode-document`) sedí do posledního bajtu |
 | API (jen s hostingem GitHub + Cloudflare) | `/api/auth/me` i s dotazem do databáze D1; se zapnutými funkcemi fediverzum, IndieAuth a API pro aplikace Mastodon |
 
-U stránek se před porovnáním odebere nonce a sjednotí mezery, protože je mění `functions/_middleware.js`. Stránky, které
-skládá Pages Function (`/fediverzum/`), se s commitem neporovnávají, stačí odpověď 200.
+U stránek se před porovnáním odebere nonce a sjednotí mezery, protože je mění `functions/_middleware.js`. [2026-12-31]
+Adresa `http://` z commitu smí být na webu `https://`, přepisuje ji funkce Cloudflare Automatic HTTPS Rewrites. Stránky,
+které skládá Pages Function (`/fediverzum/`), se s commitem neporovnávají, stačí odpověď 200. [2027-01-01] U stránek
+s kontrolou HTML (WAICT) se hlásí i tyhle rozdíly, prohlížeč u nich počítá otisk celého HTML.
 
 **Úrovně:** ❌ chyba ukončí běh chybou a GitHub pošle e-mail, ⚠️ varování je jen v souhrnu běhu (Actions → běh → Summary).
 Co nesedí hned po nasazení, se zkouší znovu po 20 s, nejvýš 3 minuty. Když je ve výchozí větvi mezitím novější commit,
@@ -414,9 +435,83 @@ nálezy jsou jen varování a web ověří další běh.
 | na webu je verze z předchozího commitu | v Cloudflare (Workers & Pages → projekt → Deployments) zkontrolujte, které nasazení je produkční; případně Actions → Kontroly a zveřejnění statického webu → Re-run all jobs |
 | obsah není stejný jako v commitu | zpráva ukáže první rozdíl. Bývá to volba Cloudflare, která stránky upravuje (Email Address Obfuscation, Rocket Loader) |
 | mezipaměť Cloudflare vydává starší verzi | WordPress: Nástroje → Nastavení Cloudflare → vyčištění mezipaměti |
+| [2026-12-31] WAICT: skript nebo styl v manifestu není | do stránky ho přidal až server, většinou Cloudflare (Web Analytics, JavaScript Detections, Rocket Loader). Vypněte ho tam, nebo ve WordPressu Nástroje → WAICT nechte skripty na „Jen hlásit“ |
+| [2027-01-01] HTML nesedí do posledního bajtu (`mode-document=…`) | stránku cestou upravila funkce Cloudflare nebo middleware, zpráva řekne jak. Řešení je v sekci hlídače níže |
 | soubor je veřejně na webu | web nasadil jiný proces než `site-checks.yml`, třeba propojení projektu Pages s repozitářem |
 | Cloudflare požadavek zastavil | ochrana před roboty nebo režim Pod útokem nepustí ani tuhle kontrolu |
 | `/api/…`: odpověď 500 | Cloudflare → projekt → Functions → Logs; často chybějící migrace D1 nebo tajná proměnná |
+
+## Hlídač neporušenosti webu (WAICT) – [2026-12-31]
+
+Jen se zapnutým WAICT (WordPress: Nástroje → WAICT). Prohlížeč s WAICT pozná vyměněný soubor, ale ne ten, ke kterému
+někdo na hostingu vyměnil i manifest. Repozitář na GitHubu je od hostingu oddělený, proto se živý web porovnává s ním.
+Workflow **`.github/workflows/waict-watch.yml`** běží každé 4 hodiny, po každém nasazení a ručně (Actions → Hlídač
+neporušenosti webu (WAICT) → Run workflow, i s celým webem najednou). Na webu jen čte. Tajné hodnoty ani nastavení
+nepotřebuje.
+
+| Co se porovná s naposledy nasazeným commitem | Kdy |
+|---|---|
+| hlavička `Integrity-Policy-WAICT-v1`, manifest a `/.well-known/waict-enroll` | při každém běhu |
+| úvodní stránka a [2027-01-01] stránky s vlastním pravidlem, všechno, co načítají, a `sw.js` | při každém běhu |
+| ostatní skripty a styly | po částech, všechny během dne |
+| ostatní stránky, obrázky, písma a další soubory | po částech, všechny během týdne |
+
+Celý web najednou ne, protože každou staženou stránku Cloudflare počítá do návštěvnosti. Stránky, které skládá Pages
+Function (`/fediverzum/`), se neporovnávají.
+
+**Stránky s vlastním pravidlem – [2027-01-01]:** stránka, u které záleží na každé změně, má pravidlo ve WordPressu
+(Nástroje → WAICT → Pravidla pro jednotlivé stránky). Hlídač ji pozná podle bloku s její úplnou adresou v `_headers`
+a ověří ji při každém běhu. V souhrnu je u ní vlastní řádek, třeba „/slip39/ beze změny od commitu … (datum), SHA-256 …“.
+Otisk je stejný, jaký ukáže WordPress nebo `sha256sum slip39/index.html` v klonu repozitáře. Stránka s kontrolou HTML
+(`mode-document` v hlavičce) musí sedět do posledního bajtu. Novou verzi stránky hlídač nehlásí, porovnává s nasazeným
+commitem.
+
+**Úrovně:** ❌ chyba ukončí běh chybou a GitHub pošle e-mail, ⚠️ varování je jen v souhrnu běhu (Actions → běh →
+Summary). Co nesedí, se zkouší znovu po 20 s, nejvýš 3 minuty. Když se mezitím začne nasazovat jiná verze, nálezy jsou
+jen varování a web ověří běh po jejím nasazení.
+
+| Nález | Co s ním |
+|---|---|
+| obsah nebo manifest, který v repozitáři nikdy nebyl | **nejzávažnější nález:** soubory na hostingu mohl změnit někdo jiný. Nejdřív vylučte funkce Cloudflare, které soubory mění: Polish (obrázky), Email Address Obfuscation a Rocket Loader (stránky). Když jsou vypnuté, postup je pod tabulkou |
+| jiná verze, z commitu … | na webu je starší nasazení nebo starý soubor v mezipaměti. V Cloudflare (Workers & Pages → projekt → Deployments) má být produkční poslední nasazení, mezipaměť vyčistí WordPress: Nástroje → Nastavení Cloudflare |
+| odpověď 404 nebo jiná místo 200, web neodpověděl | soubor na webu chybí, nebo má hosting výpadek. Když to trvá, nasaďte web znovu (krok 3 pod tabulkou) |
+| chybí hlavička, hlavička má jiné volby | nejspíš ji odebírá nebo mění pravidlo v Cloudflare (Rules → Transform Rules) |
+| Kód navíc: … v manifestu není | skript nebo styl do stránky přidal až server, většinou funkce Cloudflare (Web Analytics, JavaScript Detections, Rocket Loader). Vypněte ji tam. Když ho nepoznáváte, postupujte jako u neznámého obsahu |
+| [2027-01-01] HTML nesedí do posledního bajtu | stránku s kontrolou HTML něco cestou upravilo a zpráva říká co. Přepsané `http://`: ve WordPressu Nástroje → Nastavení Cloudflare vypněte Automatic HTTPS Rewrites, nebo odkaz ve stránce opravte na `https://`. Přidaný skript: jako „Kód navíc“. Doplněný nonce: web nasadil jiný commit nebo chybí `CSP_NONCE_SKIP` ve `wrangler.toml`, spusťte export a nasaďte ho. Varování to je, když režim jen hlásí a změna je neškodná |
+| na webu je novější commit | nasadil ho jiný proces než `site-checks.yml`, většinou propojení projektu Pages s repozitářem. Na kontroly nečeká, vypněte ho: projekt Pages → Settings → Build → Branch control |
+| Cloudflare požadavek zastavil | ochrana před roboty nebo režim Pod útokem hlídače nepustily, takže web teď nikdo nehlídá |
+| nasazený commit nejde zjistit, GitHub neodpověděl | většinou výpadek GitHubu, stačí počkat na další běh |
+
+**Když je na webu obsah, který v repozitáři nikdy nebyl:**
+
+1. V Cloudflare zjistěte, kdo a kdy web změnil: Workers & Pages → projekt → Deployments a Audit Logs účtu.
+2. Změňte heslo k účtu Cloudflare, zkontrolujte dvoufázové ověření, členy účtu a tokeny API. Místo tokenu
+   `CLOUDFLARE_API_TOKEN` vytvořte nový, uložte ho na GitHubu (Settings → Secrets and variables → Actions) a starý
+   zrušte.
+3. Nasaďte web znovu (Actions → Kontroly a zveřejnění statického webu → Run workflow) a vyčistěte mezipaměť Cloudflare.
+4. Spusťte hlídače s celým webem.
+
+**Zápis do protokolu Sigstore:** když je web v pořádku a otisk jeho manifestu ještě zapsaný není, zapíše ho druhá úloha
+workflow do veřejného protokolu [Sigstore](https://www.sigstore.dev/), pro každý manifest jednou. V záznamu je otisk
+a adresa manifestu, název repozitáře a workflow, commit a čas. Změnit ani smazat ho v protokolu nejde. Záznamy ukazuje
+Actions → Attestations. Zapisuje se jen z veřejného repozitáře a s volbou „Zapisovat otisky manifestů do veřejného
+protokolu Sigstore“ ve WordPressu (řádek `WAICT_RECORD=true` v `.github/hosting.env`).
+
+Že manifest na webu pochází z tohoto repozitáře, ověří kdokoli i bez hlídače nástrojem
+[GitHub CLI](https://cli.github.com/):
+
+```sh
+curl -O https://example.cz/.well-known/waict/manifests/web_…    # celá adresa je v hlavičce úvodní stránky
+gh attestation verify web_… --repo uzivatel/repozitar
+```
+
+**Co hlídač neumí**
+
+- Upozorní jen vlastníka repozitáře, návštěvníky přímo nechrání.
+- Kdo ovládne hosting, může hlídači ukázat správné soubory a návštěvníkům jiné. Pozná ho podle adres GitHubu.
+- Kdo ovládne účet na GitHubu, může změnit web i hlídače.
+- Po 60 dnech bez pushe GitHub ve veřejném repozitáři plánované běhy vypne. Zapnou se v Actions → Hlídač neporušenosti
+  webu (WAICT) → Enable workflow.
 
 ## Testy v prohlížečích – [2026-12-26]
 

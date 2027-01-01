@@ -23,6 +23,7 @@ import {
 	MODE_VARIABLE,
 	NONCE_BYTES,
 	REPORTING_HEADER,
+	SKIP_VARIABLE,
 	attributeHashesOf,
 	createNonce,
 	frameAncestorsOf,
@@ -264,6 +265,21 @@ test( '[2026-12-23] middleware s příjmem hlášení: Reporting-Endpoints jedno
 	const invalid = await handleRequest( contextOf( '/', { env: { [ MODE_VARIABLE ]: MODE_ENFORCE, [ ORIGIN_VARIABLE ]: 'http://web.example.cz' } } ), FakeRewriter );
 	assert.ok( !invalid.headers.get( 'Content-Security-Policy' ).includes( 'report-' ), 'jen https' );
 	assert.equal( invalid.headers.get( REPORTING_HEADER ), null );
+} );
+
+test( '[2026-12-31] middleware: stránky z CSP_NONCE_SKIP odejdou beze změny, ostatní dostanou nonce', async () => {
+	const env = { [ MODE_VARIABLE ]: MODE_ENFORCE, [ SKIP_VARIABLE ]: '/slip39/ /%C4%8Dl%C3%A1nek/' };
+	for ( const path of [ '/slip39/', '/slip39/?utm_source=web', '/článek/' ] ) {
+		const context = contextOf( path, { env, headers: { 'If-None-Match': '"abc"' } } );
+		const response = await handleRequest( context, FakeRewriter );
+		assert.deepEqual( context.nextCalls, [ undefined ], 'next() s původním požadavkem: ' + path );
+		assert.equal( response.headers.get( 'Content-Security-Policy' ), null, path );
+		assert.equal( response.headers.get( 'ETag' ), '"abc"', path );
+	}
+	for ( const [ path, skipped ] of [ [ '/', env ], [ '/slip39', env ], [ '/slip39/dalsi/', env ], [ '/slip39/', { ...env, [ SKIP_VARIABLE ]: '' } ] ] ) {
+		const response = await handleRequest( contextOf( path, { env: skipped } ), FakeRewriter );
+		assert.match( response.headers.get( 'Content-Security-Policy' ), /'nonce-/, path );
+	}
 } );
 
 test( 'middleware: API, soubory, přesměrování a vypnutý režim projdou beze změny', async () => {

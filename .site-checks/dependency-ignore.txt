@@ -1,0 +1,9 @@
+# Zranitelnosti, které kontrola závislostí přeskočí. Zápis popisuje .site-checks/README.md, „Zranitelnosti závislostí“.
+# Soubor patří jen do tohoto repozitáře, export ho nevytváří ani nepřepisuje.
+
+# [2026-12-31] ws používá jen wrangler ve svém místním serveru (miniflare). Na webu není a zvenku se k němu nikdo nepřipojí.
+# Nejnovější wrangler 4.177.0 má pořád ws 8.23.1. Až vyjde novější s ws 8.23.4, změnit verzi ve šabloně a řádky smazat.
+GHSA-25qv-j4h4-x525  ws  do 2027-02-28  # přetížení při čtení rámců WebSocketu, opraveno v 8.23.4
+GHSA-8862-65x6-997w  ws  do 2027-02-28  # přetížení při rozbalování dat, opraveno v 8.23.4
+GHSA-rx28-c24h-x234  ws  do 2027-02-28  # zaplnění paměti, opraveno v 8.23.2
+GHSA-w7p6-25gg-jppr  ws  do 2027-02-28  # pád programu, opraveno v 8.23.2

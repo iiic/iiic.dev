@@ -56,6 +56,7 @@ import {
 } from './dashboard.js';
 import { actionKind, zoneSummary, zonesFromDomains } from './dashboard-traffic.js';
 import { datesOf, dayWindow, hasField, normalizeHost } from './dashboard-referrers.js';
+import { isLinkPath } from './upload-links.js'; // [2026-12-31]
 
 /** @type {Number} verze tvaru odpovědi – \VARS\ANALYTICS::SECURITY_RESPONSE_VERSION (jiný tvar WordPress do historie nepřidá) */
 export const RESPONSE_VERSION = 1;
@@ -386,7 +387,8 @@ const readEvents = async function ( /** @type {String} */ token, /** @type {Stri
 /**
 * [2026-12-18] Cesta stránky pro součet a porovnání s adresou příspěvku ve WordPressu (\FUNCTIONS\ANALYTICS\pagePath()
 * dělá totéž): dekódovaná (%C4%8D → č), index.html na konci pryč, stránka-složka se lomítkem na konci. Soubor (přípona
-* jiná než .html) není stránka → null.
+* jiná než .html) není stránka → null, [2026-12-31] stejně tak tajný odkaz na přijatý soubor (/R2/… – nemá skončit v databázi
+* WordPressu, ani když soubor nemá příponu).
 *
 * @returns {String|null}
 */
@@ -396,7 +398,7 @@ export const normalizePagePath = function ( /** @type {*} */ value )
 	/** @type {String} */
 	let path = stringOf( value );
 
-	if ( !path.startsWith( '/' ) ) {
+	if ( !path.startsWith( '/' ) || isLinkPath( path ) ) {
 		return null;
 	}
 	try {

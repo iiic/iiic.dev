@@ -120,7 +120,14 @@ test( 'úprava hlášení: jen vybraná pole, bez parametrů, IP, User-Agent a u
 	assert.equal( normalizeReport( { type: 'crash', url: SITE + '/', body: {} }, SITE ).detail, 'unknown' );
 	assert.equal( normalizeReport( { type: 'crash', url: SITE + '/', body: { reason: 'oom' } }, SITE ).detail, 'oom' );
 	const integrity = normalizeReport( { type: 'integrity-violation', url: SITE + '/', body: { documentURL: SITE + '/', blockedURL: SITE + '/js/a.js', destination: 'script', reportOnly: true } }, SITE );
-	assert.deepEqual( [ integrity.detail, integrity.target, integrity.disposition ], [ 'script', '/js/a.js', 'report' ] );
+	assert.deepEqual( [ integrity.type, integrity.detail, integrity.target, integrity.disposition ], [ TYPES.INTEGRITY, 'script', '/js/a.js', 'report' ] );
+	const waict = normalizeReport( { type: 'waict-violation', url: SITE + '/', body: { documentURL: SITE + '/', blockedURL: SITE + '/js/a.js?v2', destination: 'script', reportOnly: false, reason: 'no_manifest_match', disposition: 'enforce', effectiveDirective: 'mode-script' } }, SITE );
+	assert.deepEqual( [ waict.type, waict.detail, waict.target, waict.disposition ], [ TYPES.WAICT, 'mode-script no_manifest_match', '/js/a.js', 'enforce' ] );
+	const waictWarn = normalizeReport( { type: 'waict-violation', url: SITE + '/', body: { blockedURL: 'inline', reason: 'inline_violation', disposition: 'warn', effectiveDirective: 'mode-inline-js' } }, SITE );
+	assert.deepEqual( [ waictWarn.detail, waictWarn.target, waictWarn.disposition ], [ 'mode-inline-js inline_violation', 'inline', 'report' ], 'warn: soubor se načetl' );
+	const waictFirefox = normalizeReport( { type: 'integrity-violation', url: SITE + '/', user_agent: FIREFOX, body: { blockedURL: SITE + '/js/a.js', destination: 'script', reportOnly: true, reason: 'missing_from_manifest' } }, SITE );
+	assert.deepEqual( [ waictFirefox.type, waictFirefox.detail, waictFirefox.disposition ], [ TYPES.WAICT, 'script missing_from_manifest', 'report' ], 'Firefox hlásí WAICT jako integrity-violation s důvodem' );
+	assert.equal( normalizeReport( { type: 'integrity-violation', url: SITE + '/', body: { destination: 'script', reason: null } }, SITE ).type, TYPES.INTEGRITY, 'bez důvodu jde o SRI' );
 	assert.equal( normalizeReport( { type: 'permissions-policy-violation', url: SITE + '/', body: { featureId: 'geolocation', disposition: 'enforce' } }, SITE ).detail, 'geolocation' );
 	assert.equal( normalizeReport( { type: 'novy-druh', url: SITE + '/x', body: { cokoli: 1 } }, SITE ).type, 'novy-druh', 'neznámý druh se počítá jen podle stránky' );
 	assert.equal( normalizeReport( { type: 'Špatný druh', url: SITE + '/' }, SITE ), null );

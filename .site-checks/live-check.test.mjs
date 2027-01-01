@@ -8,12 +8,13 @@
 */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ROUNDS, TOOLS, assetsOf, comparable, expectedHeaders, fileOf, newestArticle, parseHeaders, pathOf, run, sample, variablesOf } from './live-check.mjs';
+import { ROUNDS, TOOLS, alterationOf, assetsOf, comparable, expectedHeaders, fileOf, newestArticle, parseHeaders, pathOf, run, sameContent, sample, variablesOf, waictPolicy } from './live-check.mjs';
 
 const ORIGIN = 'https://example.org';
 const COMMIT = 'a'.repeat( 40 );
@@ -139,12 +140,47 @@ test( 'porovnání stránky: nonce, mezery mezi atributy a skript analytiky neva
 	assert.notEqual( comparable( '<p>a</p>' ), comparable( '<p>b</p>' ) );
 } );
 
+test( 'porovnání stránky: Cloudflare smí změnit http:// na https://, nic jiného', () => { // [2026-12-31] Automatic HTTPS Rewrites
+	const same = ( live, own, file = 'index.html' ) => sameContent( file, Buffer.from( live ), Buffer.from( own ) );
+	const own = '<a href="http://a.example/">a</a> <a href="http://b.example/">b</a> <a href="https://c.example/">c</a>';
+	assert.ok( same( own.replace( 'http://a', 'https://a' ), own ) );
+	assert.ok( !same( own.replace( 'https://c', 'http://c' ), own ) );
+	assert.ok( !same( own.replace( 'http://a.example', 'https://x.example' ), own ) );
+	assert.ok( !same( 'https://a.example/', 'http://a.example/', 'odkazy.txt' ) );
+} );
+
+test( 'stránka s kontrolou HTML: rozdíl do posledního bajtu a jeho důvod', () => { // [2026-12-31]
+	const own = '<title>Nástroj</title>\n<a href="http://a.example/">a</a><script>let a;</script>';
+	const compare = ( live, mode = 'report' ) => alterationOf( 'nastroj/index.html', Buffer.from( live ), Buffer.from( own ), mode );
+	assert.equal( compare( own ), null );
+	assert.equal( compare( own.replace( 'http:', 'https:' ), '' ), null ); // stránka HTML nekontroluje
+	assert.equal( compare( own.replace( 'let a', 'let b' ) ), null ); // jiný obsah hlásí porovnání s commitem
+	for ( const [ live, reason, level = 'warning' ] of [
+		[ own.replace( 'http:', 'https:' ), /přepsal http:\/\/ na https:\/\// ],
+		[ own.replace( '<script>', '<script nonce="abc">' ), /doplnil nonce, .*CSP_NONCE_SKIP/ ],
+		[ own.replace( '\n', ' ' ), /jiné mezery \(na webu / ],
+		[ own + '<script src="/cdn-cgi/zaraz/s.js"></script>', /přibyl v něm <script src="\/cdn-cgi\/zaraz\/s\.js"><\/script>/, 'error' ],
+	] ) {
+		assert.match( compare( live ).text, reason );
+		assert.match( compare( live ).text, /^HTML nesedí do posledního bajtu \(mode-document=report\): / );
+		assert.equal( compare( live ).level, level );
+		assert.equal( compare( live, 'enforce' ).level, 'error' );
+	}
+} );
+
 test( '_headers: sčítání pravidel, zrušení hlavičky, zástupné znaky, celá adresa', () => {
 	const rules = parseHeaders( '/*\n  A: 1\n/a/*\n  ! A\n  A: 2\n/b/:nazev/c\n  B: x: y\nhttps://jiny.example/*\n  C: 1\n' );
 	const headers = ( path ) => expectedHeaders( rules, new URL( ORIGIN + path ) );
 	assert.deepEqual( headers( '/x' ), [ [ 'A', '1' ] ] );
 	assert.deepEqual( headers( '/a/x' ), [ [ 'A', '2' ] ] );
 	assert.deepEqual( headers( '/b/neco/c' ), [ [ 'A', '1' ], [ 'B', 'x: y' ] ] );
+} );
+
+test( '_headers: z bloků se stejným vzorem platí jen poslední, jako u Cloudflare', () => { // [2027-01-01]
+	const headers = ( text, path = '/a/' ) => expectedHeaders( parseHeaders( text ), new URL( ORIGIN + path ) );
+	assert.deepEqual( headers( '/a/\n  A: 1\n/b/\n  B: 1\n/a/\n  C: 1' ), [ [ 'C', '1' ] ] );
+	assert.deepEqual( headers( '/a/\n  A: 1\n/*\n  ! A\n  A: 2\n/a/\n  A: 3' ), [ [ 'A', '2' ] ], 'poslední blok platí na místě prvního' );
+	assert.deepEqual( headers( `/a/\n  A: 1\n${ ORIGIN }/a/\n  A: 2` ), [ [ 'A', '1' ], [ 'A', '2' ] ], 'jiný vzor pro tutéž adresu se sčítá' );
 } );
 
 test( 'seznam nástrojů repozitáře je stejný jako NASTROJE v site-checks.yml', () => {
@@ -255,6 +291,73 @@ test( 'Content-Security-Policy: chybějící hlavička, značka bez nonce a stej
 	assert.equal( cached.code, 1 );
 	assert.match( cached.text, /dvě odpovědi mají stejný nonce/ );
 	assert.doesNotMatch( cached.text, /nemají nonce/ );
+} );
+
+test( 'WAICT: manifest a stránky v pořádku, skript přidaný Cloudflare, chybějící manifest', async () => { // [2026-12-31]
+	const hash = ( text ) => createHash( 'sha256' ).update( text ).digest( 'base64url' );
+	const manifest = JSON.stringify( {
+		url_hashes: { [ ORIGIN + '/css/main.css?v1' ]: hash( FILES[ 'css/main.css' ] ) },
+		inline_js_hashes: [ '{"imports":{"@ddt/a":"/js/a.mjs"}}', '/* ukázka */' ].map( hash ),
+	} ) + '\n\n';
+	const path = '/.well-known/waict/manifests/web_' + hash( manifest ).slice( 0, 22 );
+	const files = ( mode ) => {
+		const header = `  Integrity-Policy-WAICT-v1: max-age=0, manifest="${ path }", mode-script=${ mode }, mode-style=report, mode-inline-js=${ mode }, blocked-destinations=(script style)\n`;
+		return { [ path.slice( 1 ) ]: manifest, _headers: `${ FILES._headers }\n${ ORIGIN }/\n${ header }${ ORIGIN }/*/\n${ header }` };
+	};
+	assert.deepEqual( waictPolicy( 'max-age=0, manifest="/a,b", mode-script=enforce, report-to=(default waict), x' ), { 'max-age': '0', manifest: '/a,b', 'mode-script': 'enforce', 'report-to': '(default waict)', x: '' } );
+	assert.equal( waictPolicy( null ), null );
+
+	const good = await site( { files: files( 'enforce' ) } ).check();
+	assert.equal( good.code, 0, good.text );
+	assert.doesNotMatch( good.text, /CHYBA|VAROVÁNÍ/ );
+	assert.match( good.text, /\[OK\] WAICT: manifest odpovídá commitu a na 3 zkontrolovaných stránkách není nic navíc/ );
+
+	const added = ( url, { page } ) => url.pathname === '/' ? page( HOME + '<script defer src="https://static.cloudflareinsights.com/beacon.min.js"></script><script>let cloudflare;</script>', 200, Object.fromEntries( expectedHeaders( parseHeaders( files( added.mode )._headers ), url ) ) ) : null;
+	added.mode = 'enforce';
+	const blocked = await site( { files: files( 'enforce' ), serve: added } ).check();
+	assert.equal( blocked.code, 1 );
+	assert.match( blocked.text, /\[CHYBA\] WAICT: skript https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js v manifestu není \(mode-script=enforce\): \/$/m );
+	assert.match( blocked.text, /\[CHYBA\] .*vložený skript „let cloudflare;“ v manifestu není \(mode-inline-js=enforce\)/ );
+	added.mode = 'report';
+	const reported = await site( { files: files( 'report' ), serve: added } ).check();
+	assert.match( reported.text, /\[VAROVÁNÍ\] WAICT: skript https:\/\/static\.cloudflareinsights\.com/ );
+
+	const lost = await site( { files: files( 'enforce' ), serve: ( url, { page } ) => url.pathname === path ? page( '<title>Nenalezeno</title>', 404 ) : null } ).check();
+	assert.equal( lost.code, 1 );
+	assert.match( lost.text, /\[CHYBA\] WAICT: manifest \/\.well-known\/waict\/manifests\/web_.* má odpověď 404 místo 200/ );
+} );
+
+test( 'WAICT: stránka s vlastním pravidlem nemá nonce a její HTML musí sedět do posledního bajtu', async () => { // [2026-12-31]
+	const tool = '<title>Nástroj</title><a href="http://cizi.example/">odkaz</a><script>let nastroj;</script>';
+	const manifest = JSON.stringify( { url_hashes: {}, inline_js_hashes: [ createHash( 'sha256' ).update( 'let nastroj;' ).digest( 'base64url' ) ] } ) + '\n\n';
+	const path = '/.well-known/waict/manifests/web_x';
+	const check = ( body, mode = 'report', without = '' ) => {
+		const files = {
+			[ path.slice( 1 ) ]: manifest,
+			'nastroj/index.html': tool,
+			'wrangler.toml': FILES[ 'wrangler.toml' ].replace( 'ACTIVITYPUB', 'CSP_NONCE_SKIP = "/nastroj/"\nACTIVITYPUB' ),
+			_headers: `${ FILES._headers }\n${ ORIGIN }/nastroj/\n  ! Integrity-Policy-WAICT-v1\n  Integrity-Policy-WAICT-v1: max-age=0, mode-document=${ mode }, mode-inline-js=report, manifest="${ path }"\n\n/nastroj/\n  Content-Security-Policy: script-src 'self' 'sha256-x'\n`,
+		};
+		return site( { files, serve: ( url, { respond } ) => url.pathname === '/nastroj/' ? respond( body, 200, { 'Content-Type': TYPES.html, ...Object.fromEntries( expectedHeaders( parseHeaders( files._headers ), url ).filter( ( [ name ] ) => name !== without ) ) } ) : null } ).check();
+	};
+	const good = await check( tool, 'enforce' );
+	assert.equal( good.code, 0, good.text );
+	assert.doesNotMatch( good.text, /CHYBA|VAROVÁNÍ/ );
+	assert.match( good.text, /\[OK\] Content-Security-Policy s nonce: 3 stránky/ ); // bez /nastroj/
+	assert.match( good.text, /\[OK\] WAICT: manifest odpovídá commitu a na zkontrolované stránce není nic navíc/ );
+	const unprotected = await check( tool, 'report', 'Content-Security-Policy' );
+	assert.equal( unprotected.code, 1 );
+	assert.match( unprotected.text, /\[CHYBA\] Hlavičky z _headers: chybí „Content-Security-Policy: script-src 'self' 'sha256-x'“: \/nastroj\/$/m );
+	const rewritten = await check( tool.replace( 'http:', 'https:' ) );
+	assert.equal( rewritten.code, 0, rewritten.text );
+	assert.match( rewritten.text, /\[VAROVÁNÍ\] WAICT: HTML nesedí do posledního bajtu \(mode-document=report\): Cloudflare v něm přepsal .*: \/nastroj\/$/m );
+	assert.equal( ( await check( tool.replace( 'http:', 'https:' ), 'enforce' ) ).code, 1 );
+	const added = await check( tool + '<script src="https://static.cloudflareinsights.com/beacon.min.js"></script>' );
+	assert.equal( added.code, 1 );
+	assert.match( added.text, /\[CHYBA\] WAICT: HTML nesedí do posledního bajtu .*: přibyl v něm <script src="https:\/\/static\.cloudflareinsights\.com/ );
+	const replaced = await check( tool.replace( 'let nastroj', 'krade()' ) );
+	assert.equal( replaced.code, 1 );
+	assert.doesNotMatch( replaced.text, /do posledního bajtu/ );
 } );
 
 test( 'ochrana Cloudflare zastaví požadavek: jedna srozumitelná chyba a žádné další požadavky', async () => {

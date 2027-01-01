@@ -35,6 +35,7 @@
 
 import { ERRORS as DASHBOARD_ERRORS, HttpError, json, verifySignedToken, wordpressClaims } from './dashboard.js';
 import { limitedText, nowSeconds } from './mentions.js';
+import { maskLinkPath } from './upload-links.js'; // [2026-12-31]
 
 /** @type {String} trasa příjmu (\VARS\BROWSER_REPORTS::REPORT_PATH) */
 export const REPORT_PATH = 'api/browser-reports';
@@ -106,6 +107,7 @@ export const TYPES = Object.freeze( {
 	COEP: 'coep',
 	COOP: 'coop',
 	INTEGRITY: 'integrity-violation',
+	WAICT: 'waict-violation', // [2026-12-31] neporušenost webu (nástroj WAICT)
 } );
 
 /** @type {Object} jak prohlížeč s porušením naložil */
@@ -223,8 +225,8 @@ const httpUrlOf = function ( /** @type {*} */ value )
 /** @returns {Boolean} adresa nebo cesta patří rozšíření prohlížeče */
 export const isExtension = ( /** @type {*} */ value ) => typeof value === 'string' && EXTENSION_SCHEME.test( value.trim() );
 
-/** @returns {String} cesta na webu (bez parametrů), zkrácená */
-const pathOf = ( /** @type {URL} */ url ) => url.pathname.slice( 0, FIELD_LENGTH );
+/** @returns {String} cesta na webu (bez parametrů), zkrácená; [2026-12-31] tajný odkaz na přijatý soubor jen jako /R2/… */
+const pathOf = ( /** @type {URL} */ url ) => maskLinkPath( url.pathname ).slice( 0, FIELD_LENGTH );
 
 /**
 * Co prohlížeč zablokoval (blockedURL / blocked-uri, u COEP a integrity i adresa zdroje): klíčové slovo, schéma (data, blob…),
@@ -372,6 +374,15 @@ export const normalizeReport = function ( /** @type {*} */ report, /** @type {St
 			record.detail = tokenOf( body.destination );
 			record.target = targetOf( body.blockedURL, origin );
 			record.disposition = body.reportOnly === true ? DISPOSITIONS.REPORT : DISPOSITIONS.ENFORCE;
+			if ( tokenOf( body.reason ) !== '' ) { // [2026-12-31] Firefox Nightly hlásí porušení WAICT pod tímhle druhem a přidává důvod
+				record.type = TYPES.WAICT;
+				record.detail = ( record.detail + ' ' + tokenOf( body.reason ) ).trim();
+			}
+			break;
+		case TYPES.WAICT: // [2026-12-31] effectiveDirective = kategorie (mode-script), reason = důvod (no_manifest_match)
+			record.detail = ( ( tokenOf( body.effectiveDirective ) || tokenOf( body.destination ) ) + ' ' + tokenOf( body.reason ) ).trim();
+			record.target = targetOf( body.blockedURL, origin );
+			record.disposition = body.disposition === DISPOSITIONS.ENFORCE ? DISPOSITIONS.ENFORCE : DISPOSITIONS.REPORT; // s „warn“ prohlížeč soubor taky načte
 			break;
 		default:
 			break; // jiný druh: jen počet podle stránky

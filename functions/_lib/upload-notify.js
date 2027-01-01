@@ -26,12 +26,20 @@
 *
 * Názvy souborů jsou od návštěvníků: v e-mailu jsou escapované jako HTML, v Discordu a Slacku bez formátování a zmínek.
 *
+* [2026-12-31] Se zapnutou volbou „Veřejné odkazy na přijaté soubory“ je u každého souboru i jeho tajná adresa (functions/
+* _lib/upload-links.js) – v e-mailu, ve zprávě i v JSON webhooku (files[].url). Klik na notifikaci jediného souboru otevře
+* rovnou soubor, u víc souborů nástroj Přijaté soubory ve WordPressu (sloupec links_url – jeho adresu sem zapíše první
+* otevření nástroje, functions/_lib/upload-links-admin.js). Do služeb s omezenou délkou zprávy se místo useknuté adresy
+* vypíše méně souborů (fitMessage()).
+*
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
 * statického webu – upravovat ho ve šabloně. Testy: .site-checks/upload-notify.test.mjs. Popis: functions/README.md,
 * „Oznámení o nových souborech“.
 */
 
 import { fromBase64Url, toBase64Url } from './webauthn.js';
+// [2026-12-31] tajné odkazy na přijaté soubory
+import { readLinks } from './upload-links.js';
 
 /** @type {Object<String, String>} způsob oznámení (\POSSIBILITIES\FILE_UPLOAD_NOTIFY) */
 export const METHODS = Object.freeze( {
@@ -110,6 +118,9 @@ const DISCORD_LIMIT = 2000;
 
 /** @type {Number} znaků zprávy v Telegramu */
 const TELEGRAM_LIMIT = 4096;
+
+/** @type {Number} [2026-12-31] bajtů zprávy v ntfy (delší by přišla jako příloha, nebo by ji služba odmítla) */
+const NTFY_LIMIT = 4096;
 
 /** @type {Number} znaků chyby uložené v D1 */
 const ERROR_LENGTH = 300;
@@ -228,6 +239,7 @@ export const settingsOf = function ( /** @type {Object|null} */ row )
 		siteUrl: text( 'site_url' ),
 		filesUrl: text( 'files_url' ),
 		iconUrl: text( 'icon_url' ),
+		linksUrl: text( 'links_url' ), // [2026-12-31] nástroj Přijaté soubory ve WordPressu ('' = ještě ho nikdo neotevřel, nebo neproběhla migrace 0019)
 		vapidPublic: text( 'vapid_public' ),
 		vapidPrivate: text( 'vapid_private' ),
 		updatedAt: number( 'updated_at' ),
@@ -406,7 +418,14 @@ export const flushQueue = async function ( /** @type {Object} */ env, /** @type 
 		const summary = await db.prepare( 'SELECT COUNT(*) AS files, COALESCE( SUM( size ), 0 ) AS bytes, MIN( finished_at ) AS first FROM upload_notify_queue WHERE batch = ?1' ).bind( batch ).first();
 
 		/** @type {Object[]} */
-		const files = ( await db.prepare( 'SELECT name, size, content_type, user_name, finished_at FROM upload_notify_queue WHERE batch = ?1 ORDER BY finished_at, id LIMIT ?2' ).bind( batch, LISTED_FILES ).all() ).results ?? [];
+		const files = ( await db.prepare( 'SELECT name, size, content_type, user_name, finished_at, object_key FROM upload_notify_queue WHERE batch = ?1 ORDER BY finished_at, id LIMIT ?2' ).bind( batch, LISTED_FILES ).all() ).results ?? [];
+
+		/** @type {Map<String, Object>} [2026-12-31] tajné odkazy na soubory; nejde-li je přečíst, odejde oznámení bez nich */
+		const links = await readLinks( env, files.map( ( row ) => String( row.object_key ?? '' ) ) ).catch( ( error ) =>
+		{
+			console.error( 'Oznámení o souborech: odkazy nejdou přečíst (migrace 0019?)', error );
+			return new Map();
+		} );
 
 		/** @type {Object} */
 		const settings = await readSettings( db );
@@ -415,7 +434,7 @@ export const flushQueue = async function ( /** @type {Object} */ env, /** @type 
 		const message = buildMessage( settings, {
 			count: Number( summary?.files ) || 0,
 			bytes: Number( summary?.bytes ) || 0,
-			files: files.map( ( row ) => ( { name: String( row.name ?? '' ), size: Number( row.size ) || 0, contentType: String( row.content_type ?? '' ), userName: String( row.user_name ?? '' ), uploadedAt: Number( row.finished_at ) || 0 } ) ),
+			files: files.map( ( row ) => ( { name: String( row.name ?? '' ), size: Number( row.size ) || 0, contentType: String( row.content_type ?? '' ), userName: String( row.user_name ?? '' ), uploadedAt: Number( row.finished_at ) || 0, url: links.get( String( row.object_key ) )?.url ?? '' } ) ),
 		} );
 
 		result = await deliver( env, settings, message, { fetch: options.fetch, time } );
@@ -490,10 +509,51 @@ export const fileLine = function ( /** @type {Object} */ file, /** @type {Functi
 const moreLines = ( /** @type {Number} */ more ) => more > 0 ? [ `… a ${ more === 1 ? 'další soubor' : 'dalších ' + filesText( more ) }` ] : [];
 
 /**
+* [2026-12-31] Řádky zprávy s odrážkami: soubor a pod ním jeho odkaz, nakonec „… a dalších N souborů“. Zpráva bez souborů
+* (objednávka e-shopu – functions/_lib/orders.js) má řádky hotové.
+*
+* @param {Object} options listed = kolik souborů vypsat (ostatní jen počtem), escape = úprava textu od návštěvníka, link = tvar odkazu
+* @returns {String[]}
+*/
+const bulletLines = function ( /** @type {Object} */ message, /** @type {Object} */ { listed = message.files.length, escape = ( /** @type {String} */ value ) => value, link = ( /** @type {String} */ value ) => value } = {} )
+{
+	if ( message.files.length === 0 ) {
+		return message.lines.map( ( line ) => '• ' + escape( line ) );
+	}
+	return [
+		...message.files.slice( 0, listed ).flatMap( ( file ) => [ '• ' + fileLine( file, escape ), ...( file.url ? [ link( file.url ) ] : [] ) ] ),
+		...moreLines( message.more + message.files.length - listed ).map( ( line ) => '• ' + line ),
+	];
+};
+
+/**
+* [2026-12-31] Zpráva pro službu s omezenou délkou: ubírá soubory od konce (započítají se do „… a dalších N souborů“) a teprve
+* když to nestačí, text usekne – useknutá adresa odkazu by nefungovala.
+*
+* @param {Function} build ( počet vypsaných souborů ) → text zprávy
+* @param {Function} lengthOf délka textu v jednotkách limitu (výchozí znaky)
+* @returns {String}
+*/
+const fitMessage = function ( /** @type {Object} */ message, /** @type {Number} */ limit, /** @type {Function} */ build, /** @type {Function} */ lengthOf = ( /** @type {String} */ text ) => [ ...text ].length )
+{
+	for ( let listed = message.files.length; listed > 0; listed-- ) {
+
+		/** @type {String} */
+		const text = build( listed );
+
+		if ( lengthOf( text ) <= limit ) {
+			return text;
+		}
+	}
+	return truncate( build( 0 ), limit );
+};
+
+/**
 * Oznámení za dávku souborů (i zkušební: batch.test).
 *
-* @param {Object} batch { count, bytes, files: [ { name, size, contentType, userName } ], test }
-* @returns {Object} { title, lines (soubory), intro, outro, text, html, short (tělo notifikace), url, count, bytes, files, more, test }
+* @param {Object} batch { count, bytes, files: [ { name, size, contentType, userName, url ([2026-12-31] tajný odkaz, '' = nemá) } ], test }
+* @returns {Object} { title, lines (soubory), intro, outro, text, html, short (tělo notifikace), url, actions ([2026-12-31] tlačítka
+* notifikace), count, bytes, files, more, test }
 */
 export const buildMessage = function ( /** @type {Object} */ settings, /** @type {Object} */ batch )
 {
@@ -528,8 +588,18 @@ export const buildMessage = function ( /** @type {Object} */ settings, /** @type
 	/** @type {String[]} */
 	const lines = [ ...files.map( ( file ) => fileLine( file ) ), ...moreLines( more ) ];
 
+	/** @type {Boolean} [2026-12-31] */
+	const linked = files.some( ( file ) => file.url );
+
+	/** @type {String} [2026-12-31] */
+	const linksNote = 'Kdo adresu zná, může soubor stáhnout. Odkazy zrušíte ve WordPressu';
+
+	/** @type {String} [2026-12-31] nástroj \VARS\ADMIN_TOOL::RECEIVED_FILES */
+	const linksTool = 'Nástroje → Přijaté soubory';
+
 	/** @type {String} */
-	const outro = settings.filesUrl ? `Soubory najdete v administraci Cloudflare (R2 → bucket → Objects): ${ settings.filesUrl }` : 'Soubory najdete v administraci Cloudflare (R2 → bucket → Objects).';
+	const outro = ( linked ? `${ linksNote } (${ linksTool })${ settings.linksUrl ? ': ' + settings.linksUrl : '.' }\n` : '' )
+		+ ( settings.filesUrl ? `Soubory najdete v administraci Cloudflare (R2 → bucket → Objects): ${ settings.filesUrl }` : 'Soubory najdete v administraci Cloudflare (R2 → bucket → Objects).' );
 
 	/** @type {String} */
 	const footer = `Oznámení poslal web ${ settings.siteUrl || site } – nastavení ve WordPressu: Nastavení → Samostatné části a volby šablony → Statický web – přijímání souborů.`;
@@ -545,14 +615,17 @@ export const buildMessage = function ( /** @type {Object} */ settings, /** @type
 		intro,
 		lines,
 		outro,
-		text: [ intro, '', ...lines.map( ( line ) => '• ' + line ), ...( lines.length ? [ '' ] : [] ), outro, '', '— ', footer ].join( '\n' ),
+		text: [ intro, '', ...bulletLines( { files, more, lines } ), ...( lines.length ? [ '' ] : [] ), outro, '', '— ', footer ].join( '\n' ),
 		html: '<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8"><title>' + escape( title ) + '</title></head><body>'
 			+ `<p>${ escape( intro ) }</p>`
-			+ ( lines.length ? '<ul>' + lines.map( ( line ) => `<li>${ escape( line ) }</li>` ).join( '' ) + '</ul>' : '' )
+			+ ( lines.length ? '<ul>' + files.map( ( file ) => `<li>${ escape( fileLine( file ) ) }${ file.url ? `<br><a href="${ escape( file.url ) }">${ escape( file.url ) }</a>` : '' }</li>` ).join( '' )
+				+ moreLines( more ).map( ( line ) => `<li>${ escape( line ) }</li>` ).join( '' ) + '</ul>' : '' )
+			+ ( linked ? `<p>${ escape( linksNote ) } (${ settings.linksUrl ? `<a href="${ escape( settings.linksUrl ) }">${ escape( linksTool ) }</a>` : escape( linksTool ) }).</p>` : '' ) // [2026-12-31]
 			+ `<p>Soubory najdete v ${ link } (R2 → bucket → Objects).</p>`
 			+ `<p style="color:#666;font-size:smaller">${ escape( footer ) }</p></body></html>`,
 		short: test ? intro : truncate( [ count === 1 ? '' : `Celkem ${ sizeText( batch.bytes ) }.`, ...lines ].filter( Boolean ).join( '\n' ), 600 ),
-		url: settings.filesUrl || settings.siteUrl,
+		url: ( count === 1 && files[ 0 ]?.url ) || ( linked && settings.linksUrl ) || settings.filesUrl || settings.siteUrl,
+		actions: count === 1 && linked && settings.linksUrl ? [ { title: 'Odkazy ve WordPressu', url: settings.linksUrl } ] : [],
 		count,
 		bytes: test ? 0 : batch.bytes,
 		files,
@@ -740,8 +813,8 @@ export const webhookRequest = function ( /** @type {Object} */ settings, /** @ty
 		throw notifyError( NOTIFY_ERRORS.NOT_CONFIGURED, 'Adresa webhooku chybí nebo je neplatná – zadejte ji ve WordPressu znovu.' );
 	}
 
-	/** @type {String} prostý text: titulek, úvod, soubory, kde je najít */
-	const plain = [ message.title, '', message.intro, ...message.lines.map( ( line ) => '• ' + line ), '', message.outro ].join( '\n' );
+	/** @type {Function} prostý text: titulek, úvod, soubory, kde je najít; [2026-12-31] listed = kolik souborů vypsat */
+	const plain = ( /** @type {Number|undefined} */ listed = undefined ) => [ message.title, '', message.intro, ...bulletLines( message, { listed } ), '', message.outro ].join( '\n' );
 
 	/** @type {Object} */
 	let body;
@@ -752,22 +825,26 @@ export const webhookRequest = function ( /** @type {Object} */ settings, /** @ty
 	switch ( parsed.format ) {
 		case WEBHOOK_FORMATS.DISCORD: // Markdown jen kolem textů webu, názvy souborů a jména bez formátování; zmínky nikoho neupozorní
 			body = {
-				content: truncate( [ `**${ message.title }**`, message.intro, ...message.files.map( ( file ) => '• ' + fileLine( file, discordEscape ) ), ...moreLines( message.more ).map( ( line ) => '• ' + line ), '', message.outro ].join( '\n' ), DISCORD_LIMIT ),
+				content: fitMessage( message, DISCORD_LIMIT, ( listed ) => [ `**${ message.title }**`, message.intro, ...bulletLines( message, { listed, escape: discordEscape, link: ( url ) => `<${ url }>` } ), '', message.outro ].join( '\n' ) ), // <adresa> = bez náhledu
 				allowed_mentions: { parse: [] },
 			};
 			break;
 		case WEBHOOK_FORMATS.SLACK:
-			body = { text: `*${ slackEscape( message.title ) }*\n${ slackEscape( [ message.intro, ...message.lines.map( ( line ) => '• ' + line ), '', message.outro ].join( '\n' ) ) }` };
+			body = {
+				text: `*${ slackEscape( message.title ) }*\n${ slackEscape( [ message.intro, ...bulletLines( message ), '', message.outro ].join( '\n' ) ) }`,
+				unfurl_links: false, // [2026-12-31] bez náhledů – Slack by si soubor z tajné adresy stáhl
+				unfurl_media: false,
+			};
 			break;
 		case WEBHOOK_FORMATS.GOOGLE_CHAT:
-			body = { text: plain.replace( /</g, '‹' ).replace( />/g, '›' ) }; // <users/all> by zmínil všechny
+			body = { text: plain().replace( /</g, '‹' ).replace( />/g, '›' ) }; // <users/all> by zmínil všechny
 			break;
 		case WEBHOOK_FORMATS.TELEGRAM:
-			body = { chat_id: parsed.url.searchParams.get( 'chat_id' ), text: truncate( plain, TELEGRAM_LIMIT ), disable_web_page_preview: true }; // bez parse_mode = prostý text
+			body = { chat_id: parsed.url.searchParams.get( 'chat_id' ), text: fitMessage( message, TELEGRAM_LIMIT, plain ), disable_web_page_preview: true }; // bez parse_mode = prostý text
 			break;
 		case WEBHOOK_FORMATS.NTFY: // publikování JSON na kořen serveru (titulek s diakritikou v hlavičce by neprošel)
 			url = parsed.url.origin + '/';
-			body = { topic: parsed.url.pathname.replace( /\//g, '' ), title: message.title, message: [ message.intro, ...message.lines.map( ( line ) => '• ' + line ) ].join( '\n' ), tags: [ 'inbox_tray' ], ...( message.url ? { click: message.url } : {} ) };
+			body = { topic: parsed.url.pathname.replace( /\//g, '' ), title: message.title, message: fitMessage( message, NTFY_LIMIT, ( listed ) => [ message.intro, ...bulletLines( message, { listed } ) ].join( '\n' ), ( text ) => textEncoder.encode( text ).length ), tags: [ 'inbox_tray' ], ...( message.url ? { click: message.url } : {} ) };
 			break;
 		default:
 			body = {
@@ -775,12 +852,13 @@ export const webhookRequest = function ( /** @type {Object} */ settings, /** @ty
 				test: message.test,
 				site: { name: settings.siteName, url: settings.siteUrl },
 				title: message.title,
-				text: plain, // Mattermost, Rocket.Chat a další služby kompatibilní se Slackem čtou text
+				text: plain(), // Mattermost, Rocket.Chat a další služby kompatibilní se Slackem čtou text
 				count: message.count,
 				bytes: message.bytes,
-				files: message.files.map( ( file ) => ( { name: file.name, size: file.size, contentType: file.contentType, userName: file.userName, uploadedAt: file.uploadedAt ? new Date( file.uploadedAt * 1000 ).toISOString() : null } ) ),
+				files: message.files.map( ( file ) => ( { name: file.name, size: file.size, contentType: file.contentType, userName: file.userName, uploadedAt: file.uploadedAt ? new Date( file.uploadedAt * 1000 ).toISOString() : null, url: file.url || null } ) ), // [2026-12-31] url = tajný odkaz na soubor
 				moreFiles: message.more,
 				filesUrl: settings.filesUrl || null,
+				linksUrl: settings.linksUrl || null, // [2026-12-31] nástroj Přijaté soubory ve WordPressu
 			};
 	}
 	return { url, format: parsed.format, init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( body ) } };
@@ -948,13 +1026,17 @@ export const pushPayload = function ( /** @type {Object} */ settings, /** @type 
 {
 
 	/** @type {Object} */
-	const data = { title: truncate( message.title, 120 ), body: message.short, url: message.url || '', icon: settings.iconUrl || '', tag: message.tag ?? PUSH_TAG, count: message.count, test: message.test, time };
+	const data = { title: truncate( message.title, 120 ), body: message.short, url: message.url || '', icon: settings.iconUrl || '', tag: message.tag ?? PUSH_TAG, count: message.count, test: message.test, time, ...( message.actions?.length ? { actions: message.actions } : {} ) };
 
 	/** @type {Uint8Array} */
 	let bytes = textEncoder.encode( JSON.stringify( data ) );
 
-	while ( bytes.length > PUSH_MAX_PAYLOAD && data.body.length > 0 ) {
-		data.body = truncate( data.body, Math.floor( [ ...data.body ].length * 0.8 ) );
+	while ( bytes.length > PUSH_MAX_PAYLOAD && data.body !== '' ) {
+
+		/** @type {Number} [2026-12-31] 0 = text pryč úplně (s dlouhou adresou souboru by zkracování na „…“ neskončilo) */
+		const length = Math.floor( [ ...data.body ].length * 0.8 );
+
+		data.body = length > 0 ? truncate( data.body, length ) : '';
 		bytes = textEncoder.encode( JSON.stringify( data ) );
 	}
 	return bytes;

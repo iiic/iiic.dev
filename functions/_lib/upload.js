@@ -30,7 +30,10 @@
 * se dva soubory stejného jména nikdy nepřepíšou. Metadata objektu: typ obsahu, původní název, čas přijetí, ID a jméno
 * přihlášeného účtu z D1 (bez přihlášení prázdné). IP adresa ani nic dalšího o návštěvníkovi se neukládá.
 * Bucket není veřejný – soubory si provozovatel stáhne z administrace Cloudflare (R2 → bucket → Objects) nebo přes
-* `wrangler r2 object get`. Žádná adresa API je nevydává.
+* `wrangler r2 object get`. [2026-12-31] Se zapnutou volbou „Veřejné odkazy na přijaté soubory“ dostane každý soubor hned po
+* uložení tajnou adresu /R2/<token>/<název> (functions/_lib/upload-links.js). Odpověď tohoto API ji schválně neobsahuje –
+* soubory smí posílat i kdokoli cizí a z webu by se stalo anonymní úložiště; adresu dostane jen provozovatel (WordPress,
+* oznámení).
 *
 * Ochrana: požadavek POST musí mít hlavičku Origin téhož webu (cizí stránka soubor poslat nemůže, CORS API nemá),
 * hlavičku Content-Length (bez ní by R2 tělo nepřijalo a velikost by nešla ověřit předem) a velikost do UPLOAD_MAX_BYTES.
@@ -58,6 +61,8 @@ import { WRONG_HOST, isCanonicalRequest, wrongHostMessage } from './canonical-or
 import { LIMITS, QuotaExceededError, QuotaUnavailableError, commitUpload, isQuotaActive, limitsOf, quotaStatus, releaseUpload, reserveUpload } from './upload-quota.js';
 // [2026-12-08] oznámení vlastníkovi webu o přijatých souborech (e-mail, notifikace, webhook – nastavení v D1)
 import { abortUpload, finishUpload, trackUpload } from './upload-notify.js';
+// [2026-12-31] tajný odkaz na uložený soubor (jen se zapnutou volbou ve WordPressu)
+import { linkUploadedFile } from './upload-links.js';
 
 /** @type {String} proměnná s tím, kdo smí soubory posílat (\VARS\STATIC_EXPORT::UPLOAD_ACCESS_VARIABLE) */
 export const ACCESS_VARIABLE = 'UPLOAD_ACCESS';
@@ -379,6 +384,7 @@ const upload = async function ( /** @type {Request} */ request, /** @type {Objec
 	if ( reservation ) { // [2026-12-08] soubor je uložený – chyba D1 tady odeslání nezmaří (počítadlo srovná příští přepočet bucketu)
 		await commitUpload( env.DB, reservation, Number( object.size ?? length ) ).catch( ( error ) => console.error( 'Kvóta: uložený soubor se nezapočítal', error ) );
 	}
+	await linkUploadedFile( env, key, Math.floor( date.getTime() / 1000 ) ); // [2026-12-31] před oznámením, které odkaz posílá; chyba soubor nezmaří
 	if ( tracking ) { // [2026-12-08] oznámení vlastníkovi až po odpovědi (context.waitUntil) – za celou dávku jedno
 		options.later( finishUpload( env, tracking, { name, size: Number( object.size ?? length ), contentType, userName: session ? String( session.user.displayName ) : '', key }, options.notify ) );
 	}

@@ -29,6 +29,9 @@
 *                                (\FUNCTIONS\TEMPLATE\verifiedModuleScript(): onload / onerror zapíše výsledek načtení)
 *                                a nonce na obsluhu události v atributu nepůsobí – bez hashe s 'unsafe-hashes' by je
 *                                politika zablokovala a moduly, které na výsledek čekají (Dialogic na webu), by se nespustily.
+*   CSP_NONCE_SKIP               [2026-12-31] cesty stránek oddělené mezerou, které odejdou přesně tak, jak jsou v repozitáři: bez
+*                                nonce, takže jejich HTML jde ověřit podle otisku (Nástroje → WAICT, pravidla pro jednotlivé stránky).
+*                                Politiku mají v _headers, místo nonce s otisky svých skriptů a stylů
 *   BROWSER_REPORTS_ORIGIN       [2026-12-23] hlavní adresa webu se zapnutým příjmem hlášení prohlížečů – politika dostane
 *                                report-uri a report-to a stránka hlavičku Reporting-Endpoints (functions/_lib/browser-reports.js)
 *
@@ -56,7 +59,8 @@
 * jako další samostatná politika, vždy vynucovaná, i v režimu jen hlásit. Export ji dává stránkám povolení aplikace a návratu
 * z přihlášení ('none' – clickjacking). Dřív zmizela s celou hlavičkou a platilo jen frame-ancestors z pravidla zóny
 * (X-Frame-Options prohlížeč vedle frame-ancestors nepoužije). Ostatní direktivy z _headers se dál zahodí: script-src nebo
-* default-src bez nonce by zablokovaly skripty a styly stránky.
+* default-src bez nonce by zablokovaly skripty a styly stránky. [2026-12-31] Netýká se stránek z CSP_NONCE_SKIP, ty mají v _headers
+* celou politiku.
 *
 * Soubor pochází ze šablony domdocument-template (static-export/repository/functions/), export ho kopíruje do repozitáře
 * statického webu – upravovat ho ve šabloně. Testy: .site-checks/csp-nonce.test.mjs. Popis: functions/README.md,
@@ -64,6 +68,7 @@
 */
 
 import { ENDPOINT_NAME, reportUrlOf } from './browser-reports.js';
+import { isLinkPath } from './upload-links.js'; // [2026-12-31]
 
 /** @type {String} [2026-12-23] hlavička s koncovými body Reporting API (report-to v politice na ni odkazuje) */
 export const REPORTING_HEADER = 'Reporting-Endpoints';
@@ -73,6 +78,9 @@ export const MODE_VARIABLE = 'CSP_NONCE';
 
 /** @type {String} proměnná s hashi atributů on… (\VARS\STATIC_EXPORT::CSP_HASHES_VARIABLE) */
 export const HASHES_VARIABLE = 'CSP_SCRIPT_ATTRIBUTE_HASHES';
+
+/** @type {String} [2026-12-31] proměnná s cestami stránek, které odejdou beze změny (\VARS\STATIC_EXPORT::CSP_SKIP_VARIABLE) */
+export const SKIP_VARIABLE = 'CSP_NONCE_SKIP';
 
 /** @type {String} jen hlásit (\POSSIBILITIES\CSP_NONCE::REPORT_ONLY) */
 export const MODE_REPORT_ONLY = 'report-only';
@@ -165,11 +173,17 @@ export const isPageRequest = function ( /** @type {Request} */ request )
 		return false;
 	}
 	const pathname = new URL( request.url ).pathname;
-	if ( pathname.startsWith( API_PREFIX ) ) {
+	if ( pathname.startsWith( API_PREFIX ) || isLinkPath( pathname ) ) { // [2026-12-31] přijatý soubor (/R2/…) není stránka, ani když se jmenuje .html – bez podmínek požadavku by nešlo přetáčet video
 		return false;
 	}
 	const last = pathname.slice( pathname.lastIndexOf( '/' ) + 1 );
 	return last === '' || PAGE_FILE_PATTERN.test( last ) || !last.includes( '.' );
+};
+
+/** @returns {Boolean} [2026-12-31] stránka má podle proměnné CSP_NONCE_SKIP odejít beze změny */
+export const isUnchangedPage = function ( /** @type {Object} */ env, /** @type {Request} */ request )
+{
+	return String( env?.[ SKIP_VARIABLE ] ?? '' ).split( ' ' ).includes( new URL( request.url ).pathname );
 };
 
 /** @returns {Request} stejný požadavek bez podmínek (CONDITIONAL_REQUEST_HEADERS) – odpověď bude vždy celá stránka */
@@ -224,7 +238,7 @@ export const headersWithPolicy = function ( /** @type {Headers} */ original, /**
 export const handleRequest = async function ( /** @type {Object} */ context, /** @type {?Function} */ Rewriter = globalThis.HTMLRewriter )
 {
 	const mode = modeOf( context.env );
-	if ( mode === null || typeof Rewriter !== 'function' || !isPageRequest( context.request ) ) {
+	if ( mode === null || typeof Rewriter !== 'function' || !isPageRequest( context.request ) || isUnchangedPage( context.env, context.request ) ) {
 		return context.next();
 	}
 	const response = await context.next( unconditionalRequest( context.request ) );

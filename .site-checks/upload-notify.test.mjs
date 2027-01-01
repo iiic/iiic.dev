@@ -42,6 +42,7 @@ import {
 } from '../functions/_lib/upload-notify.js';
 import { ERRORS, RESPONSE_VERSION, TOKEN_SCOPE, handleNotifyRequest } from '../functions/_lib/upload-notify-admin.js';
 import { TOKEN_SCOPE as DASHBOARD_SCOPE } from '../functions/_lib/dashboard.js';
+import { ORIGIN_VARIABLE } from '../functions/_lib/upload-links.js';
 
 const SITE = 'https://web.example.cz';
 const API = 'https://projekt.pages.dev';
@@ -650,6 +651,38 @@ test( 'e-mail po nahrání: jeden e-mail za dávku přes Email Sending', { skip 
 	assert.equal( body.subject, '2 nové soubory na webu Můj web' );
 	assert.match( body.text, /jedna\.txt \(1,2 kB\)/ );
 	assert.match( body.text, /dva\.txt/ );
+} );
+
+test( 'veřejné odkazy zapnuté: adresa souboru v notifikaci i ve webhooku, bez tabulky odkazů odejde oznámení bez ní', { skip }, async () => { // [2026-12-31]
+	const { d1, database } = await createD1();
+	await admin( { DB: d1 }, { method: 'PUT', body: settingsBody( { method: METHODS.PUSH, webhookUrl: 'https://ha.example.cz/api/webhook/abc' } ) } );
+	database.exec( "UPDATE upload_notify SET links_url = 'https://wp.example.cz/nastroj'" );
+	const userAgent = await createUserAgent();
+	await admin( { DB: d1 }, { method: 'POST', body: { action: 'subscribe', subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/ok', ...userAgent.subscription }, label: 'Chrome' } } );
+	const clock = createClock();
+	const env = uploadEnv( d1, createBucket(), { [ ORIGIN_VARIABLE ]: SITE } );
+	const send = async ( time ) => {
+		const later = [];
+		const mock = createFetch( () => new Response( null, { status: 201 } ) );
+		clock.set( time );
+		assert.equal( ( await upload( env, clock, later, { name: 'smlouva.pdf', fetchImpl: mock } ) ).status, 201 );
+		const [ result ] = await wakeAll( clock, later, [ time + DEBOUNCE_SECONDS ] );
+		assert.equal( result.reason, 'sent' );
+		return mock.calls[ 0 ].init.body;
+	};
+	const payload = JSON.parse( decoder.decode( await decryptPush( await send( T0 ), userAgent ) ) );
+	const url = `${ SITE }/R2/${ row( database, 'SELECT token FROM upload_links' ).token }/smlouva.pdf`;
+	assert.equal( payload.url, url );
+	assert.deepEqual( payload.actions, [ { title: 'Odkazy ve WordPressu', url: 'https://wp.example.cz/nastroj' } ] );
+
+	await admin( { DB: d1 }, { method: 'PUT', body: settingsBody() } );
+	database.exec( 'DELETE FROM upload_links' );
+	const body = JSON.parse( await send( T0 + 100 ) );
+	assert.equal( body.files[ 0 ].url, `${ SITE }/R2/${ row( database, 'SELECT token FROM upload_links' ).token }/smlouva.pdf` );
+	assert.equal( body.linksUrl, 'https://wp.example.cz/nastroj' );
+
+	database.exec( 'DROP TABLE upload_links' );
+	assert.equal( JSON.parse( await send( T0 + 200 ) ).files[ 0 ].url, null );
 } );
 
 test( 'bez migrace 0003 nebo s nedostupnou D1 se soubory přijímají dál', { skip }, async () => {

@@ -247,6 +247,7 @@ export const VARIABLES = Object.freeze( [
 	{ name: 'UPLOADS', kind: VARIABLE_KINDS.BINDING, use: VARIABLE_USES.UPLOADS, toml: true },
 	{ name: 'UPLOAD_ACCESS', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
 	{ name: 'UPLOAD_MAX_BYTES', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
+	{ name: 'UPLOAD_LINKS_ORIGIN', kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true }, // [2026-12-31] tajné odkazy na přijaté soubory (ORIGIN_VARIABLE ve functions/_lib/upload-links.js), jen se zapnutou volbou
 	// [2026-12-08] kvóta přijímání souborů (functions/_lib/upload-quota.js), export je zapisuje spolu s ostatními
 	{ name: QUOTA_STORAGE_VARIABLE, kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },
 	{ name: QUOTA_MONTHLY_BYTES_VARIABLE, kind: VARIABLE_KINDS.PLAIN, use: VARIABLE_USES.UPLOADS, toml: true },

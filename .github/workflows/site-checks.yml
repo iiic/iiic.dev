@@ -15,6 +15,8 @@
 # kontroluje samostatný workflow .github/workflows/dependency-check.yml po každém pushi a každý den.
 # [2026-12-26] Že je po nasazení na webu opravdu verze z commitu a web i API fungují, ověří .github/workflows/live-check.yml,
 # který se spustí po dokončení tohoto workflow.
+# [2026-12-31] Se zapnutým WAICT web dál hlídá .github/workflows/waict-watch.yml: každé 4 hodiny ho porovná s commitem, který
+# nasadil poslední úspěšný běh tohoto workflow.
 # [2026-12-26] Stránky a ovládání webu v Chromiu, Firefoxu a WebKitu (Safari) a přístupnost zkouší .github/workflows/browser-tests.yml.
 # Běží souběžně a zveřejnění neblokuje.
 # [2026-12-26] Bezpečnostní chyby ve vlastním kódu webu (API, skripty, workflows) hledá .github/workflows/codeql.yml, také

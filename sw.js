@@ -3,6 +3,7 @@ const DDT_SERVICE_WORKER = {
     "mode": "on",
     "prefix": "ddt-sw-",
     "bypass": [
+        "R2/",
         "api/",
         "fediverzum/",
         "oauth/"

@@ -28,6 +28,9 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		[2026-12-19] Ověřovací soubory Google Search Console (google….html v kořeni, obsah „google-site-verification: <název>“)
 		nejsou stránky: kontroly stránek a html-validate je přeskočí, zkontroluje se jen jejich obsah a na Cloudflare Pages
 		pravidlo v _redirects (bez něj by adresu s .html Cloudflare přesměroval na adresu bez přípony) – viz checkGoogleVerification().
+		[2026-12-31] Když _headers posílá hlavičku WAICT (Nástroje → WAICT v administraci), ověří se manifest s otisky souborů
+		webu, waict-enroll a jestli stránky nenačítají něco, co v manifestu není – viz loadWaict() a checkWaictPage(). Každá stránka
+		podle hlavičky, kterou z _headers dostane ona (pravidla pro jednotlivé stránky).
 		Návratový kód: 0 = bez chyb (upozornění commit nezastaví), 1 = chyby, 2 = chybné použití.
 	*/
 
@@ -68,6 +71,8 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		const HTML_LINT_WARNING = 'html-validate-upozorneni';
 		const API_TESTS = 'testy-api'; // [2026-11-25] testy API přihlašování ve functions/ (checkApiTests())
 		const GOOGLE_VERIFICATION = 'overovaci-soubory-google'; // [2026-12-19] ověřovací soubory Google Search Console (checkGoogleVerification())
+		const WAICT = 'waict'; // [2026-12-31] web nesouhlasí s manifestem WAICT nebo stránka s politikou v _headers a prohlížeč by soubor nebo kód zablokoval (loadWaict(), checkWaictPage())
+		const WAICT_WARNING = 'waict-upozorneni'; // totéž, ale zapnuté režimy prohlížeči blokovat nedovolují
 		const RECOMMENDATIONS = 'doporuceni';
 
 		const CHECKS = [ // id => [ popis, závažnost ] – v tomto pořadí se vypisují
@@ -92,6 +97,8 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			self::HTML_LINT_WARNING => [ 'HTML linter html-validate – upozornění', self::WARNING ],
 			self::API_TESTS => [ 'Testy API přihlašování (functions/, node --test)', self::ERROR ],
 			self::GOOGLE_VERIFICATION => [ 'Ověřovací soubory Google Search Console (google….html: obsah, na Cloudflare Pages pravidlo v _redirects)', self::ERROR ], // [2026-12-19]
+			self::WAICT => [ 'WAICT: web nesouhlasí s manifestem nebo s _headers (prohlížeč soubor nebo kód zablokuje)', self::ERROR ], // [2026-12-31]
+			self::WAICT_WARNING => [ 'WAICT: web nesouhlasí s manifestem nebo s _headers (prohlížeč to jen nahlásí)', self::WARNING ],
 			self::LOCAL_URL_TEXT => [ 'Adresy lokálního webu v textu', self::WARNING ],
 			self::MISSING_ALT => [ 'Obrázky bez atributu alt', self::WARNING ],
 			self::JUNK_FILES => [ 'Zbytečné soubory', self::WARNING ],
@@ -117,6 +124,10 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		// [2026-11-25] testy API přihlašování (checkApiTests())
 		const FUNCTIONS_DIRECTORY = 'functions'; // v kořeni repozitáře (o úroveň výš než tento skript)
 		const API_TEST_PATTERN = '*.test.mjs'; // ve složce tohoto skriptu
+		// [2026-12-31] tajné odkazy na soubory přijaté do R2 (/R2/<token>/<název souboru>, functions/_lib/upload-links.js): vydává je
+		// Function, ve webu proto soubor není; jestli je odkaz ještě platný, tahle kontrola nepozná
+		const UPLOAD_LINKS_FUNCTION = self::FUNCTIONS_DIRECTORY . '/R2';
+		const UPLOAD_LINK_PATTERN = '~^R2/[0-9a-f]{32}/[^/]+$~D';
 		const COMMAND_NOT_FOUND = 127; // návratový kód, když program neexistuje (Linux, macOS)
 		const CNAME_FILE = 'CNAME';
 		const NOJEKYLL_FILE = '.nojekyll';
@@ -128,6 +139,33 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		const GOOGLE_VERIFICATION_PREFIX = 'google-site-verification:';
 		const CLOUDFLARE_REDIRECTS_FILE = '_redirects'; // \VARS\STATIC_EXPORT::CLOUDFLARE_REDIRECTS_FILE šablony
 		const CLOUDFLARE_ROUTES_FILE = '.github/cloudflare-routes.json'; // \VARS\STATIC_EXPORT::CLOUDFLARE_ROUTES_FILE šablony (workflow ho nasadí jako _routes.json)
+		// [2026-12-31] WAICT – názvy z návrhu standardu jako ve třídě \VARS\WAICT šablony; když se návrh změní, opravit je tady i tam
+		const CLOUDFLARE_HEADERS_FILE = '_headers'; // \VARS\STATIC_HEADERS::FILE šablony
+		const WAICT_HEADER = 'Integrity-Policy-WAICT-v1';
+		const WAICT_MANIFEST = 'manifest'; // klíč hlavičky s adresou manifestu
+		const WAICT_ENFORCE = 'enforce'; // režim kategorie: zablokovat
+		const WAICT_URL_KEYS = [ 'url_hashes', 'hashes' ]; // klíče manifestu [ adresa => otisk ]; druhý je starší podoba pro Firefox Nightly
+		const WAICT_NAME_HASH_LENGTH = 22; // znaků otisku obsahu na konci názvu manifestu
+		const WAICT_ENROLL_FILE = '.well-known/waict-enroll';
+		const CLOUDFLARE_CONFIG_FILE = 'wrangler.toml'; // \VARS\STATIC_EXPORT::WRANGLER_FILE šablony
+		const NONCE_SKIP_VARIABLE = 'CSP_NONCE_SKIP'; // \VARS\STATIC_EXPORT::CSP_SKIP_VARIABLE šablony: cesty stránek, které functions/_middleware.js pošle bez nonce
+		const WAICT_RESOURCE_HASH = 'resource_hash';
+		const WAICT_RESOURCE_HASH_PREFIX = 'waict-rh';
+		const WAICT_ELEMENTS = [ // kategorie => [ selektor => atribut s adresou ]; jen kategorie, ve kterých je soubor mimo manifest porušení (obrázky, písma a média prohlížeč přeskočí)
+			'mode-script' => [ 'script[src]' => 'src', 'link[rel~="modulepreload"]' => 'href', 'link[rel~="preload"][as="script"]' => 'href' ],
+			'mode-style' => [ 'link[rel~="stylesheet"]' => 'href', 'link[rel~="preload"][as="style"]' => 'href' ],
+			'mode-object' => [ 'object[data]' => 'data', 'embed[src]' => 'src' ],
+			'mode-frame' => [ 'iframe[src]' => 'src' ],
+		];
+		const WAICT_INLINE = [ // vložený kód: výraz XPath => [ kategorie, seznam otisků v manifestu, popis ]
+			'//*[local-name()="script"][not(@src)]' => [ 'mode-inline-js', 'inline_js_hashes', 'vložený skript' ],
+			'//@*[starts-with(local-name(),"on")]' => [ 'mode-inline-js', 'event_handler_hashes', 'skript v atributu' ],
+			'//*[local-name()="style"]' => [ 'mode-inline-css', 'inline_css_hashes', 'vložený styl' ],
+			'//@style' => [ 'mode-inline-css', 'style_attr_hashes', 'styl v atributu style' ],
+		];
+		const PAGE_POLICY_HEADERS = [ 'content-security-policy' => self::WAICT, 'content-security-policy-report-only' => self::WAICT_WARNING ]; // politika stránky, která jde k návštěvníkům bez nonce (jen z _headers), a co je nález
+		const PAGE_POLICY_DIRECTIVES = [ 'mode-inline-js' => 'script-src', 'mode-inline-css' => 'style-src' ]; // kategorie z WAICT_INLINE => direktiva s otisky jejího kódu
+		const WAICT_SCRIPT_TYPES = '~^(?:|module|importmap|speculationrules|(?:application|text)/(?:x-)?(?:java|ecma)script|text/(?:javascript1\.[0-5]|jscript|livescript))$~D'; // atribut type skriptu, který prohlížeč spouští; ostatní jsou jen data
 		const HTML_EXTENSIONS = [ 'html', 'htm' ];
 		const XML_EXTENSIONS = [ 'xml', 'xsl', 'xslt', 'svg', 'rss', 'atom' ];
 		const XSL_EXTENSIONS = [ 'xsl', 'xslt' ];
@@ -240,6 +278,8 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		private string $hostingSource = 'bez ' . self::HOSTING_FILE;
 		private string $localUrlPattern = self::LOCAL_URL_PATTERN; // [2026-12-02] + další hostitelé lokálního webu (applyLocalHosts())
 		private array $localHosts = []; // [2026-12-02] hostitel => hostitel (setLocalHosts())
+		private ?array $waict = null; // [2026-12-31] loadWaict(): [ 'file' => manifest, 'data' => rozebraný manifest, 'urls' => adresy v něm, 'changed' => soubory s jiným otiskem ], null = web WAICT nepoužívá nebo manifest nejde přečíst
+		private array $headerRules = []; // [2026-12-31] pravidla z _headers (loadHeaderRules())
 
 		public function __construct( string $root, ?string $siteUrl, int $max, array $localHosts = [] )
 		{
@@ -282,6 +322,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			$this->checkRepositoryFiles();
 			$this->checkSecrets(); // [2026-12-09]
 			$this->applyLocalHosts(); // [2026-12-02] až s doménou z CNAME
+			$this->loadWaict(); // [2026-12-31] před stránkami, ty se s manifestem porovnávají
 			$htmlFiles = [];
 			foreach ( $this->fileList() as $file ) {
 				$extension = $this->extensionOf( $file );
@@ -547,6 +588,213 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 			return true;
 		}
 
+		/*
+			[2026-12-31] Pravidla souboru _headers, jak je Cloudflare použije na hlavní doménu: [ vzor => [ 'path' => výraz pro cestu
+			adresy bez %XX, 'set' => [ [ hlavička malými písmeny, hodnota, řádek ], … ], 'removed' => [ hlavička z dřívějších pravidel,
+			… ], 'line' => řádek vzoru ], … ]. [2027-01-01] Z bloků se stejným vzorem platí jen poslední (na místě prvního).
+		*/
+		private function loadHeaderRules() : array
+		{
+			$rules = [];
+			$pattern = null;
+			foreach ( isset( $this->files[ self::CLOUDFLARE_HEADERS_FILE ] ) ? preg_split( '~\R~', $this->read( self::CLOUDFLARE_HEADERS_FILE ) ) ?: [] : [] as $index => $line ) {
+				if ( trim( $line ) === '' || str_starts_with( trim( $line ), '#' ) ) {
+					continue;
+				}
+				if ( !preg_match( '~^\s~', $line ) ) {
+					$pattern = trim( $line );
+					if ( isset( $rules[ $pattern ] ) ) {
+						$this->add( self::RECOMMENDATIONS, self::CLOUDFLARE_HEADERS_FILE, $index + 1, sprintf( 'vzor „%s“ už je na řádku %d – Cloudflare použije jen poslední blok a hlavičky z dřívějšího nepošle', $pattern, $rules[ $pattern ]['line'] ) );
+					}
+					$path = (string) preg_replace( '~^https?://' . preg_quote( (string) $this->siteHost, '~' ) . '(?=/)~i', '', $pattern );
+					$rules[ $pattern ] = [ 'path' => '~^' . implode( '.*', array_map( static fn( string $part ) : string => preg_quote( rawurldecode( $part ), '~' ), explode( '*', $path ) ) ) . '$~Ds', 'set' => [], 'removed' => [], 'line' => $index + 1 ];
+				} else if ( $pattern !== null && preg_match( '~^\s+(!\s*)?([^:\s]+)(?::\s*(.*?))?\s*$~', $line, $match ) ) {
+					if ( ( $match[1] ?? '' ) !== '' ) {
+						$rules[ $pattern ]['removed'][] = strtolower( $match[2] );
+					} else {
+						$rules[ $pattern ]['set'][] = [ strtolower( $match[2] ), $match[3] ?? '', $index + 1 ];
+					}
+				}
+			}
+			return $rules;
+		}
+
+		private function pageHeader( string $name, string $file ) : string // hodnota hlavičky, kterou stránka dostane z _headers (víc hodnot spojí Cloudflare čárkou), '' = žádná
+		{
+			$path = '/' . ( $file === self::NOT_FOUND_FILE ? $file . '/' : substr( $file, 0, -strlen( self::INDEX_FILE ) ) ); // 404.html se ukazuje na libovolné adrese, platí pro ni jen obecná pravidla
+			$values = [];
+			foreach ( $this->headerRules as $rule ) {
+				if ( preg_match( $rule['path'], $path ) ) {
+					$values = in_array( strtolower( $name ), $rule['removed'], true ) ? [] : $values;
+					array_push( $values, ...array_column( array_filter( $rule['set'], static fn( array $header ) : bool => $header[0] === strtolower( $name ) ), 1 ) );
+				}
+			}
+			return implode( ', ', $values );
+		}
+
+		/*
+			[2026-12-31] WAICT: _headers posílá stránkám hlavičku WAICT_HEADER s adresou manifestu a prohlížeč podle otisků v něm
+			ověřuje soubory webu. Manifest vytváří export ze souborů, které zrovna zveřejňuje – soubor nebo stránka změněná až
+			potom (ručně, jiným nástrojem) by mu neodpovídala a s režimem enforce by ji prohlížeč zablokoval. Tady se ověří, že
+			manifest ve webu je, na konci názvu má otisk svého obsahu (prohlížeč si ho ukládá natrvalo, změněný by pod stejnou
+			adresou nestáhl), všechny otisky sedí se soubory a waict-enroll se odkazuje na stejný manifest. Chyba je to, jen když
+			je některá kategorie v režimu enforce, jinak upozornění – web návštěvníkům funguje dál.
+		*/
+		private function loadWaict() : void
+		{
+			if ( $this->siteHost === null ) {
+				return; // bez domény webu nejde poznat, ke kterým souborům adresy v manifestu patří
+			}
+			$this->headerRules = $this->loadHeaderRules();
+			$this->checkUnchangedPages();
+			$headers = array_filter( array_merge( ...array_column( $this->headerRules, 'set' ) ), static fn( array $header ) : bool => $header[0] === strtolower( self::WAICT_HEADER ) );
+			$json = null;
+			$check = self::WAICT;
+			if ( $headers ) {
+				$policies = array_map( fn( array $header ) : array => $this->waictPolicy( $header[1] ), $headers );
+				$policy = reset( $policies );
+				$line = reset( $headers )[2];
+				$check = array_filter( $policies, static fn( array $values ) : bool => in_array( self::WAICT_ENFORCE, $values, true ) ) ? self::WAICT : self::WAICT_WARNING;
+				if ( count( array_unique( array_column( $policies, self::WAICT_MANIFEST ) ) ) > 1 ) {
+					$this->add( $check, self::CLOUDFLARE_HEADERS_FILE, $line, sprintf( 'hlavička %s ukazuje u různých stránek na různé manifesty, prohlížeč má pro celou doménu jen jeden', self::WAICT_HEADER ) );
+				}
+				$file = $this->resolve( $policy[ self::WAICT_MANIFEST ] ?? '', '' )['path'] ?? '';
+				if ( !isset( $this->files[ $file ] ) ) {
+					$this->add( $check, self::CLOUDFLARE_HEADERS_FILE, $line, sprintf( 'manifest „%s“ z hlavičky %s ve webu není – s režimem %s by prohlížeč stránky nezobrazil', $policy[ self::WAICT_MANIFEST ] ?? '', self::WAICT_HEADER, self::WAICT_ENFORCE ) );
+				} else {
+					$content = $this->read( $file );
+					$json = implode( "\n", array_slice( explode( "\n", $content ), 0, -2 ) ); // poslední dva řádky: důkaz o zápisu do veřejného protokolu a konec souboru
+					$data = json_decode( $json, true );
+					if ( !str_ends_with( $file, '_' . substr( $this->waictHash( $content ), 0, self::WAICT_NAME_HASH_LENGTH ) ) ) {
+						$this->add( $check, $file, 0, 'název neodpovídá obsahu – manifest se po exportu změnil a prohlížeče by mohly mít uložený starý; spusťte export znovu' );
+					}
+					if ( !is_array( $data ) || !str_ends_with( $content, "\n" ) ) {
+						$this->add( $check, $file, 0, 'není platný manifest (JSON, řádek s důkazem o zápisu do veřejného protokolu a konec řádku)' );
+					} else {
+						$this->waict = [ 'file' => $file, 'data' => $data, 'urls' => [], 'changed' => [] ];
+					}
+				}
+			}
+			foreach ( $this->waict === null ? [] : self::WAICT_URL_KEYS as $key ) {
+				foreach ( (array) ( $this->waict['data'][ $key ] ?? [] ) as $url => $expected ) {
+					$target = $this->resolve( (string) $url, '' );
+					$file = $target ? $this->findTarget( $target['path'] ) : null;
+					$this->waict['urls'][ (string) $this->waictAddress( (string) $url, '' ) ] = true;
+					if ( $file === null ) {
+						$this->add( $check, $this->waict['file'], 0, sprintf( '„%s“ ve webu není', $this->shorten( (string) $url ) ) );
+					} else if ( !isset( $this->waict['changed'][ $file ] ) && $this->waictHash( $this->read( $file ) ) !== rtrim( strtr( (string) $expected, '+/', '-_' ), '=' ) ) {
+						$this->waict['changed'][ $file ] = true;
+						$this->add( $check, $file, 0, sprintf( 'obsah nesouhlasí s otiskem v manifestu – soubor se po exportu změnil a s režimem %s by ho prohlížeč zablokoval; spusťte export znovu', self::WAICT_ENFORCE ) );
+					}
+				}
+			}
+			if ( isset( $this->files[ self::WAICT_ENROLL_FILE ] ) ) {
+				$enroll = json_decode( $this->read( self::WAICT_ENROLL_FILE ), true );
+				$resource = is_array( $enroll ) && is_string( $enroll[ self::WAICT_RESOURCE_HASH ] ?? null ) ? base64_decode( $enroll[ self::WAICT_RESOURCE_HASH ], true ) : false;
+				if ( $resource === false || strlen( $resource ) !== 32 ) {
+					$this->add( $check, self::WAICT_ENROLL_FILE, 0, sprintf( 'má být JSON s klíčem „%s“ a otiskem SHA-256 v base64', self::WAICT_RESOURCE_HASH ) );
+				} else if ( $resource !== str_repeat( "\0", 32 ) && ( $json === null || $resource !== hash( 'sha256', self::WAICT_RESOURCE_HASH_PREFIX . $json, true ) ) ) { // samé nuly = odhláška
+					$this->add( $check, self::WAICT_ENROLL_FILE, 0, 'otisk nepatří k manifestu, na který odkazuje hlavička – veřejný protokol by evidoval jinou verzi webu' );
+				}
+			}
+		}
+
+		private function checkUnchangedPages() : void // [2027-01-01] stránky, které jdou k návštěvníkům bez nonce, musí mít politiku pro skripty v _headers
+		{
+			$config = $this->root . '/' . self::CLOUDFLARE_CONFIG_FILE;
+			if ( !is_file( $config ) || !preg_match( '~^' . self::NONCE_SKIP_VARIABLE . ' = "([^"]*)"~m', (string) file_get_contents( $config ), $match ) ) {
+				return;
+			}
+			foreach ( array_filter( explode( ' ', $match[1] ) ) as $path ) {
+				$file = ltrim( rawurldecode( $path ), '/' ) . self::INDEX_FILE;
+				if ( !str_contains( implode( ' ', array_map( fn( string $header ) : string => $this->pageHeader( $header, $file ), array_keys( self::PAGE_POLICY_HEADERS ) ) ), 'script-src' ) ) {
+					$this->add( self::WAICT, $file, 0, sprintf( '%s ve %s stránku vynechává z Content-Security-Policy s nonce, ale %s jí vlastní politiku nedává, takže by prohlížeč nezablokoval žádný vložený skript; spusťte export znovu', self::NONCE_SKIP_VARIABLE, self::CLOUDFLARE_CONFIG_FILE, self::CLOUDFLARE_HEADERS_FILE ) );
+				}
+			}
+		}
+
+		private function waictPolicy( string $header ) : array // klíče hlavičky WAICT_HEADER => hodnoty
+		{
+			preg_match_all( '~(?:^|,)\s*([a-z][a-z0-9_.*-]*)(?:=("[^"]*"|\([^)]*\)|[^,;\s]+))?~', $header, $matches, PREG_SET_ORDER );
+			return array_column( array_map( static fn( array $match ) : array => [ $match[1], trim( $match[2] ?? '', '"' ) ], $matches ), 1, 0 );
+		}
+
+		private function waictHash( string $content ) : string // otisk, jak ho má manifest: SHA-256 v base64url bez „=“
+		{
+			return rtrim( strtr( base64_encode( hash( 'sha256', $content, true ) ), '+/', '-_' ), '=' );
+		}
+
+		private function waictAddress( string $url, string $directory ) : ?string // adresa v porovnatelném tvaru: cesta na webu nebo //server/cesta, i s dotazem; null = data:, blob:, jen #kotva…
+		{
+			$url = explode( '#', trim( $url ) )[0];
+			$target = $this->resolve( $url, $directory );
+			if ( $target === null ) {
+				return preg_match( '~^(?:https?:)?//~i', $url ) ? (string) preg_replace( '~^https?:~i', '', $url ) : null;
+			}
+			return $target['sameDocument'] ? null : $target['path'] . rawurldecode( (string) strstr( $url, '?' ) );
+		}
+
+		/*
+			[2026-12-31] Co stránka načítá a co v manifestu není: skripty, styly, rámy a vložené objekty podle adresy (i z cizích
+			serverů – manifest má jen soubory tohohle webu) a vložený kód podle otisku. Jen u stránek, které hlavičku dostanou
+			(adresa končí lomítkem, a 404), a jen v kategoriích, které jim hlavička zapíná. Chyba je to s režimem enforce, jinak upozornění.
+			Stránka s kontrolou HTML jde k návštěvníkům bez nonce a její politika v _headers má místo něj otisky jejích skriptů
+			a stylů. Kód, který tam svůj otisk nemá, by prohlížeč zablokoval (stránka se změnila až po exportu).
+		*/
+		private function checkWaictPage( \Dom\HTMLDocument $document, string $file, string $directory, string $html ) : void
+		{
+			if ( $this->waict === null || !in_array( basename( $file ), [ self::INDEX_FILE, self::NOT_FOUND_FILE ], true ) ) {
+				return;
+			}
+			[ 'data' => $data, 'urls' => $urls, 'changed' => $changed ] = $this->waict;
+			$policy = $this->waictPolicy( $this->pageHeader( self::WAICT_HEADER, $file ) );
+			$allowed = []; // direktiva => [ kontrola, otisky z politiky stránky ]
+			foreach ( self::PAGE_POLICY_HEADERS as $header => $check ) {
+				foreach ( preg_split( '~[;,]~', $this->pageHeader( $header, $file ) ) ?: [] as $directive ) {
+					$sources = preg_split( '~\s+~', trim( $directive ) ) ?: [];
+					if ( in_array( $sources[0], self::PAGE_POLICY_DIRECTIVES, true ) ) {
+						$allowed[ $sources[0] ] = [ $check, array_map( static fn( string $source ) : string => rtrim( strtr( trim( $source, "'" ), '+/', '-_' ), '=' ), $sources ) ];
+					}
+				}
+			}
+			$report = function ( string $category, int $line, string $message ) use ( $policy, $file ) : void {
+				$this->add( $policy[ $category ] === self::WAICT_ENFORCE ? self::WAICT : self::WAICT_WARNING, $file, $line, $message . ' v manifestu není (' . $category . '=' . $policy[ $category ] . ')' );
+			};
+			foreach ( array_intersect_key( self::WAICT_ELEMENTS, $policy ) as $category => $selectors ) {
+				foreach ( $selectors as $selector => $attribute ) {
+					foreach ( $document->querySelectorAll( $selector ) as $element ) {
+						$url = trim( (string) $element->getAttribute( $attribute ) );
+						$address = $this->waictAddress( $url, $directory );
+						if ( $address !== null && !isset( $urls[ $address ] ) ) {
+							$report( $category, $this->lineOf( $element ), sprintf( '<%s %s="%s">', strtolower( $element->localName ), $attribute, $this->shorten( $url ) ) );
+						}
+					}
+				}
+			}
+			$xpath = new \Dom\XPath( $document );
+			foreach ( self::WAICT_INLINE as $expression => [ $category, $list, $label ] ) {
+				[ $policyCheck, $policyHashes ] = $list === 'style_attr_hashes' ? [ '', null ] : $allowed[ self::PAGE_POLICY_DIRECTIVES[ $category ] ] ?? [ '', null ]; // atributy style politika povoluje všechny
+				foreach ( isset( $policy[ $category ] ) || $policyHashes !== null ? $xpath->query( $expression ) : [] as $node ) {
+					$isAttribute = $node instanceof \Dom\Attr;
+					if ( !$isAttribute && $node->localName === 'script' && !preg_match( self::WAICT_SCRIPT_TYPES, strtolower( trim( (string) $node->getAttribute( 'type' ) ) ) ) ) {
+						continue; // jen data (application/ld+json)
+					}
+					$code = $isAttribute ? $node->value : (string) $node->textContent;
+					$line = $this->lineOf( $isAttribute ? $node->ownerElement : $node );
+					$text = sprintf( '%s „%s“', $label, $this->shorten( trim( $code ), 60 ) );
+					if ( isset( $policy[ $category ] ) && !in_array( $this->waictHash( $code ), (array) ( $data[ $list ] ?? [] ), true ) ) {
+						$report( $category, $line, $text );
+					}
+					if ( $policyHashes !== null && !in_array( 'sha256-' . $this->waictHash( $code ), $policyHashes, true ) ) {
+						$this->add( $policyCheck, $file, $line, sprintf( '%s nemá otisk v Content-Security-Policy, kterou má stránka v %s – prohlížeč ho zablokuje; spusťte export znovu', $text, self::CLOUDFLARE_HEADERS_FILE ) );
+					}
+				}
+			}
+			if ( isset( $policy['mode-document'] ) && !isset( $changed[ $file ] ) && !in_array( $this->waictHash( $html ), (array) ( $data['fallback_hashes'] ?? [] ), true ) ) { // export tam dává otisky všech stránek – stránka se otevírá i s ?utm_source=… a 404 na libovolné adrese
+				$report( 'mode-document', 0, 'stránka' );
+			}
+		}
+
 		private function checkHtmlFile( string $file ) : void
 		{
 			$this->counts['html']++;
@@ -609,6 +857,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 				$ids[(string) $anchor->getAttribute( 'name' )] ??= $this->lineOf( $anchor );
 			}
 			$this->pageIds[$file] = array_fill_keys( array_map( 'strval', array_keys( $ids ) ), true );
+			$this->checkWaictPage( $document, $file, $isNotFoundPage ? '' : $directory, $html ); // [2026-12-31]
 
 			// adresy
 			$canonicals = [];
@@ -1069,6 +1318,9 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 					continue;
 				}
 				$targetFile = $target['sameDocument'] ? $file : $this->findTarget( $target['path'] );
+				if ( $targetFile === null && $this->isUploadLink( $target['path'] ) ) {
+					continue; // [2026-12-31]
+				}
 				if ( $targetFile === null ) {
 					$hint = $this->caseHint( $target['path'] );
 					$this->add( self::BROKEN_LINK, $file, $line, $label . ' → /' . $target['path'] . ' neexistuje' . ( $hint !== null ? ' (soubor je jako /' . $hint . ' – GitHub Pages rozlišuje velikost písmen)' : '' ) );
@@ -1173,6 +1425,11 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 				}
 			}
 			return null;
+		}
+
+		private function isUploadLink( string $path ) : bool // [2026-12-31] odkaz na soubor přijatý do R2, který vydá Function
+		{
+			return preg_match( self::UPLOAD_LINK_PATTERN, $path ) === 1 && is_dir( dirname( __DIR__ ) . '/' . self::UPLOAD_LINKS_FUNCTION );
 		}
 
 		private function caseHint( string $path ) : ?string
@@ -1282,7 +1539,7 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		private function add( string $check, string $file, int $line, string $message ) : void
 		{
 			foreach ( $this->ignoreRules as $index => [ $ruleCheck, $rulePattern, $ruleText ] ) {
-				if ( ( $ruleCheck === self::IGNORE_ANY_CHECK || $ruleCheck === $check ) && fnmatch( $rulePattern, $file ) && ( $ruleText === '' || str_contains( $message, $ruleText ) ) ) {
+				if ( ( $ruleCheck === $check || ( $ruleCheck === self::IGNORE_ANY_CHECK && !in_array( $check, [ self::WAICT, self::WAICT_WARNING ], true ) ) ) && fnmatch( $rulePattern, $file ) && ( $ruleText === '' || str_contains( $message, $ruleText ) ) ) {
 					$this->ignoreRules[$index][4]++;
 					$this->ignored++;
 					return;
@@ -1294,7 +1551,8 @@ declare(strict_types=1); // [2026-11-24] striktní typy jako v celé šabloně (
 		/*
 			Nálezy, které se mají přeskočit: soubor IGNORE_FILE v repozitáři statického webu (export ho nevytváří ani
 			nepřepisuje). Na každém řádku: <kontrola> <soubor> [text zprávy]
-			- kontrola: id z hranatých závorek ve výpisu (např. neexistujici-cile), nebo * pro všechny kontroly,
+			- kontrola: id z hranatých závorek ve výpisu (např. neexistujici-cile), nebo * pro všechny kontroly; [2026-12-31] kromě
+			  WAICT, ta nehledá chyby ve stránce, ale jestli se soubor od exportu nezměnil (vynechat jde jen svým id),
 			- soubor: cesta jako ve výpisu (bez čísla řádku), smí obsahovat * a ?,
 			- text zprávy (nepovinný, zbytek řádku): přeskočí se jen nález, jehož zpráva ho obsahuje.
 			Prázdné řádky a řádky začínající # se přeskakují. Pravidlo, které nic nepřeskočilo, se vypíše jako upozornění.

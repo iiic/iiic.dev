@@ -362,8 +362,11 @@ throw new OfflineError('network');
 if(page.status!==200||!/^text\/html/i.test(page.headers.get('content-type')||'')){
 throw new OfflineError('network');
 }
-if(page.redirected){
-page=new Response(await page.blob(),{status:page.status,statusText:page.statusText,headers:page.headers});
+const unwanted=(Array.isArray(this.settings.withoutHeaders)?this.settings.withoutHeaders:[]).filter((name)=>page.headers.has(name));
+if(page.redirected||unwanted.length>0){
+const headers=new Headers(page.headers);
+unwanted.forEach((name)=>headers.delete(name));
+page=new Response(await page.blob(),{status:page.status,statusText:page.statusText,headers});
 }
 let bytes=(await page.clone().blob()).size;
 let count=1;

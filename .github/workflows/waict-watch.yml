@@ -1,0 +1,114 @@
+# [2026-12-31] Hlídač neporušenosti webu (WAICT): ověří, že na živém webu je pořád to, co z tohoto repozitáře nasadil workflow
+# site-checks.yml. „Kontrola živého webu“ (live-check.yml) běží jen po nasazení. Kdyby někdo změnil web později, třeba přes účet
+# Cloudflare, nevšimla by si toho. Prohlížeče s WAICT poznají vyměněný soubor, ale ne ten, ke kterému někdo vyměnil i manifest.
+#
+# Kdy běží:
+# - každé 4 hodiny,
+# - po dokončení workflow „Kontroly a zveřejnění statického webu“ (site-checks.yml) na výchozí větvi – tedy po nasazení,
+# - ručně: Actions → Hlídač neporušenosti webu (WAICT) → Run workflow, i s celým webem najednou.
+#
+# Úloha „Porovnání s repozitářem“ (.site-checks/waict-watch.mjs) stáhne hlavičku, manifest, waict-enroll, úvodní stránku a [2027-01-01]
+# stránky s vlastním pravidlem (WordPress, Nástroje → WAICT) se vším, co načítají, a část ostatních souborů: skripty a styly se
+# vystřídají za den, zbytek webu za týden. Jen čte. Rozdíl ukončí běh chybou a GitHub pošle e-mail (u plánovaných běhů tomu, kdo
+# naposledy změnil tento soubor – export ho pushuje pod účtem vlastníka repozitáře). Co s nálezem, popisuje .site-checks/README.md,
+# sekce „Hlídač neporušenosti webu (WAICT)“.
+#
+# Úloha „Zápis do protokolu Sigstore“ zapíše otisk nového manifestu do veřejného protokolu, jednou pro každý manifest. Záznam
+# nejde změnit ani smazat. Běží jen u veřejného repozitáře, po porovnání bez chyby a se zapnutou volbou ve WordPressu
+# (Nástroje → WAICT, řádek WAICT_RECORD=true v .github/hosting.env). Nespouští žádný kód z repozitáře.
+#
+# Workflow je v repozitáři jen se zapnutým WAICT a hlídačem. Tajné hodnoty ani nastavení nepotřebuje. U neveřejného repozitáře se
+# počítá do minut GitHub Actions (u veřejného ne). GitHub plánované workflow vypne, když se v repozitáři 60 dní nic nepushne –
+# pak ho zapněte v Actions → Hlídač neporušenosti webu (WAICT) → Enable workflow.
+#
+# Soubor pochází ze šablony domdocument-template (static-export/repository/.github/workflows/waict-watch.yml). Export „Vygenerovat
+# statické soubory“ ho kopíruje do repozitáře statického webu, upravovat ho proto ve šabloně.
+
+name: Hlídač neporušenosti webu (WAICT)
+
+on:
+  schedule:
+    - cron: '11 1-21/4 * * *' # každé 4 hodiny (1:11, 5:11, 9:11… UTC); po změně upravit PAUSE_BETWEEN_RUNS a RUNS ve waict-watch.mjs
+  workflow_run:
+    workflows: [ 'Kontroly a zveřejnění statického webu' ] # name: ze site-checks.yml
+    types: [ completed ]
+  workflow_dispatch:
+    inputs:
+      vse:
+        description: 'Porovnat celý web, ne jen část'
+        type: boolean
+        required: false
+        default: false
+
+permissions: {} # každá úloha má jen svoje
+
+concurrency:
+  group: waict-watch
+  cancel-in-progress: false # zápis do protokolu se nepřerušuje
+
+jobs:
+  watch:
+    name: Porovnání s repozitářem
+    # Po site-checks.yml jen po úspěšném běhu z pushe nebo ručního spuštění na výchozí větvi tohoto repozitáře (ne pull
+    # request ani fork) – jen tehdy se web nasazuje.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # který commit se naposledy nasadil
+      attestations: read # jestli už je manifest v protokolu zapsaný
+    outputs:
+      record: ${{ steps.porovnani.outputs.record }}
+      name: ${{ steps.porovnani.outputs.name }}
+      digest: ${{ steps.porovnani.outputs.digest }}
+    steps:
+      - name: Stažení výchozí větve s celou historií
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # podle historie se pozná starší verze webu od obsahu, který v repozitáři nikdy nebyl
+          persist-credentials: false
+
+      - name: Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Testy hlídače (bez internetu)
+        run: node --test .site-checks/waict-watch.test.mjs
+
+      - name: Porovnání živého webu s nasazeným commitem
+        id: porovnani
+        run: |
+          if [ "$VSE" = true ]; then
+            node .site-checks/waict-watch.mjs --all
+          else
+            node .site-checks/waict-watch.mjs
+          fi
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NASAZENY_COMMIT: ${{ github.event.workflow_run.head_sha }} # prázdné = poslední úspěšný běh site-checks.yml
+          VETEV: ${{ github.event.repository.default_branch || github.ref_name }} # plánovaný běh nemá v github.event údaje o repozitáři
+          VSE: ${{ inputs.vse }}
+
+  record:
+    name: Zápis do protokolu Sigstore
+    needs: watch
+    if: needs.watch.outputs.record == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write # jednorázový podpisový certifikát Sigstore s názvem repozitáře, workflow a commitu
+      attestations: write # uložení záznamu k repozitáři (záložka Actions → Attestations)
+    steps:
+      - name: Podepsaný otisk manifestu
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ needs.watch.outputs.name }}
+          subject-digest: ${{ needs.watch.outputs.digest }}

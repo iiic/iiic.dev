@@ -12,6 +12,7 @@ změny další export přepíše. Vlastní README patří do kořene repozitář
 [![Kontrola živého webu](https://github.com/iiic/iiic.dev/actions/workflows/live-check.yml/badge.svg)](https://github.com/iiic/iiic.dev/actions/workflows/live-check.yml)
 [![Hledání tajných údajů](https://github.com/iiic/iiic.dev/actions/workflows/secret-scan.yml/badge.svg)](https://github.com/iiic/iiic.dev/actions/workflows/secret-scan.yml)
 [![Kontrola certifikátů a TLS](https://github.com/iiic/iiic.dev/actions/workflows/tls-check.yml/badge.svg)](https://github.com/iiic/iiic.dev/actions/workflows/tls-check.yml)
+[![Hlídač neporušenosti webu (WAICT)](https://github.com/iiic/iiic.dev/actions/workflows/waict-watch.yml/badge.svg)](https://github.com/iiic/iiic.dev/actions/workflows/waict-watch.yml)
 [![Odesílání zmínek (Webmention)](https://github.com/iiic/iiic.dev/actions/workflows/webmention-sending.yml/badge.svg)](https://github.com/iiic/iiic.dev/actions/workflows/webmention-sending.yml)
 [![Obnovení odběrů novinek (WebSub)](https://github.com/iiic/iiic.dev/actions/workflows/websub-renewal.yml/badge.svg)](https://github.com/iiic/iiic.dev/actions/workflows/websub-renewal.yml)
 

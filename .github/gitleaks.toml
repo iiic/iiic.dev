@@ -189,3 +189,14 @@ condition = "AND"
 paths = ['''^wrangler\.toml$''']
 regexTarget = "match"
 regexes = ['''^MASTODON_API_USERS = "[A-Za-z0-9_-]{43}[" ]$''']
+
+# [2026-12-31] Manifest WAICT (README šablony, „WAICT (neporušenost statického webu)“) má u adresy každého souboru jeho
+# otisk SHA-256. generic-api-key ho hlásilo, když je v názvu souboru key nebo auth (keybase.txt, passkey-login.mjs).
+# Otisk veřejného souboru tajný není. Hodnota musí mít přesně jeho tvar: 43 znaků base64url, nebo 43 znaků base64 a „=“.
+[[allowlists]]
+description = "Otisky souborů webu v manifestu WAICT"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^\.well-known/waict/manifests/[A-Za-z0-9_-]+$''']
+regexTarget = "secret"
+regexes = ['''^(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9+/]{43}=)$''']

@@ -45,6 +45,7 @@ import {
 	utcDayStart,
 } from './dashboard.js';
 import { zonesFromDomains } from './dashboard-traffic.js';
+import { isLinkPath } from './upload-links.js'; // [2026-12-31]
 
 /** @type {Number} dní zpět (tarif může dovolit méně – uzel settings; od 2. 10. 2026 má i bezplatný tarif 31 dní) */
 export const REFERRER_DAYS = 30;
@@ -433,7 +434,7 @@ export const shapeHttp = function ( /** @type {Object[]} */ zones, /** @type {Ob
 			}
 			for ( const row of rows ) {
 				const value = shortText( row?.dimensions?.[ field ] );
-				if ( value === '' ) {
+				if ( value === '' || ( key === 'path' && isLinkPath( value ) ) ) { // [2026-12-31] tajný odkaz na přijatý soubor nemá skončit v databázi WordPressu
 					continue;
 				}
 				const item = map.get( value ) ?? { [ key ]: value, requests: 0 };

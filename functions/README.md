@@ -40,6 +40,8 @@ stránku statického webu a podepsaný token (viz „Přihlášení do WordPress
 | `.site-checks/file-upload.test.mjs` | [2026-12-04] testy `/api/upload` (vypnuté přijímání, Origin, velikost, „jen přihlášení“ nad schématem z `migrations/`, uložení do R2, čištění názvu) |
 | `functions/_lib/upload-quota.js`, `migrations/0002_ddt_upload_quota.sql` | [2026-12-08] kvóta přijímání souborů – uložená data v bucketu, přijatá data a operace R2 třídy A za měsíc, počítadla v D1 (sekce „Přijímání souborů do R2“, část „Kvóta“ níže) |
 | `.site-checks/upload-quota.test.mjs`, `.site-checks/d1-memory.mjs` | [2026-12-08] testy kvóty (limity, přepočet bucketu, souběžná nahrávání, nový měsíc, nedostupná D1) a sdílená D1 pro testy – SQLite v paměti (`node:sqlite`) se schématem ze všech `migrations/*.sql` |
+| `functions/R2/[[path]].js`, `functions/_lib/upload-links.js`, `functions/api/dashboard/uploads.js`, `functions/_lib/upload-links-admin.js`, `migrations/0019_ddt_upload_links.sql` | [2026-12-31] tajné odkazy na přijaté soubory: `/R2/<token>/<název souboru>` vydá soubor z R2 každému, kdo adresu zná, `/api/dashboard/uploads` je seznam souborů a správa odkazů pro WordPress (sekce „Odkazy na přijaté soubory“ níže) |
+| `.site-checks/upload-links.test.mjs` | [2026-12-31] testy odkazů (tajná adresa, typy a hlavičky, části souboru, 304, zrušení a výměna, vypnutí, stránkování, token pro WordPress, tajné adresy mimo statistiky a hlášení) |
 | `functions/api/activitypub/inbox.js`, `followers.js`, `deliver.js`, `functions/_lib/activitypub.js`, `activitypub-inbox.js`, `activitypub-delivery.js`, `http-signature.js` | [2026-12-10] fediverzum (ActivityPub): schránka účtu webu, počet sledujících, rozesílání článků sledujícím a podpisy HTTP (sekce „Fediverzum (ActivityPub)“ níže) |
 | `migrations/0004_ddt_activitypub.sql` | [2026-12-10] sledující, klíče cizích účtů, stav rozeslaných článků, fronta doručování a reakce z fediverza (odpovědi, oblíbení, sdílení) |
 | `.site-checks/activitypub.test.mjs` | [2026-12-10] testy fediverza (podpisy i proti `node:crypto`, schránka, rozesílání nad schématem z `migrations/`, skript workflow, API pro WordPress) |
@@ -187,12 +189,14 @@ změny přepíše) nebo lokálně v `.dev.vars`:
 | `INTERNET_ARCHIVE_SECRET_KEY` | – | [2026-12-23] **tajná** proměnná: „Your S3 secret key“ téhož účtu archive.org. Do každé proměnné patří jen jeden klíč, ne dvojice „access:secret“ |
 | `CSP_NONCE` | – | [2026-12-04] `report-only` (hlavička `Content-Security-Policy-Report-Only`) nebo `enforce` (`Content-Security-Policy`); jiná hodnota = middleware nic nedělá. **Zapisuje ho export** z volby „Content-Security-Policy s nonce“ (sekce níže) |
 | `CSP_SCRIPT_ATTRIBUTE_HASHES` | – | [2026-12-04] hashe (`sha256-…`, oddělené mezerou, nejvýš 100) obsahu atributů `on…="…"` ze stránek webu pro `'unsafe-hashes'`. **Zapisuje ho export** – spočítá je ze všech stránek |
+| `CSP_NONCE_SKIP` | – | [2027-01-01] adresy stránek oddělené mezerou, které middleware pošle beze změny, bez nonce (`/slip39/`). Politiku mají v `_headers`. **Zapisuje ho export** podle Nástroje → WAICT (sekce níže) |
 | `UPLOAD_ACCESS` | – | [2026-12-04] kdo smí přetažením na stránku posílat soubory do R2: `signed-in` (jen přihlášení přístupovým klíčem) nebo `anyone`; jiná hodnota = přijímání vypnuté. **Zapisuje ho export** (sekce „Přijímání souborů do R2“) |
 | `UPLOAD_MAX_BYTES` | 100000000 | [2026-12-04] největší přijatý soubor v bajtech, nejvýš 100 000 000 (limit těla požadavku Cloudflare). **Zapisuje ho export** |
 | `UPLOADS` | – | [2026-12-04] vazba na bucket R2 (`[[r2_buckets]]` ve `wrangler.toml`) pro přijaté soubory. **Zapisuje ji export** |
 | `UPLOAD_QUOTA_STORAGE_BYTES` | 10000000000 | [2026-12-08] kvóta: nejvýš tolik bajtů smí být v bucketu `UPLOADS` (bezplatný objem R2 = 10 GB); `0` = bez limitu, chybějící nebo neplatná hodnota = výchozí. **Zapisuje ji export** (sekce „Přijímání souborů do R2“, část „Kvóta“) |
 | `UPLOAD_QUOTA_MONTHLY_BYTES` | 0 | [2026-12-08] kvóta: nejvýš tolik bajtů přijme API za kalendářní měsíc (UTC); `0` = bez limitu (R2 přenos neúčtuje). **Zapisuje ji export** |
 | `UPLOAD_QUOTA_MONTHLY_OPERATIONS` | 1000000 | [2026-12-08] kvóta: nejvýš tolik operací R2 třídy A (zápisy souborů, stránky výpisu bucketu) za kalendářní měsíc (bezplatný objem R2); `0` = bez limitu. **Zapisuje ji export** |
+| `UPLOAD_LINKS_ORIGIN` | – | [2026-12-31] hlavní adresa webu (`https://<doména>`), na které přijaté soubory dostávají tajné odkazy `/R2/…`; bez ní nové odkazy nevznikají a dřívější odpoví 404. **Zapisuje ji export** se zapnutou volbou „Veřejné odkazy na přijaté soubory“ (sekce „Odkazy na přijaté soubory“) |
 | `CANONICAL_ORIGINS` | – | [2026-12-04] hlavní adresy (origin, oddělené mezerou nebo čárkou), na kterých API přijme soubory (`/api/upload`) a zápisy přihlašování (`/api/auth/*`). Jinde (`*.pages.dev`, adresy nasazení – tam neplatí pravidla zóny) odpoví 403 `wrong-host`, `localhost` projde. Prázdná = bez pojistky. **Zapisuje ji export** (adresa webu s hostingem „GitHub + Cloudflare“ a adresa API vyplněná celou adresou, nikdy `*.pages.dev`; `functions/_lib/canonical-origin.js`) |
 | `ACTIVITYPUB_ACTOR` | – | [2026-12-10] adresa profilu účtu webu ve fediverzu (`https://<doména>/activitypub/actor.json`, zároveň ID účtu); bez ní Functions fediverza odpoví 404. **Zapisuje ji export** se zapnutou volbou „Účet webu ve fediverzu“ (sekce „Fediverzum (ActivityPub)“) |
 | `ACTIVITYPUB_PRIVATE_KEY` | – | [2026-12-10] **tajná** proměnná: soukromý klíč RSA (PKCS#8 PEM, i na jednom řádku s `\n`) k veřejnému klíči v profilu – podpisy HTTP. Vytvoří ho `.site-checks/activitypub-keygen.mjs` |
@@ -556,6 +560,11 @@ zablokováno / jen nahlášeno, rodina prohlížeče z User-Agent bez verze a u 
 **Neuloží se:** IP adresa, celý User-Agent, parametry a fragmenty adres, `sample`, `referrer`, `age`. Nepočítají se
 hlášení ze stránek jiného originu než `BROWSER_REPORTS_ORIGIN`, z rozšíření prohlížeče a NEL `ok`.
 
+[2026-12-31] Porušení WAICT (Nástroje → WAICT) má druh `waict-violation`: podrobnost = kategorie a důvod
+(`mode-script no_manifest_match`), co = adresa souboru, zablokováno jen s režimem `enforce`. Firefox Nightly posílá
+starší podobu, `integrity-violation` s důvodem (`reason`), a ta se uloží jako stejný druh. `integrity-violation` bez
+důvodu je porušení SRI a zůstává zvlášť. Standard je ve vývoji: názvy polí jsou v `TYPES.WAICT` a v `normalizeReport()`.
+
 **Tabulky** (`migrations/0015_ddt_browser_reports.sql`): `br_reports` (den UTC + klíč → `count`, `first_at`, `last_at`,
 `note`) a `br_days` (přijato, započteno, nepočítáno, řádků za den). **Limity:** za den nejvýš 10 000 přijatých hlášení
 (pak funkce nic nezapisuje) a 1 000 řádků (další hlášení se jen připočtou k existujícím), drží se 90 dní – starší smaže
@@ -906,7 +915,7 @@ Se zapnutou volbou export vytvoří:
   jsou vynechané, takže se nepočítají do limitu Pages Functions (na tarifu Free 100 000 požadavků denně – každé
   zobrazení stránky je jeden). Nejvýš 100 pravidel (limit Cloudflare). V repozitáři `_routes.json` není, protože
   `wrangler pages dev` 4.168.0 s vlastním `_routes.json` nefungoval ([2026-12-25] 4.177.0 už ano),
-- ve `wrangler.toml` proměnné `CSP_NONCE` a `CSP_SCRIPT_ATTRIBUTE_HASHES` (tabulka výše).
+- ve `wrangler.toml` proměnné `CSP_NONCE`, `CSP_SCRIPT_ATTRIBUTE_HASHES` a [2027-01-01] `CSP_NONCE_SKIP` (tabulka výše).
 
 Bez volby (nebo s jiným hostingem) export middleware ani pravidla nevytvoří a ty z minulého exportu smaže.
 
@@ -942,6 +951,20 @@ vytvoří sama.
 rámu. Pošle se jako samostatná politika vedle té s nonce a platí i s „Jen hlásit“. Export ji s hodnotou `'none'` dává
 stránkám `/povoleni-aplikace/` a `/prihlaseni-k-odpovedi/` (clickjacking). Ostatní direktivy se zahodí: `script-src` nebo
 `default-src` bez nonce by zablokovaly skripty a styly stránky.
+
+**Stránky beze změny – [2027-01-01]:** stránka, u které se kontroluje celé HTML (ve WordPressu Nástroje → WAICT → Pravidla pro
+jednotlivé stránky), nonce mít nemůže, protože by se při každém načtení lišila. Export její adresu zapíše do
+`CSP_NONCE_SKIP` a do `exclude` v `.github/cloudflare-routes.json` a do `_headers` jí dá politiku s otisky skriptů a stylů:
+
+```
+script-src 'self' 'sha256-…' 'sha256-…'; style-src 'self' 'sha256-…'; style-src-attr 'unsafe-inline';
+object-src 'none'; base-uri 'self'
+```
+
+Spustí se jen kód, který ve stránce byl při exportu, a soubory tohoto webu. Middleware ji pozná podle přesné cesty, proto
+jsou adresy s diakritikou v `CSP_NONCE_SKIP` dvakrát (`%C5%99` i `%c5%99`). Stránku bez politiky v `_headers` ohlásí
+`check-site.php` jako chybu. Po ruční úpravě takové stránky spusťte export znovu, jinak prohlížeč zablokuje kód, který
+v politice není.
 
 **Co politika zablokuje** (s „Vynucovat“; s „Jen hlásit“ prohlížeč jen vypíše porušení do konzole):
 
@@ -993,6 +1016,7 @@ UPLOAD_MAX_BYTES = "100000000"
 UPLOAD_QUOTA_STORAGE_BYTES = "10000000000"   # [2026-12-08] kvóta, 0 = bez limitu
 UPLOAD_QUOTA_MONTHLY_BYTES = "0"
 UPLOAD_QUOTA_MONTHLY_OPERATIONS = "1000000"
+UPLOAD_LINKS_ORIGIN = "https://example.cz"   # [2026-12-31] jen s volbou „Veřejné odkazy na přijaté soubory“
 
 [[r2_buckets]]
 binding = "UPLOADS"
@@ -1057,7 +1081,8 @@ bucket → Objects), nebo `npx wrangler@4.177.0 r2 object get ddt-uploads/<klí�
 `uploads/<RRRR-MM-DD>/<náhodné ID>/<název souboru>` (datum v UTC) – stejně pojmenované soubory se nepřepíšou. Metadata
 objektu: typ obsahu (z prohlížeče, neplatný = `application/octet-stream`), `originalName`, `uploadedAt` a u přihlášeného
 `userId` a `userName` (účet z D1). IP adresa ani nic dalšího o návštěvníkovi se neukládá. Staré soubory může mazat
-pravidlo životního cyklu bucketu (R2 → bucket → Settings → Object lifecycle rules).
+pravidlo životního cyklu bucketu (R2 → bucket → Settings → Object lifecycle rules). [2026-12-31] S volbou „Veřejné odkazy
+na přijaté soubory“ je soubor i na tajné adrese `/R2/…` (sekce „Odkazy na přijaté soubory“).
 
 **Ochrana:** POST jen s hlavičkou `Origin` téhož webu, s `Content-Length` (bez ní 411) a velikostí do `UPLOAD_MAX_BYTES`
 (413). S „jen přihlášení“ platná relace (cookie `__Host-ddt-session`, `functions/_lib/session.js` – stejná jako u API
@@ -1115,8 +1140,12 @@ serveru), jinak obecný JSON pro Home Assistant, n8n, Make, Mattermost…:
 ```json
 { "event": "ddt.upload.files", "test": false, "site": { "name": "…", "url": "…" }, "title": "…", "text": "…",
   "count": 3, "bytes": 1234567, "files": [ { "name": "…", "size": 123, "contentType": "…", "userName": "…",
-  "uploadedAt": "2026-12-08T10:00:00.000Z" } ], "moreFiles": 0, "filesUrl": "https://dash.cloudflare.com/…" }
+  "uploadedAt": "2026-12-08T10:00:00.000Z", "url": "https://example.cz/R2/…" } ], "moreFiles": 0,
+  "filesUrl": "https://dash.cloudflare.com/…", "linksUrl": "https://wp.example.cz/wp-admin/tools.php?page=…" }
 ```
+
+[2026-12-31] `url` je tajný odkaz na soubor a `linksUrl` nástroj Přijaté soubory ve WordPressu, bez nich `null` (sekce
+„Odkazy na přijaté soubory“).
 
 **Jedno oznámení za dávku.** `/api/upload` po kontrole kvóty zapíše nahrávání do fronty (`trackUpload()`, s vypnutým
 oznámením nic – nastavení si funkce pamatuje 30 s, aby kvůli tomu nečetla D1 při každém souboru), po uložení do R2
@@ -1169,6 +1198,54 @@ Zkušební oznámení (`POST { action: 'test' }`) jde uloženým způsobem, s ID
 počítadel ani `last_error` se nezapisuje. Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, pak
 `npx wrangler@4.177.0 pages dev .`. Testy: `cd .site-checks && node --test upload-notify.test.mjs` (šifrování push ověřené
 příkladem z RFC 8291, D1 jako SQLite v paměti).
+
+## Odkazy na přijaté soubory – [2026-12-31]
+
+Volba ve WordPressu ve stejné sekci: **Veřejné odkazy na přijaté soubory** (výchozí vypnuto). Export pak zapíše do
+`wrangler.toml` proměnnou `UPLOAD_LINKS_ORIGIN` a každý přijatý soubor dostane hned po uložení do R2 tajnou adresu
+`https://<doména webu>/R2/<token>/<název souboru>`. Otevře ho na ní každý, kdo ji zná, bez přihlášení.
+
+| Trasa | K čemu |
+|---|---|
+| `GET`, `HEAD /R2/<token>/<název>` | vydá soubor (`functions/_lib/upload-links.js`): celý, část podle `Range` (206, 416), 304 podle `ETag`. Neznámý i zrušený odkaz a smazaný soubor = 404, jiný název v adrese = 302 na správný, `*.pages.dev` = 302 na hlavní adresu, bez D1 nebo R2 = 503 |
+| `GET /api/dashboard/uploads?offset=0` | pro WordPress: token se scope `ddt-upload-links` (platnost nejvýš 10 minut) → `{ version, generatedAt, links: { active, origin }, files: [ { key, name, size, contentType, uploadedAt, userName, link: { url, createdAt } } ], offset, pageSize, total, since }` od nejnovějšího souboru; `link` je `null`, když soubor odkaz nemá |
+| `POST /api/dashboard/uploads` | pro WordPress se stejným tokenem: `{ action: 'create', key }` vytvoří odkaz, nebo vymění dosavadní za nový, `{ action: 'revoke', key }` ho zruší (soubor zůstane) |
+
+- **Token** je 128 náhodných bitů (32 šestnáctkových znaků), ne otisk souboru – spočítat ho nejde ani tomu, kdo má stejný
+  soubor. V D1 (`upload_links`) má soubor nejvýš jeden řádek: výměna odkazu mu změní token, zrušení ho smaže.
+- **Odkaz vzniká před odpovědí** `/api/upload` (`linkUploadedFile()`), takže platí hned. Chyba D1 nebo chybějící migrace
+  přijetí souboru nezastaví, odkaz pak jde vytvořit ve WordPressu.
+- **Odesílatel ho nedostane:** odpověď `/api/upload` ho neobsahuje. Soubory může podle nastavení posílat kdokoli a web by
+  se jinak stal anonymním úložištěm. Adresu ukáže nástroj Nástroje → Přijaté soubory a je v oznámení o novém souboru.
+- **Soubory jsou od cizích lidí** a vydává je doména, na které běží přihlašování. Prohlížeč proto zobrazí jen obrázky,
+  PDF, zvuk, video a prostý text (`INLINE_TYPES`), ostatní včetně HTML a SVG jen stáhne. Každá odpověď má
+  `X-Content-Type-Options: nosniff`, `Content-Security-Policy` se `sandbox`, `X-Robots-Tag: noindex, nofollow, noarchive`
+  a `Referrer-Policy: no-referrer`. Middleware s nonce (`csp-nonce.js`) odpovědi `/R2/` nemění.
+- **Zrušený odkaz přestane platit hned:** `Cache-Control: private, no-cache` – nic nezůstane v síti Cloudflare a prohlížeč
+  se vždy zeptá.
+- **Vypnutá volba:** všechny odkazy odpoví 404, řádky v D1 zůstanou a po zapnutí platí stejné adresy.
+- **Statistiky a hlášení:** tajné adresy se vynechávají z návštěvnosti (`dashboard-referrers.js`), v bezpečnostních
+  událostech (`dashboard-security.js`) a hlášeních prohlížečů (`browser-reports.js`) z nich zůstane `/R2/…`.
+- **R2:** otevření souboru je operace třídy B (zdarma 10 milionů měsíčně), načtení seznamu ve WordPressu operace třídy A
+  na každých 1 000 souborů (do kvóty se počítá). Nad 5 000 souborů seznam ukáže jen posledních 30 dní.
+
+**Jednou na Cloudflare:** migraci `0019_ddt_upload_links.sql` spustí workflow při nasazení. S přesměrováním `*.pages.dev` →
+vlastní doména pak v Nastavení Cloudflare **Opravit přesměrování** (`/api/dashboard/uploads` je v `ADMIN_API_PATHS`; `/R2/`
+tam není – soubory se vydávají jen na hlavní adrese). Adresu nástroje do oznámení (`upload_notify.links_url`) pošle
+WordPress v tokenu, až se nástroj poprvé otevře.
+
+| Kód chyby `/api/dashboard/uploads` | HTTP | Kdy |
+|---|---|---|
+| `unauthenticated`, `invalid-token`, `expired-token` | 401 | chybí, neplatný nebo prošlý token WordPressu (jako `/api/dashboard`) |
+| `not-configured` | 503 | nasazení nemá vazbu `UPLOADS` (přijímání souborů je vypnuté) |
+| `not-migrated` / `database` | 503 | migrace 0019 ještě neproběhla / D1 neodpověděla |
+| `bucket` | 502 | R2 neodpovědělo |
+| `invalid-request` | 400 | neznámá akce nebo neplatný klíč souboru |
+| `file-missing` | 404 | soubor už v bucketu není |
+| `links-off` | 409 | odkazy jsou v nasazené verzi vypnuté |
+
+Lokálně: `npx wrangler@4.177.0 d1 migrations apply DB --local`, pak `npx wrangler@4.177.0 pages dev .` (soubory vydá na
+`http://127.0.0.1:8788/R2/…`). Testy: `cd .site-checks && node --test upload-links.test.mjs`.
 
 ## Fediverzum (ActivityPub) – [2026-12-10]
 
