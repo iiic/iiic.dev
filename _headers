@@ -48,14 +48,14 @@
 
 # WAICT: manifest s otisky souborů webu (hlavička jen u stránek hlavní domény, název manifestu se mění s obsahem) a přihláška do veřejného protokolu.
 https://iiic.dev/
-  Integrity-Policy-WAICT-v1: max-age=0, mode-script=report, mode-worker=report, mode-style=report, mode-image=report, mode-font=report, mode-wasm=report, mode-inline-js=report, mode-inline-css=report, manifest="/.well-known/waict/manifests/web_k_lDN0ITH2IHkBw5R-DRrG", blocked-destinations=(script style), mode=report
+  Integrity-Policy-WAICT-v1: max-age=0, mode-script=report, mode-worker=report, mode-style=report, mode-image=report, mode-font=report, mode-wasm=report, mode-inline-js=report, mode-inline-css=report, manifest="/.well-known/waict/manifests/web_TgvL4_OkATPx2eUr0gn9Lp", blocked-destinations=(script style), mode=report
 
 https://iiic.dev/*/
-  Integrity-Policy-WAICT-v1: max-age=0, mode-script=report, mode-worker=report, mode-style=report, mode-image=report, mode-font=report, mode-wasm=report, mode-inline-js=report, mode-inline-css=report, manifest="/.well-known/waict/manifests/web_k_lDN0ITH2IHkBw5R-DRrG", blocked-destinations=(script style), mode=report
+  Integrity-Policy-WAICT-v1: max-age=0, mode-script=report, mode-worker=report, mode-style=report, mode-image=report, mode-font=report, mode-wasm=report, mode-inline-js=report, mode-inline-css=report, manifest="/.well-known/waict/manifests/web_TgvL4_OkATPx2eUr0gn9Lp", blocked-destinations=(script style), mode=report
 
 https://iiic.dev/slip39/
   ! Integrity-Policy-WAICT-v1
-  Integrity-Policy-WAICT-v1: max-age=0, mode-document=report, mode-script=report, mode-worker=report, mode-style=report, mode-image=report, mode-font=report, mode-wasm=report, mode-inline-js=report, mode-inline-css=report, manifest="/.well-known/waict/manifests/web_k_lDN0ITH2IHkBw5R-DRrG", blocked-destinations=(script style), mode=report
+  Integrity-Policy-WAICT-v1: max-age=0, mode-document=report, mode-script=report, mode-worker=report, mode-style=report, mode-image=report, mode-font=report, mode-wasm=report, mode-inline-js=report, mode-inline-css=report, manifest="/.well-known/waict/manifests/web_TgvL4_OkATPx2eUr0gn9Lp", blocked-destinations=(script style), mode=report
 
 /slip39/
   Content-Security-Policy: script-src 'self' 'sha256-B1UvwhZK1fWr97ZXew0goyEuhN4IklQmjg8YwviHz3s=' 'sha256-DZAnKJ/6XZ9si04Hgrsxu/8s717jcIzLy3oi35EouyE=' 'sha256-Oqa/Ze4P5i9G6KBjZ4hevTQkd3q8227QKKHcXZGVXn8='; style-src 'self' 'sha256-Iu9sEmsyCV71xLSd4vUq2SP+p79nO17Ptvg8LRhAgTg=' 'sha256-fmMNkMcjSw3xcp9iuPnku/ryk9kaWgrEbfJfKmdZ45o='; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'self'

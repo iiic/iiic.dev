@@ -11,7 +11,7 @@ xmlns:podcast="https://podcastindex.org/namespace/1.0">
 <atom:link href="https://iiic.dev/author/ic/feed/index.xml" rel="self" type="application/rss+xml"/>
 <link>https://iiic.dev/</link>
 <description>Web tech, pluginy, scripty, knihovny, pure JS, opensource</description>
-<lastBuildDate>Tue, 15 Dec 2026 14:50:28 +0000</lastBuildDate>
+<lastBuildDate>Sat, 02 Jan 2027 18:03:26 +0000</lastBuildDate>
 <language>cs</language>
 <sy:updatePeriod>
 	hourly	</sy:updatePeriod>
@@ -27,6 +27,506 @@ xmlns:podcast="https://podcastindex.org/namespace/1.0">
 </image>
 <podcast:medium>blog</podcast:medium>
 <podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
+<item>
+<title>Upravený SLIP39 Mnemonic Shares… proč to dělat?</title>
+<link>https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/</link>
+<comments>https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/#respond</comments>
+<dc:creator><![CDATA[ic]]></dc:creator>
+<pubDate>Sat, 02 Jan 2027 17:56:00 +0000</pubDate>
+<category><![CDATA[Nezařazené]]></category>
+<guid isPermaLink="false">https://iiic.dev/?p=904</guid>
+<description><![CDATA[SLIP39 je standard pro tvorbu a zálohování kryptoměnových peněženek. Pochází od Trezoru, ale podporují ho i některé další peněženky. Umí rozdělit seed na více podílů pomocí Shamir’s Secret Sharing. Pro obnovení stačí dosáhnout nastaveného prahu (threshold), takže když máte podílů víc, než kolik jich je potřeba, nevzniká jediný bod selhání. Kryptoměny? Tak to mě nezajímá. [&#8230;]]]></description>
+<content:encoded><![CDATA[
+<p class="wp-block-paragraph">SLIP39 je standard pro tvorbu a zálohování kryptoměnových peněženek. Pochází od Trezoru, ale podporují ho i některé další peněženky. Umí rozdělit seed na více podílů pomocí Shamir’s Secret Sharing. Pro obnovení stačí dosáhnout nastaveného prahu (threshold), takže když máte podílů víc, než kolik jich je potřeba, nevzniká jediný bod selhání.</p>
+
+
+
+<h2 class="wp-block-heading">Kryptoměny? Tak to mě nezajímá.</h2>
+
+
+
+<p class="wp-block-paragraph">To je naprosto pochopitelné. Ale je dobré vědět, že tu nejde jen o kryptoměny, naopak. Dostanete velmi užitečný standard využitelný i tehdy, když nemáte kryptoměny, nezajímáte se o kryptoměny a třeba vám vadí kryptoměny. Vážně, dejte tomu šanci a čtěte dále.</p>
+
+
+
+<div class="wp-block-buttons is-layout-flex wp-block-buttons-is-layout-flex">
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://iiic.dev/slip39/">Spustit online verzi na samostatné stránce.</a></div>
+
+
+
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://github.com/iiic/slip39">Zdrojový kód</a></div>
+</div>
+
+
+
+<figure class="wp-block-image size-large"><img fetchpriority="high" decoding="async" width="927" height="1024" src="https://iiic.dev/wp-content/uploads/2026/12/SLIP39-extended-927x1024.png" alt="Takhle vypadá webové rozhraní online nástroje." class="wp-image-907" srcset="https://iiic.dev/wp-content/uploads/2026/12/SLIP39-extended-927x1024.png 927w, https://iiic.dev/wp-content/uploads/2026/12/SLIP39-extended-272x300.png 272w, https://iiic.dev/wp-content/uploads/2026/12/SLIP39-extended-768x849.png 768w, https://iiic.dev/wp-content/uploads/2026/12/SLIP39-extended.png 1153w" sizes="(max-width: 927px) 100vw, 927px" /></figure>
+
+
+
+<h2 class="wp-block-heading">K čemu to bylo dříve?</h2>
+
+
+
+<p class="wp-block-paragraph">Původní skript si můžete stále prohlédnout na originální adrese <a href="https://iancoleman.io/slip39/">https://iancoleman.io/slip39/</a> a git repozitář na <a href="https://github.com/iancoleman/slip39">https://github.com/iancoleman/slip39</a>. Je to interpretace toho, co se děje v Trezoru při inicializaci zařízení. Tvorba určitého množství slov, známých jako seed, ze kterého je pak možné obnovit Trezor a přístup ke všem bitcoinovým adresám a prostředkům na nich. Vše právě podle protokolu zvaného SLIP39. Jakým prostředkům? Na tom až tak nezáleží, může to být Bitcoin, může to být Ethereum, může to být Solana, může to být bezpočet kryptoměn, o kterých nikdo z nás asi nikdy neslyšel a nikdy neuslyší. Tohle prostě není pro funkci dle SLIP39 podstatné. Jde o to, že je to jakýsi základ, ze kterého je pak možné odvodit privátní klíče k účtům kryptoměn, tedy ty, které opravňují k manipulaci s prostředky na peněžence i k získání veřejné adresy, té, pomocí které prostředky přijmete. Ke kolika adresám? No k bezpočtu. Každý klíč se počítá ze seedu a pořadového čísla, takže stačí to číslo zvyšovat a ze seedu máte prakticky neomezené množství adres té které kryptoměny. Jeden seed, neomezeně adres, a i tu tisící spočítáte přímo, bez všech předchozích.</p>
+
+
+
+<p class="wp-block-paragraph">Další zajímavou možností je <strong>Shamir backup</strong>, způsob, jak stanovit celkový počet podílů a jejich množství nutné pro rozšifrování tajemství. Zní to dost nekonkrétně, já vím, ale z příkladu to snad bude jasnější. Stanovíte si například, že existují 4 podíly, ty dáte 4 různým lidem, či je ukryjete na 4 různá místa. K rozšifrování tajemství jsou pak zapotřebí 3 z nich. Tedy když se 1 ztratí, kterýkoliv z nich… není to problém a tajemství rozšifrujete. Pokud máte ale jen 2, nikam se nedostanete. To byl příklad 3 ze 4. Počty si volíte sami, v online nástroji ale může být podílů nejvýš 16. Mohou to být 2 ze 3, mohou to být 3 ze 3. Může to být 10 z 16. Shamir backupu se ale dále už budu věnovat jen okrajově, většiny změn, které jsem dělal, se totiž netýká.</p>
+
+
+
+<h2 class="wp-block-heading">Tak co je jinak? A proč změny?</h2>
+
+
+
+<p class="wp-block-paragraph">Ve zkratce: Uvidíte tajné části. To samé, co počítal původní skript neveřejně, tady uvidíte a budete moct i měnit. Pomůže vám to lépe pochopit fungování SLIP39. Má to i nevýhody, můžete i snížit bezpečnost tím, že snížíte množství entropie. Detailně to bude rozepsané níže, ve zkratce: náhodný základ pro hash (otisk) je bezpečnější než vymyšlený a delší náhodný základ je bezpečnější než kratší náhodný. Nějaká náhodná data jsou bezpečnější než žádná náhodná data.</p>
+
+
+
+<p class="wp-block-paragraph">Jde o 2 různé, na sobě nezávislé věci, popíšeme si je postupně:</p>
+
+
+
+<ol class="wp-block-list">
+<li>Původní skript totiž něco počítá tajně. Když si zkusíte opakovaně zadat stejný &#8222;<strong>Master Secret</strong>&#8222;, pokaždé vyjdou jiná slova. Proč se to děje? Do výpočtu vstupuje ještě skrytá náhoda. Vždy je to Identifier, konkrétně dvě dvojice číslic v šestnáctkové soustavě. Zapsáno v hex jde o rozsah [00, 00] &#8211; [7F, FF]. Pro přesnější představu, jak velký je to rozsah, si to dejme do desítkové soustavy, tam jde o čísla v rozmezí 0 až 32 767. Tedy 32 768 možností. Pokud je k obnově potřeba víc než jeden podíl (Threshold 2 nebo víc), přidávají se k němu ještě další, mnohem delší náhodná čísla.<br><br><strong>Takže je to zbytečné?</strong><br>To ani tak ne, určitě to není zbytečné. Chápu, že může vzniknout takový dojem, ale bylo by to nešťastné. Identifier označuje podíly, které patří k sobě, aby se nepomíchaly s podíly z jiné zálohy. Další náhodná čísla už chrání přímo uživatele. Jedno z nich najdete v nástroji pod názvem Digest Key. Kdyby ho útočník znal a měl o jeden podíl méně, než je práh, šlo by u 128bitového základu (20 slov) 12 ze 16 bajtů zašifrovaného tajemství přečíst přímo, zbylé 4 bajty by šly dohledat hrubou silou (2³² možností). O správnosti by ho informoval odpovídající kontrolní součet. U 256bitového základu (33 slov) by to bylo 28 z 32 bajtů, delší základ tedy nepomůže. A pokud byste navíc nepoužili passphrase, už by tajemství nic nechránilo.<br>Ani tahle čísla ale nenahradí náhodu v samotném &#8222;Master Secret&#8220;. Do něj musí dostatečné množství entropie vnést buď uživatel, anebo generátor náhody. Případně se dá obojí zkombinovat.<br><br>Náhodné bity mají svůj význam, nechci říct, ba ani naznačit, že nemají. Celý důvod, proč dělám tuto změnu, je jiný. Pokud chcete pochopit, co se děje v pozadí, je lepší, pokud se nedějí nějaké tajné výpočty s náhodnými čísly. Když víte, co se děje, pochopíte funkci. Výpočet by mohl působit nedeterministicky, to by ovšem bylo mylné zdání, je zcela deterministický, pokud vám nikdo netají vstup z generátoru náhodných čísel.<br><br><strong>Šlo by tedy například připojit čísla z generátoru náhody a uložit si je jako součást &#8222;Master Secret&#8220;, třeba na konec, a mít tak uložená přesně všechna vstupní data a dostávat vždy stejná slova jako výstupní data?</strong><br>Uložit si je skutečně můžete, nic tím nepoškodíte nebo tak něco, nesnižujete bezpečnost výpočtu či něco takového. Jen si je zapište zvlášť, vedle &#8222;Master Secret&#8220;, ne jako jeho součást. Kdybyste je připojili na konec, vznikl by jiný &#8222;Master Secret&#8220;, a tedy i jiná peněženka. Chraňte je stejně pečlivě jako &#8222;Master Secret&#8220;. A aby vyšla stejná slova, musí být stejná i passphrase a ostatní nastavení (Total Shares, Threshold, Extendable Backup a Iteration Exponent).<br><strong><br>Proč ale ukládat / zapisovat i výstup z generátoru náhody? Potřebuji vždy přesně stejná slova?</strong><br>Ne, přesně ta samá slova nejsou potřeba, což si můžete vyzkoušet v následující části &#8222;Combine&#8220;, z různých slov dostanete se stejnou passphrase stejný &#8222;Master Secret&#8220; a ten je oním klíčovým údajem, ze kterého se všechno další počítá. FIDO2, GPG klíče, SSH klíče… zní to zajímavě? Připravuji další článek, kde detailně popíšu, jak využít Trezor k těmto účelům.<br><br>Opakovaným klikáním na &#8222;New random values&#8220; tedy střídáte různá slova. Když je Threshold 1, máte výše zmíněných 32 768 možností, a pokud necháte zapnutý Extendable Backup, mění se jen první dvě a poslední tři slova. S vyšším prahem je možností nepředstavitelně víc a mění se skoro všechna slova. Může se to hodit například při snaze mít slova, která se snáze zapamatují.<br></li>
+
+
+
+<li><strong>Základ (base) pro hashovací funkci sha-256</strong>. Věc označená jako &#8222;Master Secret&#8220; je v tomto nástroji ve skutečnosti část hashe (otisku) typu sha256. V případě použití volby 256 bits (tedy když chcete vytvořit 33 slov) hash oříznutý není, používáte ho přesně celý, nijak nezměněný.<br><br>A jak jistě víte, hash se česky někdy nazývá otisk, ze zjevného důvodu: je to reprezentace nějakých dat. Otisk musí být otiskem něčeho. A to je to, co zadáváte do pole zvaného &#8222;Base Text&#8220;. Chcete vygenerovat hash písmena &#8222;a&#8220;? Není problém, vyjde přesně 256 bitů dlouhé číslo (běžně se zapisuje v hexadecimální soustavě jako 64 znaků). Chcete otisk odstavce z knihy? Znovu vyjde stejně dlouhé číslo. A co třeba otisk všech textů z Wikipedie? Pořád bude hash stejně dlouhý.<br><br>Z toho můžete poznat, že nejde o komprimaci, nejde o šifrování, je to destruktivní proces. Každému textu odpovídá přesně 1, vždy stejný hash. Ale každému 1 hashi odpovídá neomezené množství textů, ze kterých mohl vzniknout. Tedy z hashe původní text nespočítáte, ale můžete takzvaně &#8222;hledat vzor&#8220;, tedy zkoušet texty jeden po druhém, dokud některý z nich nedá hledaný hash. (Kolize je něco jiného, to jsou dva libovolné texty se stejným hashem.) Jak moc je takové hledání složité? Nesmírně. Možných hashů je 2²⁵⁶, to je číslo se 78 číslicemi. Nemáme dnes technické prostředky, jak vzor najít v řádu délky lidského života. Nejspíš to nezmění ani kvantové počítače. Ty dnešní jsou na takový úkol příliš slabé a i dostatečně výkonný by podle dnešních znalostí potřeboval asi 2¹²⁸ kroků, což je pořád mimo reálné možnosti. Těžko dnes předpovědět, co přinese budoucnost, ale víc než hashe typu sha256 jsou ohrožené podpisy, které používá třeba Bitcoin. Ty by dostatečně výkonný kvantový počítač prolomit dokázal. Z toho všeho je ale jedna výjimka: text, který se dá uhodnout, najde útočník i na běžném počítači. Jde to totiž jinou cestou: předem spočítat hashe všech existujících slov a krátkých kombinací znaků a pak v nich daný otisk jen vyhledat. Takovým souborům se říká lookup tables a pro zajímavost existuje i takový, který obsahuje všechna slova z Wikipedie ve všech jazycích. Pokud byste tedy jako base text použili jedno existující slovo, útočník ho najde okamžitě.<br><br><strong>Není to ale nebezpečné? Celá ta možnost se zadáním base textu, ze kterého se generuje hash, měla by tam být?</strong> Tohle je skutečně něco navíc, původní SLIP39 online skript nic takového neměl a &#8222;Master Secret&#8220; rovnou náhodně vygeneroval. Podobný krok ale dělá i Trezor, ten hashuje náhodná data ze zařízení a z počítače. A nebezpečné to být může, špatným base textem můžete nadělat velké škody… nikdy nepoužívejte krátký ani vymyšlený base text! Z písmene &#8222;a&#8220; vznikne nějaký hash a slova pro vaše zařízení podporující SLIP39, ale dokázal by někdo odhadnout, že jste použili zrovna písmeno &#8222;a&#8220;? Rozhodně. Proto vám online nástroj vypisuje červené varování při vkládání příliš krátkého textu. Pozor, hlídá ale jen délku. Citát, věta nebo vymyšlené heslo jsou špatná volba, i když jsou dlouhé a varování se neobjeví. Text musí být náhodný, použijte třeba 50 hodů kostkou pro 128 bitů a 100 hodů pro 256 bitů, nebo si náhodný text nechte vygenerovat tlačítkem.</li>
+</ol>
+
+
+
+<h3 class="wp-block-heading">Ještě nějaké změny?</h3>
+
+
+
+<p class="wp-block-paragraph">Pak jsou tam jen drobnosti, checkboxy &#8222;Create shares in the extendable format&#8220; a &#8222;Checked is 1 (20000 iterations of PBKDF2), unchecked is 0 (10000)&#8220;. Formát extendable přibyl do specifikace až po vzniku původního skriptu. Nastavení počtu iterací v ní bylo už dřív, jen původní skript používal hodnotu 0, zatímco Trezor používá 1. Pokud chcete výstup odpovídající nejnovější specifikaci a současnému Trezoru, nechte je zaškrtnuté, pokud chcete výstup odpovídající původnímu skriptu, jejich zaškrtnutí zrušte.</p>
+
+
+
+<p class="wp-block-paragraph">A grafy, pro vizuální představu reprezentace čísel. Nejde o nic, co by se týkalo výpočtu samotného, jen to pomůže pro vysvětlení toho, co které slovo znamená, k čemu slouží a jaké číslo reprezentuje.</p>
+
+
+
+<p class="wp-block-paragraph">Rozhodně si zkuste otevřít část &#8222;What the Words Contain&#8220; a klikat na tlačítko &#8222;New random values&#8220;. Pochopíte, proč různá slova mohou obsahovat ten stejný &#8222;Master Secret&#8220;.</p>
+
+
+
+<pre class="wp-block-code"><code>https:&#47;&#47;iiic.dev/slip39</code></pre>
+
+
+
+<p class="wp-block-paragraph">Teď nezbytná část o bezpečnosti, protože více možností vám také umožní udělat více chyb. Není těžké se jim vyhnout, pravděpodobně už teď víte vše potřebné, ale protože je to tak důležité, raději si pročtěte i následující část. Bezpečnost neradno podcenit.</p>
+
+
+
+<h2 class="wp-block-heading">Ohledně bezpečnosti!</h2>
+
+
+
+<p class="wp-block-paragraph">Tento online nástroj nemá být náhradou hardwarového zařízení používajícího SLIP39, jako je třeba <strong>Trezor</strong> nebo <strong>Keystone</strong>, ani softwarových peněženek jako <strong>Rabby, Sparrow, Electrum, BlueWallet</strong> nebo <strong>Wasabi</strong>.</p>
+
+
+
+<p class="wp-block-paragraph">Skutečná slova, passphrase ani &#8222;Master Secret&#8220; nezadávejte do online stránky. Pokud už musíte, stáhněte si nástroj ze <a href="https://github.com/iiic/slip39/tree/master/dist">složky dist v repozitáři</a> a otevřete ho na počítači bez internetu, funguje tam stejně.</p>
+
+
+
+<h3 class="wp-block-heading">Je váš počítač bezpečný?</h3>
+
+
+
+<p class="wp-block-paragraph">V tomto smyslu především jeho operační systém. Neobsahuje nějaký malware, špionážní nástroje, trojské koně či jen software s bezpečnostními chybami, které je možné zneužít k získání dat a jejich přenosu po internetu směrem k útočníkovi?</p>
+
+
+
+<p class="wp-block-paragraph">To může říct málokdo, a jestli ano, do jaké míry je to spíše víra než znalost?</p>
+
+
+
+<p class="wp-block-paragraph">To vůbec není jednoduchá problematika.</p>
+
+
+
+<h3 class="wp-block-heading">Online nástroj / skript pracuje v prohlížeči, je váš prohlížeč bezpečný?</h3>
+
+
+
+<p class="wp-block-paragraph">Pokud je tedy, řekněme, bezpečný váš OS, musí být bezpečný i váš prohlížeč. Tady je to o něco snazší, napřed ověříme autenticitu samotného prohlížeče, tedy že ho podepsal jeho autor a od té doby ho nikdo nezměnil.</p>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Pro Windows</summary>
+<p class="wp-block-paragraph">Chrome:</p>
+
+
+
+<p class="wp-block-paragraph"><code>Get-AuthenticodeSignature "C:\Program Files\Google\Chrome\Application\chrome.exe"</code></p>
+
+
+
+<p class="wp-block-paragraph">Firefox:</p>
+
+
+
+<p class="wp-block-paragraph"> <code>Get-AuthenticodeSignature "C:\Program Files\Mozilla Firefox\firefox.exe"</code></p>
+
+
+
+<p class="wp-block-paragraph">Jak si můžete všimnout, tímto způsobem otestujete libovolný prohlížeč, jen musíte nastavit cestu k jeho spustitelnému souboru.</p>
+
+
+
+<p class="wp-block-paragraph">Výsledek <code>Valid</code> znamená, že je podpis platný a soubor od podepsání nikdo nezměnil. Ještě zkontrolujte, kdo ho podepsal, u Firefoxu to má být Mozilla Corporation, u Chrome Google LLC:</p>
+
+
+
+<p class="wp-block-paragraph"><code>(Get-AuthenticodeSignature "C:\Program Files\Mozilla Firefox\firefox.exe").SignerCertificate.Subject</code></p>
+
+
+
+<p class="wp-block-paragraph">Test včetně knihoven (dll), pokud nevypíše nic, je výsledek v pořádku. Ostatní soubory ani rozšíření prohlížeče ale nekontroluje:</p>
+
+
+
+<pre class="wp-block-code"><code>Get-ChildItem "C:\Program Files\Mozilla Firefox" -Include *.exe,*.dll -Recurse | Get-AuthenticodeSignature | Where-Object {$_.Status -ne "Valid"}</code></pre>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Pro Linux</summary>
+<p class="wp-block-paragraph">Na Linuxu se nepodepisují jednotlivé programy, ale balíčky nebo celý repozitář. Podpis ověří správce balíčků při instalaci z repozitáře a vy pak zkontrolujete, že se od té doby žádný soubor prohlížeče nezměnil. Pokud příkaz nevypíše nic, je výsledek v pořádku. Změněný soubor poznáte podle číslice 5 na třetím místě řádku, chybějící podle slova <code>missing</code>.</p>
+
+
+
+<p class="wp-block-paragraph">Chrome:</p>
+
+
+
+<p class="wp-block-paragraph">Debian, Ubuntu, Mint: <code>dpkg --verify google-chrome-stable</code><br>Fedora, openSUSE: <code>rpm --verify google-chrome-stable</code></p>
+
+
+
+<p class="wp-block-paragraph">Firefox:</p>
+
+
+
+<p class="wp-block-paragraph">Debian: <code>dpkg --verify firefox-esr</code><br>Mint: <code>dpkg --verify firefox</code><br>Fedora: <code>rpm --verify firefox</code><br>openSUSE: <code>rpm --verify MozillaFirefox</code></p>
+
+
+
+<p class="wp-block-paragraph">V Ubuntu je Firefox ve výchozím stavu snap. Balíček <code>firefox</code> tam na něj jen odkazuje, takže by <code>dpkg</code> nic neodhalil. Místo toho spočítejte otisk souboru se snapem a najděte k němu podepsaný záznam:</p>
+
+
+
+<pre class="wp-block-code"><code>snap known snap-revision snap-sha3-384=$(sudo snap info --verbose /var/lib/snapd/snaps/firefox_$(readlink /snap/firefox/current).snap | awk '/^sha3-384/ {print $2}')</code></pre>
+
+
+
+<p class="wp-block-paragraph">Tady je to naopak, v pořádku je, když se záznam vypíše (začíná <code>type: snap-revision</code>). Když se nevypíše nic, soubor žádnému podepsanému vydání neodpovídá.</p>
+
+
+
+<p class="wp-block-paragraph">Kontrolní součty, se kterými <code>dpkg</code> a <code>rpm</code> soubory porovnávají, jsou uložené ve stejném počítači. Kdo ho ovládl, mohl je tedy přepsat taky. Jistější je prohlížeč přeinstalovat z repozitáře, podpis se přitom ověří znovu: <code>sudo apt install --reinstall google-chrome-stable</code>, ve Fedoře <code>sudo dnf reinstall google-chrome-stable</code>.</p>
+
+
+
+<p class="wp-block-paragraph">Jiný prohlížeč otestujete stejně, jen změníte název balíčku. Rozšíření prohlížeče se ale takhle nezkontrolují.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Pro Apple Mac</summary>
+<p class="wp-block-paragraph">Na Macu je podepsaná celá aplikace včetně knihoven a ostatních souborů, stačí tedy jeden příkaz.</p>
+
+
+
+<p class="wp-block-paragraph">Chrome:</p>
+
+
+
+<p class="wp-block-paragraph"><code>codesign --verify --deep --strict --verbose=2 "/Applications/Google Chrome.app"</code></p>
+
+
+
+<p class="wp-block-paragraph">Firefox:</p>
+
+
+
+<p class="wp-block-paragraph"><code>codesign --verify --deep --strict --verbose=2 "/Applications/Firefox.app"</code></p>
+
+
+
+<p class="wp-block-paragraph">Safari:</p>
+
+
+
+<p class="wp-block-paragraph"><code>codesign --verify --deep --verbose=2 -R '=anchor apple' "/Applications/Safari.app"</code></p>
+
+
+
+<p class="wp-block-paragraph">V pořádku je, když se vypíše <code>valid on disk</code> a <code>satisfies its Designated Requirement</code>. U Safari, které je součástí systému, má být navíc i <code>explicit requirement satisfied</code>, tedy že ho podepsal přímo Apple.</p>
+
+
+
+<p class="wp-block-paragraph">U ostatních ještě zkontrolujte, kdo je podepsal. Na prvním řádku <code>Authority</code> má být u Firefoxu Mozilla Corporation (43AQ936H96), u Chrome Google LLC (EQHXZ8M8AV):</p>
+
+
+
+<p class="wp-block-paragraph"><code>codesign --display --verbose=2 "/Applications/Firefox.app"</code></p>
+
+
+
+<p class="wp-block-paragraph">Jiný prohlížeč otestujete stejně, jen změníte cestu k aplikaci. Rozšíření prohlížeče se ale takhle nezkontrolují.</p>
+</details>
+
+
+
+<h3 class="wp-block-heading">Pomůže anonymní okno a odpojení od internetu?</h3>
+
+
+
+<p class="wp-block-paragraph">Pomůže, a hodně. Každé ale chrání před něčím jiným, proto má smysl použít obojí najednou.</p>
+
+
+
+<ul class="wp-block-list">
+<li><strong>Anonymní okno</strong> se otevře bez rozšíření (pluginů). Rozšíření s přístupem ke všem webům si může přečíst všechno, co do stránky napíšete, v anonymním okně se ale spustí jen to, kterému jste to sami povolili. Okno navíc začíná s prázdným úložištěm, a když zavřete všechna anonymní okna, prohlížeč smaže i to, co si v nich stránky uložily.</li>
+
+
+
+<li><strong>Odpojení od internetu</strong> zabrání tomu, aby stránka, rozšíření nebo jiný program vaše data rovnou odeslaly. Mohou si je ale schovat a odeslat, až se počítač zase připojí. Stránce v tom zabrání právě anonymní okno, které po sobě uklidí.</li>
+</ul>
+
+
+
+<p class="wp-block-paragraph">Obojí dohromady může vypadat třeba takhle:</p>
+
+
+
+<ol class="wp-block-list">
+<li>Dokud jste připojení, stáhněte si nástroj ze <a href="https://github.com/iiic/slip39/tree/master/dist">složky dist v repozitáři</a>.</li>
+
+
+
+<li>Vypněte Wi-Fi a vytáhněte síťový kabel, případně vypněte i mobilní data.</li>
+
+
+
+<li>Otevřete nové anonymní okno. V Chrome a Edge je to Ctrl + Shift + N (Edge mu říká InPrivate), ve Firefoxu Ctrl + Shift + P, na Macu použijte místo Ctrl klávesu Cmd. Safari má Cmd + Shift + N.</li>
+
+
+
+<li>Stažený soubor do okna přetáhněte myší. Dvojklik by ho nejspíš otevřel v obyčejném okně, tedy i s rozšířeními.</li>
+
+
+
+<li>Až budete hotoví, zkontrolujte úložiště (návod je níž) a zavřete celý prohlížeč. Pokud jste slova kopírovali, zkopírujte nakonec nějaký jiný text, ať nezůstanou ve schránce, a smažte i historii schránky, jestli ji máte zapnutou.</li>
+
+
+
+<li>Teprve potom počítač zase připojte.</li>
+</ol>
+
+
+
+<p class="wp-block-paragraph">Jestli se některé rozšíření smí spustit i v anonymním okně, poznáte v jeho nastavení. V Chrome se ta volba jmenuje &#8222;Povolit v anonymním režimu&#8220;, v Edge &#8222;Povolit v režimu InPrivate&#8220;, ve Firefoxu &#8222;Povolit v anonymních oknech&#8220; a v Safari &#8222;Povolit při anonymním prohlížení&#8220;. Než začnete, raději ji všude vypněte.</p>
+
+
+
+<p class="wp-block-paragraph">Proti škodlivému programu přímo v počítači to nepomůže. Ten dál vidí, co píšete a co máte na obrazovce, a na připojení si klidně počká. Nejjistější je proto počítač, který už k internetu nikdy nepřipojíte, nebo systém spuštěný z flashky, který po vypnutí všechno zapomene, třeba <a href="https://tails.net/">Tails</a>.</p>
+
+
+
+<h3 class="wp-block-heading">Neuložila si stránka něco do prohlížeče?</h3>
+
+
+
+<p class="wp-block-paragraph">Podvržená kopie nástroje by si i bez internetu mohla vaše data uložit v prohlížeči a odeslat je, až ji příště otevřete s připojením. Schovat se dají na několik míst:</p>
+
+
+
+<ul class="wp-block-list">
+<li><strong>Cookies</strong>: krátké texty, které prohlížeč sám přikládá ke každému požadavku na server.</li>
+
+
+
+<li><strong>Local Storage</strong> (Místní úložiště): texty, které v prohlížeči zůstanou i po jeho zavření.</li>
+
+
+
+<li><strong>Session Storage</strong> (Úložiště relace): totéž, ale jen do zavření panelu.</li>
+
+
+
+<li><strong>IndexedDB</strong> (Indexovaná databáze): celá databáze, do které se vejdou i velké soubory.</li>
+
+
+
+<li><strong>Cache Storage</strong> (Úložiště mezipaměti): místo pro kopie stránek a souborů, uložit se tam ale dá cokoliv.</li>
+</ul>
+
+
+
+<figure class="wp-block-image size-full"><img decoding="async" width="897" height="396" src="https://iiic.dev/wp-content/uploads/2027/01/Snimek-obrazovky-2027-01-02-181609.png" alt="" class="wp-image-928" srcset="https://iiic.dev/wp-content/uploads/2027/01/Snimek-obrazovky-2027-01-02-181609.png 897w, https://iiic.dev/wp-content/uploads/2027/01/Snimek-obrazovky-2027-01-02-181609-300x132.png 300w, https://iiic.dev/wp-content/uploads/2027/01/Snimek-obrazovky-2027-01-02-181609-768x339.png 768w" sizes="(max-width: 897px) 100vw, 897px" /></figure>
+
+
+
+<p class="wp-block-paragraph">Všechna tahle místa najdete v nástrojích pro vývojáře, v části Úložiště. Otevřete je až po použití nástroje SLIP39 a ve stejném okně, protože obyčejné a anonymní okno mají každé svoje úložiště. Nástroj SLIP39 si neukládá nic, všude tedy musí být prázdno. Kdyby tam něco bylo, zavřete celý prohlížeč, tím se obsah anonymního okna smaže, a ten soubor už nepoužívejte.</p>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Pro Chrome a Edge</summary>
+<p class="wp-block-paragraph">Stiskněte F12 (na Macu Cmd + Option + I) a nahoře vyberte Application, v češtině Aplikace. Pokud ji nevidíte, schovává se pod dvojitou šipkou. Vlevo v části Storage (Úložiště) najdete všech pět míst.</p>
+
+
+
+<p class="wp-block-paragraph">Local storage, Session storage a Cookies rozklikněte a vyberte položku pod nimi, u souboru z disku začíná na <code>file://</code>. Tabulka vpravo musí být prázdná. Pod IndexedDB a Cache storage nesmí být žádná položka.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Pro Firefox</summary>
+<p class="wp-block-paragraph">Stiskněte Shift + F9 (na Macu Cmd + Option + I) a otevřete záložku Úložiště. Vlevo rozklikněte Cookies, Místní úložiště a Session Storage a u každého vyberte adresu souboru. Vpravo má být napsáno &#8222;Pro vybraného hostitele nejsou k dispozici žádné údaje&#8220;.</p>
+
+
+
+<p class="wp-block-paragraph">U Úložiště mezipaměti tahle hláška nestačí, objeví se i ve chvíli, kdy tam něco je. Důležité je, aby pod adresou souboru nebyla žádná složka.</p>
+
+
+
+<p class="wp-block-paragraph">Indexovanou databázi ukazuje Firefox v anonymním okně a u souborů otevřených z disku prázdnou, i když v ní data jsou (ověřeno ve verzi 162). Zeptejte se na ni proto v záložce Konzole:</p>
+
+
+
+<p class="wp-block-paragraph"><code>await indexedDB.databases()</code></p>
+
+
+
+<p class="wp-block-paragraph">Správná odpověď je <code>Array []</code>, tedy prázdný seznam. Příkaz raději opište, vkládání do konzole Firefox napoprvé blokuje.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Pro Safari</summary>
+<p class="wp-block-paragraph">Nejdřív v Safari &gt; Nastavení &gt; Pokročilé zapněte volbu &#8222;Zobrazovat funkce pro webové vývojáře&#8220;. Pak stiskněte Cmd + Option + I a otevřete záložku s úložištěm, anglicky Storage. Cookies, Local Storage, Session Storage ani Indexed Databases nesmí nic obsahovat.</p>
+
+
+
+<p class="wp-block-paragraph">Cache Storage v ní Safari neukazuje, tam se musíte spolehnout na to, že se smaže po zavření okna.</p>
+</details>
+
+
+
+<p class="wp-block-paragraph">Prázdné úložiště ale ještě není důkaz, že je všechno v pořádku. Vidíte v něm jen to, co si uložila stránka. Rozšíření a ostatní programy mají úložiště vlastní. Kontrolu proto berte jako pojistku, důležitější je na konci prohlížeč opravdu zavřít. Smaže se tím i to, co jste v anonymním okně přehlédli.</p>
+
+
+
+<h3 class="wp-block-heading">To je sousta problémů, není rychlejší a snazší řešení bezpečnosti?</h3>
+
+
+
+<p class="wp-block-paragraph">Je to tak, všechno je dost komplikované, ale dá se to zjednodušit, spolehlivou bezpečnost vám zařídí počítač který odpojíte od internetu, provedete potřebné úkoly a pak kompletně smažete či zformátujete všechny disky. Kde není připojení k internetu a nezůstala žádná stopa, tam máte jistotu.</p>
+
+
+
+<h2 class="wp-block-heading">Nastavení</h2>
+
+
+
+<p class="wp-block-paragraph">Formát slov (volby Extendable Backup a Iteration Exponent) je ve výchozím stavu nastavený tak, aby se skript choval jako nejnovější Trezor. Tedy nejnovější v tomto případě znamená aktualizovaný software / firmware. Ne nutně Trezor Safe 7. Trezor Safe 3 vám udělá stejnou službu. Délku &#8222;Master Secret&#8220;, passphrase a počty podílů si nastavíte podle sebe.</p>
+
+
+
+<h2 class="wp-block-heading">Dokumentace</h2>
+
+
+
+<p class="wp-block-paragraph">Žádná není součástí repozitáře tohoto nástroje, standard je popsaný ve svém vlastním repozitáři na adrese <a href="https://github.com/satoshilabs/slips/blob/master/slip-0039.md">https://github.com/satoshilabs/slips/blob/master/slip-0039.md</a></p>
+
+
+
+<h2 class="wp-block-heading">Časté dotazy</h2>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Je nástroj zdarma?</summary>
+<p class="wp-block-paragraph">Ano. Je pod licencí MIT, můžete ho tedy používat, upravovat i šířit, a to i v komerčních projektech. Stačí k němu vždy přiložit text licence. Záruku žádnou nemá.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Odesílá nástroj někam, co do něj zadám?</summary>
+<p class="wp-block-paragraph">Ne. Všechno počítá přímo váš prohlížeč, nástroj nic neodesílá ani neukládá. Obsah online stránky ale může přečíst i odeslat jiný software v počítači, třeba rozšíření prohlížeče nebo antivirus či VPN s ochranou webu. I proto skutečná slova do online stránky nepatří, viz část o bezpečnosti výše.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Budou slova fungovat v Trezoru a v jiných peněženkách?</summary>
+<p class="wp-block-paragraph">Ano, pokud umí SLIP39. Z Trezorů to jsou Safe 3, Safe 5, Safe 7 a Model T, z ostatních třeba Keystone, Rabby, Electrum, Sparrow, BlueWallet a Wasabi. Formát extendable zvládne Trezor od firmwaru 2.7.2. Pro starší firmware a pro peněženky, které tento formát neznají, volbu Extendable Backup vypněte. Aktuální seznam najdete v <a href="https://trezor.io/guides/backups-recovery/general-standards/slip39-faqs">nápovědě Trezoru</a>.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Stačí 20 slov, nebo je lepší 33?</summary>
+<p class="wp-block-paragraph">20 slov stačí. Odpovídá to 128 bitům a tolik náhodných bitů neuhodne žádný dnešní počítač. 33 slov (256 bitů) je jen větší rezerva za cenu delšího opisování. Důležitější než délka je, aby byl základ opravdu náhodný.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Dá se na SLIP39 převést peněženka s 12 nebo 24 slovy?</summary>
+<p class="wp-block-paragraph">Ta slova patří k jinému standardu, BIP39. Převod je technicky možný, ale nedoporučuje se: každý podíl by měl 59 slov a původní slova by platila dál. Lepší je vytvořit novou peněženku se SLIP39 a prostředky na ni převést. Opačný převod, ze SLIP39 na BIP39, možný není.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Mohou být slova nebo passphrase česky?</summary>
+<p class="wp-block-paragraph">Slova ne, standard má jediný seznam 1024 anglických slov a překlady nepodporuje. Passphrase ano, ale bez háčků a čárek. Povolená jsou jen písmena bez diakritiky, číslice, mezera a běžné symboly, na jiný znak vás nástroj upozorní.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Co když někdo najde jeden z mých podílů?</summary>
+<p class="wp-block-paragraph">Záleží na prahu (Threshold). Když je 2 nebo vyšší, jeden podíl mu nestačí a o &#8222;Master Secret&#8220; se z něj nic nedozví. Přesto si raději vytvořte nové podíly a zbylé staré zničte, jinak by platily dál. Když je práh 1, stačí k obnově jediný podíl a chrání vás už jen passphrase. V tom případě přesuňte prostředky na novou peněženku co nejdřív.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Dá se zjistit zapomenutá passphrase?</summary>
+<p class="wp-block-paragraph">Ne. Nástroj ani Trezor špatnou passphrase nepozná, každá totiž dá nějaký platný &#8222;Master Secret&#8220;, jen pokaždé jiný. Zbývá zkoušet možnosti, dokud nevyjde adresa, kterou znáte. Passphrase si proto zapište a uložte odděleně od slov.</p>
+</details>
+
+
+
+<details class="wp-block-details is-layout-flow wp-block-details-is-layout-flow"><summary>Jak přejít ze starší verze nebo z původního skriptu?</summary>
+<p class="wp-block-paragraph">Staženou verzi jen nahraďte novým souborem. Nástroj si nic neukládá, není tedy co převádět. Slova vytvořená dříve, i ta z původního skriptu, přečte část &#8222;Combine&#8220;.</p>
+</details>
+
+
+
+<section class="wp-block-group"><div class="wp-block-group__inner-container is-layout-flow wp-block-group-is-layout-flow">
+<p class="wp-block-paragraph"><strong>Našli jste chybu?</strong> Ozvěte se prosím komentářem tady pod článkem nebo založením issue na GitHubu <a href="https://github.com/iiic/slip39/issues">https://github.com/iiic/slip39/issues</a></p>
+</div></section>
+
+
+
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+
+
+
+<h3 class="wp-block-heading">Licence</h3>
+
+
+
+<p class="wp-block-paragraph">I tento skript zachovává licenci toho, ze kterého vycházel, tedy <code>MIT</code>, jejíž celé znění můžete najít v samotném repozitáři.</p>
+]]></content:encoded>
+<wfw:commentRss>https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/feed/index.xml</wfw:commentRss>
+<slash:comments>0</slash:comments>
+<podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
+<podcast:socialInteract protocol="activitypub" uri="https://iiic.dev/activitypub/objects/904.json" accountId="@ic@iiic.dev" accountUrl="https://iiic.dev/"/>
+<podcast:image href="https://iiic.dev/wp-content/uploads/2027/01/slip39-online-tool-logo-1024x576.png" alt="nová verze online nástroje na simulaci SLIP39" aspect-ratio="16/9" width="1024" height="576" type="image/png"/>
+</item>
 <item>
 <title>🐔 BRUSEL UŽ NÁM MLUVÍ I DO TOHO, CO SMÍ SEŽRAT SLEPICE!</title>
 <link>https://iiic.dev/brusel-uz-nam-mluvi-i-do-toho-co-smi-sezrat-slepice/</link>
@@ -291,7 +791,7 @@ xmlns:podcast="https://podcastindex.org/namespace/1.0">
 <p class="wp-block-paragraph">Install the extension from <a href="https://addons.mozilla.org/cs/firefox/addon/declarative-net-request/">Mozilla Add-ons</a>. To make rules work, open the extension&#8217;s Settings and choose <strong>Allow request modification</strong>. Firefox then asks you to grant access to websites; without that permission, the browser cannot apply the rules. Grant it only if you are comfortable with the extension&#8217;s requested access.</p>
 
 
-<figure class="wp-block-image size-full"><img fetchpriority="high" decoding="async" width="700" height="929" src="https://iiic.dev/wp-content/uploads/2026/12/onboarding.png" alt="Welcome page introducing Declarative Net Request and its required request-modification permission." class="wp-image-535"/><figcaption class="wp-element-caption">The onboarding guide explains how to grant the permission needed for rules to apply.</figcaption></figure>
+<figure class="wp-block-image size-full"><img decoding="async" width="700" height="929" src="https://iiic.dev/wp-content/uploads/2026/12/onboarding.png" alt="Welcome page introducing Declarative Net Request and its required request-modification permission." class="wp-image-535"/><figcaption class="wp-element-caption">The onboarding guide explains how to grant the permission needed for rules to apply.</figcaption></figure>
 
 
 <p class="wp-block-paragraph">Review the supplied rules in Settings before relying on them. Some defaults are enabled, including rules for common tracking parameters and a list of domains; other rules are available to enable. The project notes that uncommon privacy-preference headers may make a browser easier to identify. Rules can also change how a site works, so start cautiously and adjust a rule or add an exception if a page is affected.</p>
@@ -303,10 +803,10 @@ xmlns:podcast="https://podcastindex.org/namespace/1.0">
 <p class="wp-block-paragraph">The toolbar popup and sidebar show rules that target the active page. Depending on the rule and available permissions, you can temporarily suspend it, add the current domain to its exceptions, or review blocked parts of a page. A temporary suspension lasts one hour; an exception remains until you remove it in Settings.</p>
 
 
-<figure class="wp-block-image size-full"><img decoding="async" width="819" height="765" src="https://iiic.dev/wp-content/uploads/2026/12/snapshot-1.png" alt="Overview in the extension sidebar showing the rules that apply to the current page and the event log." class="wp-image-540"/><figcaption class="wp-element-caption">The sidebar brings together page-specific rules, quick actions and the rule event log.</figcaption></figure>
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="819" height="765" src="https://iiic.dev/wp-content/uploads/2026/12/snapshot-1.png" alt="Overview in the extension sidebar showing the rules that apply to the current page and the event log." class="wp-image-540"/><figcaption class="wp-element-caption">The sidebar brings together page-specific rules, quick actions and the rule event log.</figcaption></figure>
 
 
-<figure class="wp-block-image size-full"><img decoding="async" width="390" height="647" src="https://iiic.dev/wp-content/uploads/2026/12/popup-1.png" alt="Toolbar popup listing the rules that match the current page, with temporary suspension and exception controls." class="wp-image-538"/><figcaption class="wp-element-caption">The popup gives quick access to rules affecting the active page.</figcaption></figure>
+<figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="390" height="647" src="https://iiic.dev/wp-content/uploads/2026/12/popup-1.png" alt="Toolbar popup listing the rules that match the current page, with temporary suspension and exception controls." class="wp-image-538"/><figcaption class="wp-element-caption">The popup gives quick access to rules affecting the active page.</figcaption></figure>
 
 
 <figure class="wp-block-image size-full"><img loading="lazy" decoding="async" width="949" height="564" src="https://iiic.dev/wp-content/uploads/2026/12/sidebar.png" alt="Sidebar overview of rules matching the current page, with options to suspend a rule or add a domain exception." class="wp-image-539"/><figcaption class="wp-element-caption">The sidebar shows the same page-specific overview as the toolbar popup, with room for an event log.</figcaption></figure>
@@ -1192,182 +1692,6 @@ body {
 <slash:comments>0</slash:comments>
 <podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
 <podcast:socialInteract protocol="activitypub" uri="https://iiic.dev/activitypub/objects/285.json" accountId="@ic@iiic.dev" accountUrl="https://iiic.dev/"/>
-</item>
-<item>
-<title>Subresource integrity check u javascriptových modulů</title>
-<link>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/</link>
-<comments>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/#respond</comments>
-<dc:creator><![CDATA[ic]]></dc:creator>
-<pubDate>Wed, 08 Jan 2020 16:18:08 +0000</pubDate>
-<category><![CDATA[Články]]></category>
-<guid isPermaLink="false">https://iiic.dev/?p=280</guid>
-<description><![CDATA[Includováná v javascriptu: &#60;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&#62;&#60;/script&#62; &#60;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" crossorigin="anonymous"&#62;&#60;/script&#62; První řádek selže (kvůli špatnému subresource integrity integrity="sha256-bad-integrity"), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně. Jiná situace je ale u modulů: &#60;script type="module" src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&#62;&#60;/script&#62; (povšimněte si type="module") všechny myslitelné pokusy o vložení stejného souboru poté selžou: &#60;script [&#8230;]]]></description>
-<content:encoded><![CDATA[<p>Includováná v javascriptu:</p>
-<pre><code>&lt;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&gt;&lt;/script&gt;
-&lt;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" crossorigin="anonymous"&gt;&lt;/script&gt;
-</code></pre>
-<p>První řádek selže (kvůli špatnému subresource integrity <code>integrity="sha256-bad-integrity"</code>), ale 2. už projde (žádná kontrola integrity). Běžný javascript je možné načítat opakovaně.</p>
-<p>Jiná situace je ale u modulů:</p>
-<pre><code>&lt;script type="module" src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-bad-integrity" crossorigin="anonymous"&gt;&lt;/script&gt;
-</code></pre>
-<p>(povšimněte si <code>type="module"</code>)</p>
-<p>všechny myslitelné pokusy o vložení stejného souboru poté selžou:</p>
-<pre><code>&lt;script type="module" src="https://iiic.dev/js/modules/importWithIntegrity.mjs" crossorigin="anonymous"&gt;&lt;/script&gt;
-
-&lt;script src="https://iiic.dev/js/modules/importWithIntegrity.mjs" crossorigin="anonymous"&gt;&lt;/script&gt;
-</code></pre>
-<p>ať už v <code>head</code> či v <code>body</code>… pro tento účel je chování shodné:</p>
-<pre><code>&lt;script&gt;
-	const element = document.createElement( 'SCRIPT' );
-	element.src = "https://iiic.dev/js/modules/importWithIntegrity.mjs";
-	document.body.appendChild( element );
-&lt;/script&gt;
-
-&lt;script type="module"&gt;
-	const element = document.createElement( 'SCRIPT' );
-	element.src = "https://iiic.dev/js/modules/importWithIntegrity.mjs";
-	document.body.appendChild( element );
-&lt;/script&gt;
-
-&lt;script&gt;
-	import { importWithIntegrity } from 'https://iiic.dev/js/modules/importWithIntegrity.mjs';
-&lt;/script&gt;
-
-&lt;script type="module"&gt;
-	import { importWithIntegrity } from 'https://iiic.dev/js/modules/importWithIntegrity.mjs';
-&lt;/script&gt;
-</code></pre>
-<p>… a další možnosti vložení. Žádná neprojde (<samp>Failed to find a valid digest in the &#8218;integrity&#8216; attribute for resource &#8218;https://iiic.dev/js/modules/importWithIntegrity.mjs&#8216; with computed SHA-256 integrity &#8218;cfOxrPKw+HRch/o1HAGTjzeo5g+8Ho2VW5Ki75Y6DII=&#8216;. The resource has been blocked.</samp>). Důvodem je speciální chování javascriptových modulů, <strong>vkládají se pouze jednou</strong> . <strong>A to i v případě, že pokus o vložení napoprvé selže</strong> z důvodu špatné subresource integrity.</p>
-<p>Podobně by mohl sloužit i preload:</p>
-<pre><code>&lt;link rel="preload" as="script" href="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-some-integrity-string" crossorigin="anonymous"&gt;
-</code></pre>
-<p>ale narazíte na zásadní rozdíl mezi prohlížeči <a href="https://www.google.com/chrome/">Chrome</a> (testováno na verzi 79) a <a href="https://www.mozilla.org/firefox/">Firefox</a> (testováno na verzi 71), kde v Chrome se integrita u preloadu kontroluje a pokud nesedí, tak se zablokuje další načítání souboru, ovšem ve Firefoxu ne, tam se při preloadu integrita nekontroluje a další načtení se provede. Z tohoto důvodu je <code>link rel="preload"</code> k tomuto účelu nepoužitelný.</p>
-<p>K preloadu modulů by měl sloužit nový <code>link rel="modulepreload"</code> ovšem <a href="https://caniuse.com/#feat=link-rel-modulepreload">podpora</a> je zatím špatná a pro potřebu kontorly integrity ve Firefoxu selhává zcela stejně jako <code>link rel="preload"</code> . Prostě horká novinka, zatím až moc horká.</p>
-<h3 id="nejsou-2-na%c4%8d%c3%adt%c3%a1n%c3%ad-toho-sam%c3%a9ho-javascriptu-probl%c3%a9m">Nejsou 2 načítání toho samého javascriptu problém?</h3>
-<p>Ne, totiž, jak kdy <img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f642.png" alt="🙂" class="wp-smiley" style="height: 1em; max-height: 1em;" /> . V případě modulů to problém není, ty se načtou pouze 1x. V případě že moduly nepoužíváte to problém je. Pak by se zbytečně jak přenášely data (pokud by tam nebyl nějaký agresivnější druh <code>cache</code>ování) tak prováděl obsah javascriptu.</p>
-<details>
-<summary>
-<h3 id="a-ostatn%c3%ad-prohl%c3%ad%c5%bee%c4%8de">A ostatní prohlížeče?</h3>
-</summary>
-<p>Opera (verze 64) se chová stejně jako Chrome, tedy plná podpora. Firefox neumí <code>preload</code>, jak bylo popsáno výše. IE nemá podporu vůbec a Edge (zatím) také ne. <a href="#podpora-js-modulu">Viz sekce tohoto článku podpora modulů</a>.</p>
-</details>
-<h2 id="co-z-toho-tedy-plyne">Co z toho tedy plyne?</h2>
-<p>Že javascriptové moduly jsou super, používejte javascriptové moduly:</p>
-<ol>
-<li>
-<p>Automaticky silná cache (to samé lze dosáhnout i bez modulů, pomocí <a href="https://bitsup.blogspot.com/2016/05/cache-control-immutable.html">Cache-Control: immutable</a>, ale tady máte toto chování ve výchozím stavu)</p>
-</li>
-<li>
-<p>Module se načítá a provádí pouze 1x opakované includy nejsou problém. Né že by byli problém i bez modulů, to není nic, co by vývojáře trápilo, ale když používáte dynamický import dostáváte se ke zcela novým možnostem, kód:</p>
-<pre><code class="language-javascript">someHugeArray.forEach(<span class="hljs-function">(<span class="hljs-params"> item </span>) =&gt;</span> {
-	<span class="hljs-keyword">import</span>( <span class="hljs-string">'myGreatModule.mjs'</span> ).then( <span class="hljs-function">(<span class="hljs-params"> <span class="hljs-regexp">/** @type { Module } */</span> <span class="hljs-built_in">module</span> </span>) =&gt;</span>
-	{
-		doSomethingWith( <span class="hljs-built_in">module</span> );
-	} );
-});
-</code></pre>
-</li>
-</ol>
-<p>není problémem, sice je import uvnitř cyklu, ale ke stahování i provádění souboru <code>myGreatModule.mjs</code> dojde pouze při prvním průběhu cyklu.</p>
-<ol start="3">
-<li>
-<p>Izolace… moduly jsou o něco více izolované než běžné scripty (ne až tak drasticky, jako <code>service worker</code>y, naštěstí, ale to by bylo povídání na samostatný článek), ale ukázat si to můžeme klasicky na příkladu:</p>
-<pre><code class="language-html">
-&lt;script&gt;
- 	console.log(this); // objekt Window
-&lt;/script&gt;
-&lt;script type="module"&gt;
- 	console.log(this); // 'undefined'
-&lt;/script&gt;
-</code></pre>
-</li>
-</ol>
-<p>Nemusíte se ale bát, že se nedostanete k <code>Window</code> případně <code>window.document</code> a dalším. Až takhle striktní izolace není, jen musíte přistoupit přímo přes objekt (<code>window</code>), nemůžete použít lokální kontext <code>this</code>.</p>
-<p>Díky izolaci se také kód z modulu vykoná o něco rychleji než javascript bez modulu, ale výkon tím nespasíte (zrychlení je minimální), spíše jen taková zajímavost k dobru modulů.</p>
-<h3 id="podpora-js-modulu">Dobře, ale jaká je podpora modulů?</h3>
-<p>Obsáhle vyjádřeno: různá, totiž prohlížeče implementují tuto technologii po částech. Proto například když vkládáte 1 modul uvnitř jiného javascriptu ( třeba uvnitř modulu ), má to jinou <a href="https://caniuse.com/#feat=es6-module-dynamic-import">podporu</a>, než když vkládáte modul <a href="https://caniuse.com/#feat=es6-module">do HTML stránky</a> . Ve zkratce by se dalo najít úzké hrdlo, kterým je nulová (a tohle už se hádám nezlepší) podpora v IE a stejně tak nedostatečná (neumí ty dynamické importy) podpora v Edge, tam se to naštěstí zlepší, <a href="https://www.microsoftedgeinsider.com/en-us/download">už teď funguje v nové Edge betě založené Edge</a> na jádru Chromia.</p>
-<h2 id="zp%c3%a1tky-k-t%c3%a9matu">Zpátky k tématu</h2>
-<p><strong>No a protože šetříme čase, co takhle si vytvořit funkci pro import s kontrolou integrity?</strong></p>
-<p>A neudělal to už někdo, někdo jiný? No nevypadá to, Google by mi to jinak řekl. Respektive je na to knihovna <a href="https://requirejs.org/">RequireJS</a>, ale není řešení v podobě 1 funkce bez nutnosti přidávat celou knihovnu (2.2 MiB v zipu). RequireJS toho umí spoustu, jenže né všechno z toho potřebuji, prakticky nic. Bylo by to krásné, kdyby knihovny byli rozdělené do modulů a člověk mohl použít jen to, co potřebuje. Snad v budoucnu, já jsem optimista. A jsem optimista i ohledně tématu… import s integritou se připravuje, <a href="https://fetch.spec.whatwg.org/#concept-request-integrity-metadata">zatím ve stádiu návrhu</a>. K použití v prohlížeči je ale dlouhá cesta, napřed se zohlední komentáře a připomínky, pak se návrh schválí a pak se objeví v prohlížečích a pak po čase až tyto verze prohlížečů budou mít na svých strojích uživatelé můžeme používat. A samozřejmě nesmíme zapomínat na nadšence v teamech vývojářů prohlížečů. Třeba Chrome už několikrát ukázal, že věc kterou sám chce udělat standardem napřed nasadí do prohlížeče a až pak si projde to legislativní kolečko tvorby standardu.</p>
-<h3 id="tak%c5%bee-vlastn%c3%admi-silami">Takže vlastními silami…</h3>
-<p>Způsobů jak zapsat import je hodně, krásně to popsali v MDN:</p>
-<pre><code class="language-javascript"><span class="hljs-keyword">import</span> defaultExport <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">import</span> * <span class="hljs-keyword">as</span> name <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">import</span> { export1 } <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">import</span> { export1 <span class="hljs-keyword">as</span> alias1 } <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">import</span> { export1 , export2 } <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">import</span> { foo , bar } <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name/path/to/specific/un-exported/file"</span>;
-<span class="hljs-keyword">import</span> { export1 , export2 <span class="hljs-keyword">as</span> alias2 , [...] } <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">import</span> defaultExport, { export1 [ , [...] ] } <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">import</span> defaultExport, * <span class="hljs-keyword">as</span> name <span class="hljs-keyword">from</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">import</span> <span class="hljs-string">"module-name"</span>;
-<span class="hljs-keyword">var</span> promise = <span class="hljs-keyword">import</span>(<span class="hljs-string">"module-name"</span>);
-</code></pre>
-<p>zdroj: <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import#Syntax">https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import#Syntax</a></p>
-<p>Mohl by pomoct preload například:</p>
-<pre><code>&lt;link rel="preload" as="script" href="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-cfOxrPKw+HRch/o1HAGTjzeo5g+8Ho2VW5Ki75Y6DII=" crossorigin="anonymous"&gt;
-</code></pre>
-<p>Jenže jak jsem popsal výše situace s Firefoxem je nešťastná a proto musíte použít prostě javascript:</p>
-<pre><code>&lt;script type="module" src="https://iiic.dev/js/modules/importWithIntegrity.mjs" integrity="sha256-cfOxrPKw+HRch/o1HAGTjzeo5g+8Ho2VW5Ki75Y6DII=" crossorigin="anonymous"&gt;&lt;/script&gt;
-</code></pre>
-<p>následně libovolný způsob importu, to jestli se provede nebo ne bude záležet právě na odpovídající hodnotě atributu <code>integrity</code>.</p>
-<h2 id="dynamick%c3%a9-importy">Dynamické importy</h2>
-<p>Jistě by někdo mohl říct že mezi preloadem a kompletním načtením (a provedením) javascriptu je velký rozdíl. Moduly s tím počítají a zavádí dynamický import. Jak ale zajistit ten proti změně zdrojového souboru kontrolou integrity?</p>
-<h3 id="co-takhle-upravit-funkci-import">Co takhle upravit funkci <code>import()</code></h3>
-<p>Ale javascript je úžasně tvárný (někdo kdo z možnosti upravit si libovolnou funkci není tak nadšený by možná použil jiné slůvko než úžasně, ale to je jiný příběh). Takže co upravit standardní funkci <code>import()</code> tak, aby vyžadovala subresource integrity string? To je opravdu špatný nápad, ale někdo si tu slepou uličku musel projít, a říct &#8222;tudy ne, přátelé&#8220;. Totiž už to že <code>import()</code> je funkce je samo o sobě chyba. Takže vlastně celý nadpis tohoto odstavce je tak trochu podvod. Vypadá to jako funkce, ale není. V MDN to popsali slovem <em>function-like</em> to je myslím docela přesné. Tahle specialita obnáší mimo jiné to, že ji nelze přetížit. A když vytvoříte funkci pojmenovanou <code>import()</code> dostanete se do kolizního stavu, který nemá jednoznačné řešení. Prohlížeče si s ní ale poradí tím způsobem že použijí buď vaši novou funkci nebo zmíněné <em>function-like</em> chování podle kontextu. Nicméně nativní <em>function-like</em><code>import()</code> prostě přetížit nelze. Ono stejně v mnoha příručkách o javascriptových best practice se dočtete že přetěžování nativních funkcí není vhodné. Jinde jsou zase případy kdy to vhodné je. Tak jak tak v tomto případě nemáte na výběr, takže to nyní rozhodně neotvírejme jako otázku.</p>
-<p>Nezbývá než tedy vytvořit si funkci novou, která může sama provést víše popsaný postup spočívající ve vytvoření <code>preload</code>u v hlavičce stránky se subresource integrity kontrolou a následně provede dynamický import javascriptem.</p>
-<p>Může vypadat například takto:</p>
-<pre><code class="language-javascript"><span class="hljs-keyword">export</span> <span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">importWithIntegrity</span> (<span class="hljs-params"> <span class="hljs-regexp">/** @type { String } */</span> path, <span class="hljs-regexp">/** @type { String } */</span> integrity </span>)
-</span>{
-	<span class="hljs-keyword">const</span> POSSIBLE_HASHES = [ <span class="hljs-string">'sha256'</span>, <span class="hljs-string">'sha384'</span>, <span class="hljs-string">'sha512'</span> ]; <span class="hljs-comment">// same length… 6 chars</span>
-	<span class="hljs-keyword">const</span> INTEGRITY_DIVIDER = <span class="hljs-string">'-'</span>;
-
-	<span class="hljs-keyword">if</span> ( !integrity ) {
-		integrity = <span class="hljs-string">'is missing!'</span>;
-	}
-	<span class="hljs-keyword">if</span> (
-		!POSSIBLE_HASHES.includes( integrity.substring( <span class="hljs-number">0</span>, <span class="hljs-number">6</span> ).toLowerCase() )
-		|| integrity.substring( <span class="hljs-number">6</span>, <span class="hljs-number">7</span> ) !== INTEGRITY_DIVIDER
-	) {
-		integrity = POSSIBLE_HASHES[ <span class="hljs-number">0</span> ] + INTEGRITY_DIVIDER + integrity;
-	}
-
-	<span class="hljs-comment">/** @type { HTMLScriptElement } */</span>
-	<span class="hljs-keyword">const</span> element = ( <span class="hljs-built_in">document</span>.createElement( <span class="hljs-string">'SCRIPT'</span> ) ); <span class="hljs-comment">// link rel="preload" also working, but NOT in Firefox :(</span>
-
-	element.type = <span class="hljs-string">'module'</span>;
-	element.src = path;
-	element.integrity = integrity;
-	element.setAttribute( <span class="hljs-string">'crossorigin'</span>, <span class="hljs-string">'anonymous'</span> );
-	<span class="hljs-built_in">document</span>.head.appendChild( element );
-	<span class="hljs-keyword">return</span> <span class="hljs-keyword">new</span> <span class="hljs-built_in">Promise</span>( <span class="hljs-function">(<span class="hljs-params"> <span class="hljs-regexp">/** @type { Function } */</span> resolve </span>) =&gt;</span>
-	{
-		<span class="hljs-keyword">import</span>( path ).then( <span class="hljs-function">(<span class="hljs-params"> <span class="hljs-regexp">/** @type { Module } */</span> <span class="hljs-built_in">module</span> </span>) =&gt;</span>
-		{
-			resolve( <span class="hljs-built_in">module</span> );
-		} );
-	} );
-}
-</code></pre>
-<p>( <a href="https://iiic.dev/js/modules/importWithIntegrity.mjs">https://iiic.dev/js/modules/importWithIntegrity.mjs</a> )</p>
-<p>Pro použití nyní máte 2 možnosti, buď tuto funkci includovat do globálního scope, nebo ji volat až v případě že je skutečně potřeba. To vám sice může způsobit mírné zpomalení scriptu (pokud ještě není modul nacacheovaný v prohlížeči uživatele), ale zase ušetřit nějaká data v případě že do tohoto stavu se javascript dostane jen příležitostně. To už je na zvážení každého programátora a konkrétní situaci:</p>
-<pre><code class="language-javascript">importWithIntegrity(
-	<span class="hljs-string">'https://iiic.dev/js/modules/url/completeHash.mjs'</span>,
-	<span class="hljs-string">'sha256-csBcPTKCf0Z5pJMrAtLx2B4mx25eSqDSgtoAxbVKu0I='</span>
-).then( <span class="hljs-function">(<span class="hljs-params"> <span class="hljs-regexp">/** @type { Module } */</span> completeHash </span>) =&gt;</span> {
-	<span class="hljs-keyword">new</span> completeHash.append( URL );
-	<span class="hljs-keyword">return</span> <span class="hljs-keyword">new</span> URL(<span class="hljs-built_in">window</span>.location.href).completeHash();
-} ).then( <span class="hljs-function">(<span class="hljs-params"> str </span>) =&gt;</span> {
-	<span class="hljs-built_in">console</span>.log( str );
-} );
-</code></pre>
-<p>Samotná nová funkce <code>importWithIntegrity()</code> umožní načíst libovolný modul a přitom zkontroluje jeho subresource integrity, ale neumí takto načíst sama sebe, takže nezapomeňte na kontrolní součet při vkládání scriptu v hlavičce stránky (nebo kdekoliv jinde, tak jak tak se modul chová jako <code>defer</code>).</p>
-<link rel="stylesheet" href="/css/special-article-persistent-light-async.min.css?qm5fmp" crossorigin="anonymous" integrity="sha256-5GxflavITHGYMw7t6lbfVbLPvoOxzQGsUgSkY28nCik=" nonce="">
-]]></content:encoded>
-<wfw:commentRss>https://iiic.dev/subresource-integrity-check-u-javascriptovych-modulu/feed/index.xml</wfw:commentRss>
-<slash:comments>0</slash:comments>
-<podcast:person group="writing" role="author" href="https://iiic.dev/author/ic/" img="https://secure.gravatar.com/avatar/a3dbb456ee705100df3845ecc86af3a25a6487866855d6f447ec5e4b7bfabde9?s=512&amp;d=mm&amp;r=g">ic</podcast:person>
-<podcast:socialInteract protocol="activitypub" uri="https://iiic.dev/activitypub/objects/280.json" accountId="@ic@iiic.dev" accountUrl="https://iiic.dev/"/>
 </item>
 </channel>
 </rss>

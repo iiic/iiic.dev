@@ -500,7 +500,7 @@ test( 'Micropub: JSON s HTML, koncept, oprávnění draft, odmítnuté vlastnost
 		[ { action: 'update', url: SITE + '/json/' }, /JSON/ ], // [2026-12-15] úpravy jen v JSON
 		[ { action: 'zrus', url: SITE + '/json/' }, /Neznámá akce/ ],
 		[ { h: 'entry' }, /název, obsah ani fotku/ ],
-		[ { h: 'entry', content: 'x', visibility: 'unlisted' }, /unlisted/ ],
+		[ { h: 'entry', content: 'x', visibility: 'tajne' }, /visibility/ ],
 		[ { h: 'entry', content: 'x', published: 'včera' }, /published/ ],
 		[ { h: 'entry', content: 'x', photo: 'javascript:alert(1)' }, /photo/ ],
 	] ) {
@@ -509,6 +509,8 @@ test( 'Micropub: JSON s HTML, koncept, oprávnění draft, odmítnuté vlastnost
 		assert.match( response.body.error_description, pattern );
 	}
 	assert.equal( ( await micropub( env, { json: { type: [ 'h-entry' ], properties: { content: 'bez pole' } }, token } ) ).status, 400 );
+	assert.equal( ( await micropub( env, { form: { h: 'entry', content: 'x', visibility: 'unlisted' }, token } ) ).status, 202 ); // [2027-01-02] neveřejný článek
+	assert.deepEqual( JSON.parse( database.prepare( 'SELECT properties FROM micropub_posts ORDER BY id DESC' ).get().properties ).visibility, [ 'unlisted' ] );
 	assert.equal( ( await micropub( env, { form: { h: 'entry', content: 'x' }, token: token, method: 'PUT' } ) ).status, 405 );
 
 	const draftOnly = await authorizeApp( env, database, { scope: 'draft' } );

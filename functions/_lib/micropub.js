@@ -32,8 +32,9 @@
 * soubor v multipart), [2026-12-15] in-reply-to (odpověď – adresa nebo citace h-cite; export pak cíli pošle Webmention,
 * functions/_lib/webmention-send.js), [2026-12-16] like-of, repost-of a bookmark-of (líbí se, sdílení, záložka – stejně jako
 * odpověď, příspěvek má nejvýš jednu reakci, REACTION_PROPERTIES), published, post-status (published / draft), visibility
-* (public / private) a příkaz mp-slug. Upravit jde name, content, summary, category, photo, reakce, post-status a visibility
-* (UPDATABLE_PROPERTIES). Odmítne (400): citace, RSVP, video a zvuk. Ostatní vlastnosti (location, syndication…) tiše vynechá.
+* (public / private, [2027-01-02] unlisted = zveřejněný bez odkazů na webu) a příkaz mp-slug. Upravit jde name, content,
+* summary, category, photo, reakce, post-status a visibility (UPDATABLE_PROPERTIES). Odmítne (400): citace, RSVP, video
+* a zvuk. Ostatní vlastnosti (location, syndication…) tiše vynechá.
 *
 * Token: přístupový token IndieAuth (functions/_lib/indieauth.js) v hlavičce Authorization: Bearer, nebo v poli
 * access_token těla (specifikace chce obojí). Oprávnění create = zveřejnit, draft = jen koncept, media (nebo create) =
@@ -731,18 +732,18 @@ export const postStatusOf = function ( /** @type {*} */ values )
 	return status === '' ? [] : [ status ];
 };
 
-/** @returns {String[]} [ 'public' ] nebo [ 'private' ] */
+/** @type {String[]} [2027-01-02] + unlisted: šablona umí článek, na který z webu nic nevede (\FUNCTIONS\UNLISTED) */
+const VISIBILITIES = Object.freeze( [ 'public', 'unlisted', 'private' ] );
+
+/** @returns {String[]} jedna z VISIBILITIES, [] = neuvedená */
 export const visibilityOf = function ( /** @type {*} */ values )
 {
 
 	/** @type {String} */
 	const visibility = textOf( firstOf( values ) ).trim();
 
-	if ( visibility === 'unlisted' ) {
-		throw invalid( 'Viditelnost unlisted (jen s odkazem) web neumí – statický web nemá stránky mimo výpisy a sitemapu. Použijte public nebo private.' );
-	}
-	if ( visibility !== '' && ![ 'public', 'private' ].includes( visibility ) ) {
-		throw invalid( 'visibility musí být public nebo private.' );
+	if ( visibility !== '' && !VISIBILITIES.includes( visibility ) ) {
+		throw invalid( 'visibility musí být public, unlisted nebo private.' );
 	}
 	return visibility === '' ? [] : [ visibility ];
 };

@@ -32,8 +32,58 @@
     ],
     "id": "https://iiic.dev/activitypub/outbox.json",
     "type": "OrderedCollection",
-    "totalItems": 14,
+    "totalItems": 15,
     "orderedItems": [
+        {
+            "id": "https://iiic.dev/activitypub/objects/904.json#create",
+            "type": "Create",
+            "actor": "https://iiic.dev/activitypub/actor.json",
+            "published": "2027-01-02T17:56:00Z",
+            "to": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ],
+            "cc": [
+                "https://iiic.dev/api/activitypub/followers"
+            ],
+            "object": {
+                "id": "https://iiic.dev/activitypub/objects/904.json",
+                "type": "Article",
+                "attributedTo": "https://iiic.dev/activitypub/actor.json",
+                "name": "Upravený SLIP39 Mnemonic Shares… proč to dělat?",
+                "summary": "SLIP39 je standard pro tvorbu a zálohování kryptoměnových peněženek. Pochází od Trezoru, ale podporují ho i některé další peněženky. Umí rozdělit seed na více podílů pomocí Shamir’s Secret Sharing. Pro obnovení stačí dosáhnout nastaveného prahu (threshold), takže když máte podílů víc, než kolik jich je potřeba, nevzniká jediný bod selhání. Kryptoměny? Tak to mě nezajímá.…",
+                "content": "<p>SLIP39 je standard pro tvorbu a zálohování kryptoměnových peněženek. Pochází od Trezoru, ale podporují ho i některé další peněženky. Umí rozdělit seed na více podílů pomocí Shamir’s Secret Sharing. Pro obnovení stačí dosáhnout nastaveného prahu (threshold), takže když máte podílů víc, než kolik jich je potřeba, nevzniká jediný bod selhání. Kryptoměny? Tak to mě nezajímá.…</p><p><a href=\"https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/\">https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/</a></p>",
+                "contentMap": {
+                    "cs-CZ": "<p>SLIP39 je standard pro tvorbu a zálohování kryptoměnových peněženek. Pochází od Trezoru, ale podporují ho i některé další peněženky. Umí rozdělit seed na více podílů pomocí Shamir’s Secret Sharing. Pro obnovení stačí dosáhnout nastaveného prahu (threshold), takže když máte podílů víc, než kolik jich je potřeba, nevzniká jediný bod selhání. Kryptoměny? Tak to mě nezajímá.…</p><p><a href=\"https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/\">https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/</a></p>"
+                },
+                "url": "https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/",
+                "published": "2027-01-02T17:56:00Z",
+                "updated": "2027-01-02T18:03:26Z",
+                "to": [
+                    "https://www.w3.org/ns/activitystreams#Public"
+                ],
+                "cc": [
+                    "https://iiic.dev/api/activitypub/followers"
+                ],
+                "attachment": [
+                    {
+                        "type": "Image",
+                        "mediaType": "image/png",
+                        "url": "https://iiic.dev/wp-content/uploads/2027/01/slip39-online-tool-logo-1024x576.png",
+                        "name": "nová verze online nástroje na simulaci SLIP39",
+                        "width": 1024,
+                        "height": 576
+                    }
+                ],
+                "sensitive": false,
+                "interactionPolicy": {
+                    "canQuote": {
+                        "automaticApproval": [
+                            "https://www.w3.org/ns/activitystreams#Public"
+                        ]
+                    }
+                }
+            }
+        },
         {
             "id": "https://iiic.dev/activitypub/objects/722.json#create",
             "type": "Create",

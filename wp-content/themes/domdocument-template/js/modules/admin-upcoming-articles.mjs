@@ -90,9 +90,12 @@ contentChanged:editor.hasChangedContent(),
 const{editPost}=wp.data.useDispatch(EDITOR_STORE);
 const revealTitle=Boolean(meta[settings.metaKeys.revealTitle]);
 const revealFingerprint=Boolean(meta[settings.metaKeys.revealFingerprint]);
+const unlisted=Boolean(meta[settings.metaKeys.unlisted]);
 const setMeta=(key,value)=>editPost({meta:{[key]:Boolean(value)}});
 let fingerprintHelp=settings.texts.revealFingerprintHelp;
-if(!revealTitle){
+if(unlisted){
+fingerprintHelp=settings.texts.unlisted;
+}else if(!revealTitle){
 fingerprintHelp=settings.texts.fingerprintNeedsTitle;
 }else if(revealFingerprint&&fingerprint!==''){
 fingerprintHelp=format(settings.texts.fingerprint,fingerprint)+(contentChanged?' '+settings.texts.fingerprintChanged:'');
@@ -101,15 +104,16 @@ const{CheckboxControl}=wp.components;
 return h(wp.element.Fragment,null,
 h(CheckboxControl,{
 label:settings.texts.revealTitle,
-help:settings.texts.revealTitleHelp,
+help:unlisted?settings.texts.unlisted:settings.texts.revealTitleHelp,
 checked:revealTitle,
+disabled:unlisted,
 onChange:(value)=>setMeta(settings.metaKeys.revealTitle,value),
 }),
 h(CheckboxControl,{
 label:settings.texts.revealFingerprint,
 help:fingerprintHelp,
 checked:revealFingerprint,
-disabled:!revealTitle,
+disabled:unlisted||!revealTitle,
 onChange:(value)=>setMeta(settings.metaKeys.revealFingerprint,value),
 }),
 );

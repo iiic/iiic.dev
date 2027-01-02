@@ -8,6 +8,9 @@ list-style:none;
 li{
 margin-block-start:0.75em;
 }
+:where(.friendly-sites-widget__list)>li{
+padding-block-end:0.8em;
+}
 .friendly-sites-widget__image{
 display:block;
 width:100%;

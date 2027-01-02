@@ -226,6 +226,23 @@
                 "mediaType": "image/png"
             },
             "announce": false
+        },
+        {
+            "id": 904,
+            "key": "3mmqbgqtmq6rf",
+            "url": "https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/",
+            "path": "/upraveny-slip39-mnemonic-shares-proc-to-delat/",
+            "title": "Upravený SLIP39 Mnemonic Shares… proč to dělat?",
+            "description": "SLIP39 je standard pro tvorbu a zálohování kryptoměnových peněženek. Pochází od Trezoru, ale podporují ho i některé další peněženky. Umí rozdělit seed na více podílů pomocí Shamir’s Secret Sharing. Pro obnovení stačí dosáhnout nastaveného prahu (threshold), takže když máte podílů víc, než kolik jich je potřeba, nevzniká jediný bod selhání. Kryptoměny? Tak to mě nezajímá.…",
+            "tags": [],
+            "language": "cs-CZ",
+            "publishedAt": "2027-01-02T17:56:00Z",
+            "updatedAt": "2027-01-02T18:03:26Z",
+            "image": {
+                "file": "wp-content/uploads/2027/01/slip39-online-tool-logo-1024x576.png",
+                "mediaType": "image/png"
+            },
+            "announce": true
         }
     ],
     "deleted": []

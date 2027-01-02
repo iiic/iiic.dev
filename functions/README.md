@@ -1508,7 +1508,7 @@ Chyby ve tvaru specifikací: `{ error, error_description }` – `unauthorized` /
 
 **Nový příspěvek:** podporované vlastnosti `name`, `content` (text nebo HTML), `summary`, `category` (adresy osob se
 vynechají), `photo` (adresa nebo soubor v multipart, nejvýš 10), `published`, `post-status` (`published` / `draft`),
-`visibility` (`public` / `private`; `unlisted` 400), příkazy `mp-slug`, [2026-12-15] `in-reply-to` (jedna adresa,
+`visibility` (`public` / `private`, [2027-01-02] `unlisted` = zveřejněný článek, na který z webu nevede odkaz), příkazy `mp-slug`, [2026-12-15] `in-reply-to` (jedna adresa,
 `{ value }` nebo citace h-cite s `url`), [2026-12-16] `like-of`, `repost-of`, `bookmark-of` stejně (`REACTION_PROPERTIES`;
 nejvýš jedna reakce na příspěvek, lajk, sdílení a záložka smí být bez názvu a textu – adresa pak začíná `libi-se`,
 `sdileni`, `zalozka`; `q=config` je uvádí v `post-types`). Citace, RSVP, video, audio a check-in → 400

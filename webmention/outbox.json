@@ -173,6 +173,20 @@
             ]
         },
         {
+            "url": "https://iiic.dev/upraveny-slip39-mnemonic-shares-proc-to-delat/",
+            "version": "2027-01-02T18:03:26Z",
+            "targets": [
+                "https://github.com/iancoleman/slip39",
+                "https://github.com/iiic/slip39",
+                "https://github.com/iiic/slip39/issues",
+                "https://github.com/iiic/slip39/tree/master/dist",
+                "https://github.com/satoshilabs/slips/blob/master/slip-0039.md",
+                "https://iancoleman.io/slip39/",
+                "https://tails.net/",
+                "https://trezor.io/guides/backups-recovery/general-standards/slip39-faqs"
+            ]
+        },
+        {
             "url": "https://iiic.dev/uzamknete-webove-formulare-po-odeslani/",
             "version": "2026-11-27T18:37:58Z",
             "targets": [
